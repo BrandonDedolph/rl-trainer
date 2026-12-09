@@ -1,0 +1,47 @@
+# Controller bindings and camera, matched to the user's in-game Rocket League
+# settings (read from the Settings screens on 2026-12-09).
+#
+# Button names follow gilrs: South=Cross, East=Circle, West=Square, North=Triangle,
+# LeftTrigger=L1, RightTrigger=R1, LeftTrigger2=L2, RightTrigger2=R2,
+# LeftThumb=L3, RightThumb=R3. In-game (Xbox glyphs): A=South, B=East, X=West,
+# Y=North, LB=L1, RB=R1, LT=L2, RT=R2.
+
+controller = "DualSense"
+
+[bindings]
+throttle = "RightTrigger2"     # RT
+reverse = "LeftTrigger2"       # LT
+steer = "LeftStickX"           # also air yaw
+pitch = "LeftStickY"           # air pitch
+jump = "South"                 # A
+boost = "RightTrigger"         # RB
+powerslide = "West"            # X
+air_roll = ""                  # unbound in-game
+air_roll_right = "East"        # B
+air_roll_left = "LeftTrigger"  # LB
+ball_cam = "North"             # Y (toggle)
+rear_view = "RightThumb"       # RS click
+reset = "Select"               # trainer-only: reset to kickoff (Create button)
+
+[controls]
+steering_sensitivity = 1.35
+aerial_sensitivity = 1.35
+controller_deadzone = 0.05
+dodge_deadzone = 0.40
+vibration = false
+
+[camera]
+preset = "Custom"
+shake = false
+ball_cam_mode = "Toggle"
+fov = 110.0
+distance = 270.0
+height = 100.0
+angle = -5.0
+stiffness = 0.40
+swivel_speed = 6.5
+transition_speed = 1.8
+
+[training]
+# In-game freeplay game speed. The trainer simulates at 100%; noted for reference.
+game_speed = 0.95
