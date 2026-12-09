@@ -6,4 +6,8 @@ license = "MIT"
 publish = false
 
 [dependencies]
-rocketsim_rs = { version = "0.37", default-features = false, features = ["debug_logging"] }
+# default features: "bin" (RLViser packet codec) + "debug_logging"
+rocketsim_rs = "0.37"
+gilrs = "0.11"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
