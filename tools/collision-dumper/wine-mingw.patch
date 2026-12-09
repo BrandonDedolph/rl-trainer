@@ -1,0 +1,145 @@
+diff --git i/src/BulletStructs.h w/src/BulletStructs.h
+index d34cf15..9890e2b 100644
+--- i/src/BulletStructs.h
++++ w/src/BulletStructs.h
+@@ -3,7 +3,7 @@
+ 
+ // Stripped BulletPhysics structures with only the fields we need
+ 
+-struct __declspec(align(16)) btVector3 {
++struct alignas(16) btVector3 {
+ 	float x, y, z;
+ 
+ 	bool operator==(const btVector3& other) const {
+@@ -28,7 +28,7 @@ struct __declspec(align(16)) btVector3 {
+ 	}
+ };
+ 
+-struct __declspec(align(16)) btMatrix3x3 {
++struct alignas(16) btMatrix3x3 {
+ 	btVector3 el[3];
+ 
+ 	bool operator==(const btMatrix3x3& other) const {
+@@ -65,14 +65,14 @@ struct __declspec(align(16)) btMatrix3x3 {
+ 	}
+ };
+ 
+-struct __declspec(align(16)) btTransform {
++struct alignas(16) btTransform {
+ 	btMatrix3x3 basis;
+ 	btVector3 origin;
+ };
+ 
+ //////////////////////////////////////////////
+ 
+-struct __declspec(align(8)) btAlignedObjectArray {
++struct alignas(8) btAlignedObjectArray {
+ 	char pad_0[0x4]; // allocator
+ 	int size;
+ 	int capacity;
+@@ -124,7 +124,7 @@ enum PHY_ScalarType : __int32
+ 	PHY_UCHAR = 0x5,
+ };
+ 
+-struct __declspec(align(8)) btIndexedMesh
++struct alignas(8) btIndexedMesh
+ {
+ 	int numTriangles;
+ 	void* triangleIndexData;
+@@ -150,4 +150,10 @@ enum {
+ 	STATIC_PLANE_PROXYTYPE = 28,
+ 	CUSTOM_CONCAVE_SHAPE_TYPE = 29,
+ 	COMPOUND_SHAPE_PROXYTYPE = 31
+-};
+\ No newline at end of file
++};
++#include <cstddef>
++static_assert(sizeof(btVector3) == 0x10, "btVector3 layout");
++static_assert(sizeof(btTransform) == 0x40, "btTransform layout");
++static_assert(offsetof(btCollisionObject, collisionShape) == 0xD0, "btCollisionObject layout");
++static_assert(offsetof(btCollisionShape, shapeType) == 0x8, "btCollisionShape layout");
++static_assert(offsetof(btIndexedMesh, vertexType) == 0x28, "btIndexedMesh layout");
+diff --git i/src/Framework.h w/src/Framework.h
+index ae54c40..7edb10e 100644
+--- i/src/Framework.h
++++ w/src/Framework.h
+@@ -16,13 +16,14 @@
+ #include <stack>
+ #include <cassert>
+ #include <map>
++#include <list>
+ #include <set>
+ #include <unordered_set>
+ #include <functional>
+ #include <chrono>
+ 
+ // Include Windows API, used for reading the memory of Rocket League
+-#include <Windows.h>
++#include <windows.h>
+ 
+ // Remove need for std namespace scope for very common datatypes
+ using std::vector;
+diff --git i/src/Memory/Memory.cpp w/src/Memory/Memory.cpp
+index 8218eb9..538e9ca 100644
+--- i/src/Memory/Memory.cpp
++++ w/src/Memory/Memory.cpp
+@@ -1,8 +1,6 @@
+ #include "Memory.h"
+ 
+-#include <TlHelp32.h>
+-#include <wtsapi32.h>
+-#pragma comment(lib,"wtsapi32.lib")
++#include <tlhelp32.h>
+ 
+ #define WILDCARD -1
+ 
+@@ -69,21 +67,25 @@ DWORD Memory::PatternScan(void* moduleMemory, DWORD moduleSize, const char* patt
+ }
+ 
+ DWORD Memory::FindProcess(const char* name) {
+-	WTS_PROCESS_INFOA* processInfos = NULL;
+-	DWORD processAmount = 0;
++	// Toolhelp snapshot instead of WTSEnumerateProcessesA, which Wine only stubs.
++	HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
++	if (snap == INVALID_HANDLE_VALUE)
++		return NULL;
+ 
+-	if (WTSEnumerateProcessesA(WTS_CURRENT_SERVER_HANDLE, NULL, 1, &processInfos, &processAmount)) {
+-		for (int i = 0; i < processAmount; i++) {
+-
+-			WTS_PROCESS_INFOA processInfo = processInfos[i];
+-			
+-			if (!_stricmp(name, processInfo.pProcessName))
+-				return processInfo.ProcessId;
+-		}
++	PROCESSENTRY32 entry;
++	entry.dwSize = sizeof(entry);
++	DWORD pid = NULL;
++	if (Process32First(snap, &entry)) {
++		do {
++			if (!_stricmp(name, entry.szExeFile)) {
++				pid = entry.th32ProcessID;
++				break;
++			}
++		} while (Process32Next(snap, &entry));
+ 	}
+ 
+-	WTSFreeMemory(processInfos);
+-	return NULL;
++	CloseHandle(snap);
++	return pid;
+ }
+ 
+ Memory::ModuleInfo Memory::GetProcessMainModule(DWORD pid) {
+diff --git i/src/Memory/Memory.h w/src/Memory/Memory.h
+index d6167e1..bdc57d1 100644
+--- i/src/Memory/Memory.h
++++ w/src/Memory/Memory.h
+@@ -1,6 +1,6 @@
+ #include "../Framework.h"
+ 
+-#include <Windows.h>
++#include <windows.h>
+ 
+ namespace Memory {
+ 	// Pattern string example: "0F 29 74 24 ? 0F 28 F1 FF 90 ? ? ? ? 48"
