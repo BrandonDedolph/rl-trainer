@@ -11,3 +11,5 @@
 *.umodel
 
 .env
+/assets.path
+/umodel
