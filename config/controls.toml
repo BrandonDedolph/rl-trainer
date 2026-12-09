@@ -43,5 +43,5 @@ swivel_speed = 6.5
 transition_speed = 1.8
 
 [training]
-# In-game freeplay game speed. The trainer simulates at 100%; noted for reference.
-game_speed = 0.95
+# Practice at real speed. (In-game freeplay was set to 95%; the user wants 100%.)
+game_speed = 1.0
