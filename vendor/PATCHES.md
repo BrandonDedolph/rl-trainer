@@ -253,3 +253,15 @@ and `_slow` land the car flat at 2000 and 1200 uu/s, deep enough to show a
 lower limit if the game has one before the body touches the floor;
 `wall_side_perp_1500` enters the ramp between the slow and fast tests, for
 the body-ramp contact.
+
+### #9–#11 tests
+
+`tests/rocketsim_patches.rs`: `wall_ramp_pushback_and_deep_compression`
+(four recorded ramp ticks of `wall_side_perp_fast`; fails on stock RocketSim,
+31.7 uu/s off, and without #11, 6.3 off) and `no_stale_wheel_pushback` (a
+resting car after one compressed tick; stock RocketSim kicks it up 16.7 uu/s).
+`throttle_acts_on_its_own_tick` (#1) now starts from the game's recorded rest
+state instead of RocketSim's own 120-tick settle: that settle ends with a few
+uu/s of rest jitter, and #9 shifted its phase (12.77 instead of 13.33 uu/s,
+main gives 12.57 after a 360-tick settle). From the recorded state
+it is 13.33 with and without #9–#11.

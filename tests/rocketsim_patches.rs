@@ -77,12 +77,12 @@ fn throttle_acts_on_its_own_tick() {
     }
     let mut arena = Arena::default_standard();
     let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
-    let mut st = arena.pin_mut().get_car(id);
-    st.pos = Vec3::new(0.0, 0.0, 17.0);
-    arena.pin_mut().set_car(id, st).unwrap();
-    arena.pin_mut().step(120); // settle at rest
-    arena.pin_mut().set_car_controls(id, CarControls { throttle: 1.0, ..Default::default() }).unwrap();
-    arena.pin_mut().step(1);
+    // From the game's resting state before a test's first tick, as RLCal
+    // records it (wall_side_perp_slow, tick 185). Was: RocketSim's own
+    // 120-tick settle, which ends lower and pitched with a few uu/s of rest
+    // jitter, so the result depended on the jitter phase (patch #9 moved it).
+    let rest: Row = ([0.0, 0.0, 17.0], [0.0000027, 0.0002131, 0.0000027, 1.0], [0.0, 0.0, 0.131], [0.0, 0.05071, 0.0]);
+    step_from_row(&mut arena, id, &rest, CarControls { throttle: 1.0, ..Default::default() });
     let v = arena.pin_mut().get_car(id).vel;
     let speed = (v.x * v.x + v.y * v.y).sqrt();
     assert!((speed - 1600.0 / 120.0).abs() < 0.2, "{speed}");
@@ -139,4 +139,90 @@ fn air_boost_ignores_air_throttle() {
     arena.pin_mut().step(1);
     let dvx = arena.pin_mut().get_car(id).vel.x - v0.x;
     assert!((dvx - 3175.0 / 3.0 / 120.0).abs() < 0.05, "{dvx}");
+}
+
+/// Rotation matrix from a rigid-body quaternion as RLCal records it.
+fn rot_from_quat(x: f32, y: f32, z: f32, w: f32) -> RotMat {
+    let rot = |v: [f32; 3]| {
+        let q = [x, y, z];
+        let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let t = cross(q, v).map(|c| 2.0 * c);
+        let u = cross(q, t);
+        Vec3::new(v[0] + w * t[0] + u[0], v[1] + w * t[1] + u[1], v[2] + w * t[2] + u[2])
+    };
+    RotMat { forward: rot([1.0, 0.0, 0.0]), right: rot([0.0, 1.0, 0.0]), up: rot([0.0, 0.0, 1.0]) }
+}
+
+/// A recorded RLCal row: pos, quaternion (x y z w), vel, angvel.
+type Row = ([f32; 3], [f32; 4], [f32; 3], [f32; 3]);
+
+/// Put the car in a recorded state and run one tick with the given input.
+fn step_from_row(arena: &mut rocketsim_rs::cxx::UniquePtr<Arena>, id: u32, r: &Row, c: CarControls) {
+    let mut st = arena.pin_mut().get_car(id);
+    st.pos = Vec3::new(r.0[0], r.0[1], r.0[2]);
+    st.rot_mat = rot_from_quat(r.1[0], r.1[1], r.1[2], r.1[3]);
+    st.vel = Vec3::new(r.2[0], r.2[1], r.2[2]);
+    st.ang_vel = Vec3::new(r.3[0], r.3[1], r.3[2]);
+    st.boost = 100.0;
+    arena.pin_mut().set_car(id, st).unwrap();
+    arena.pin_mut().set_car_controls(id, c).unwrap();
+    arena.pin_mut().step(1);
+}
+
+fn dist(a: Vec3, b: [f32; 3]) -> f32 {
+    ((a.x - b[0]).powi(2) + (a.y - b[1]).powi(2) + (a.z - b[2]).powi(2)).sqrt()
+}
+
+/// #9 and #11: driving up the side wall's ramp at 2300 uu/s, rear wheels
+/// compressed past max travel (recorded: wall_side_perp_fast, ticks 540-543
+/// -> 544, game vx 86.88; stock RocketSim 55.3, without #11 93.2). The earlier
+/// ticks warm up RocketSim's contact state.
+#[test]
+fn wall_ramp_pushback_and_deep_compression() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [(Row, f32); 4] = [
+        (([4080.71, 0.07, 203.70], [0.0033906, -0.6426225, 0.0050199, 0.7661590], [495.311, 5.201, 1748.351], [0.01381, -5.49961, -0.05871]), 0.0),
+        (([4083.75, 0.12, 218.56], [0.0030292, -0.6576256, 0.0047231, 0.7533242], [364.381, 5.631, 1783.001], [0.00721, -4.73921, -0.10701]), -0.0105),
+        (([4085.9199, 0.17, 233.55], [0.0026677, -0.6764264, 0.0043887, 0.7364923], [259.881, 5.681, 1798.7009], [0.01891, -5.49901, -0.10111]), -0.0105),
+        (([4087.77, 0.22, 248.59], [0.0023602, -0.6958640, 0.0040596, 0.7181583], [222.471, 5.731, 1804.4009], [0.02661, -5.49921, -0.08651]), -0.0105),
+    ];
+    for (r, steer) in &rows {
+        step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: *steer, boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    let err = dist(st.vel, [86.881, 5.561, 1818.6609]);
+    assert!(err < 3.0, "{:?} ({err} uu/s off)", st.vel);
+}
+
+/// Level car at the field's centre with the given height and vertical
+/// velocity, no input, one tick; returns the vertical velocity after it.
+fn floor_tick(arena: &mut rocketsim_rs::cxx::UniquePtr<Arena>, id: u32, z: f32, vz: f32) -> f32 {
+    step_from_row(arena, id, &([0.0, 0.0, z], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, vz], [0.0; 3]), CarControls::default());
+    arena.pin_mut().get_car(id).vel.z
+}
+
+/// #10: a wheel back above the pushback threshold (the resting ~2 uu
+/// compression) gets no pushback left over from a compressed tick. With the
+/// stale value, a car put at rest after one compressed tick was kicked up by
+/// 15-91 uu/s (recorded symptom: wall_side_45deg ticks 651-663, 0.22 rad/s
+/// one-step error per tick).
+#[test]
+fn no_stale_wheel_pushback() {
+    if !meshes() {
+        return;
+    }
+    let mut fresh = Arena::default_standard();
+    let id = fresh.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rest = floor_tick(&mut fresh, id, 17.0, 0.0);
+    for (z, vz) in [(15.0, -50.0), (13.0, -300.0)] {
+        let mut arena = Arena::default_standard();
+        let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+        floor_tick(&mut arena, id, z, vz);
+        let after = floor_tick(&mut arena, id, 17.0, 0.0);
+        assert!((after - rest).abs() < 1.0, "compressed from z {z}: vz {after}, fresh {rest}");
+    }
 }
