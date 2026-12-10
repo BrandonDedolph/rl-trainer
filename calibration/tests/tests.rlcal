@@ -4116,22 +4116,22 @@ test speedflip_user_median
   seg 155t throttle 1 boost aim ball gain 3
 end
 
-# left flip. RocketSim: 2451.1 ms to 200 uu from the ball, touch on tick 296.
-# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 55, jump_hold: 7, jump_yaw: -0.08, preaim: 12, dodge_delay: 12, dodge_angle_deg: -42.5, cancel_delay: 1, cancel_pitch: 0.70, cancel_hold: 76, cancel_release: 2, cancel_x: -0.40, roll_dir: 1, roll_start: -17, roll_ticks: 110, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+# left flip. RocketSim: 2452.8 ms to 200 uu from the ball, touch on tick 296.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 54, jump_hold: 1, jump_yaw: -0.70, preaim: 0, dodge_delay: 14, dodge_angle_deg: -40.0, cancel_delay: 1, cancel_pitch: 0.70, cancel_hold: 75, cancel_release: 2, cancel_x: 0.00, roll_dir: 1, roll_start: -6, roll_ticks: 121, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
 test speedflip_opt_center_left
   kickoff center
-  seg 50t throttle 1 boost
-  seg 5t throttle 1 roll -1 boost
-  seg 7t throttle 1 steer 0.6585 pitch -0.7234 yaw 0.6585 roll -1 boost jump
-  seg 5t throttle 1 steer 0.6585 pitch -0.7234 yaw 0.6585 roll -1 boost
-  seg 1t throttle 1 steer 0.6585 pitch -0.7234 yaw 0.6585 roll -1 boost jump
-  seg 2t throttle 1 steer 0.3684 pitch 0.6842 yaw 0.3684 roll -1 boost jump
-  seg 74t throttle 1 steer 0.3684 pitch 0.6842 yaw 0.3684 roll -1 boost
-  seg 1t throttle 1 steer 0.2281 pitch 0.4386 yaw 0.2281 roll -1 boost
-  seg 1t throttle 1 steer 0.0877 pitch 0.193 yaw 0.0877 roll -1 boost
-  seg 14t throttle 1 roll -1 boost
-  seg 39t throttle 1 boost
-  seg 158t throttle 1 boost aim ball gain 3
+  seg 54t throttle 1 boost
+  seg 1t throttle 1 steer 0.6842 yaw 0.6842 boost jump
+  seg 7t throttle 1 steer 0.6842 yaw 0.6842 boost
+  seg 6t throttle 1 steer 0.6842 yaw 0.6842 roll -1 boost
+  seg 1t throttle 1 steer 0.624 pitch -0.7537 yaw 0.624 roll -1 boost jump
+  seg 2t throttle 1 pitch 0.6842 roll -1 boost jump
+  seg 73t throttle 1 pitch 0.6842 roll -1 boost
+  seg 1t throttle 1 pitch 0.4386 roll -1 boost
+  seg 1t throttle 1 pitch 0.193 roll -1 boost
+  seg 37t throttle 1 roll -1 boost
+  seg 7t throttle 1 boost
+  seg 167t throttle 1 boost aim ball gain 3
 end
 
 # right flip. RocketSim: 1872.4 ms to 200 uu from the ball, touch on tick 227.

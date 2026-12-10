@@ -68,7 +68,9 @@ fn table(spawn: Spawn, side: Side) -> SpeedflipParams {
         }
     };
     match (spawn, side) {
-        (Spawn::Center, Side::Left) => p(0, 55, 7, -0.08, 12, 12, -42.5)(1, 0.70, 76, 2, -0.40, -17, 110),
+        // Searched with first-wheel landings held to 20° (`--max-landing 20`): 1.7 ms
+        // slower than the 40° optimum, landing at 16° instead of 38°.
+        (Spawn::Center, Side::Left) => p(0, 54, 1, -0.70, 0, 14, -40.0)(1, 0.70, 75, 2, 0.0, -6, 121),
         (Spawn::Center, Side::Right) => table(Spawn::Center, Side::Left).mirrored(),
         (Spawn::DiagonalRight, Side::Left) => p(0, 45, 6, -0.08, 12, 12, -45.0)(1, 0.70, 101, 4, 0.40, -15, 115),
         (Spawn::DiagonalRight, Side::Right) => p(0, 54, 8, -0.40, 0, 12, -30.0)(1, 0.80, 126, 1, 0.50, -17, 107),
