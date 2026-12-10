@@ -1222,8 +1222,12 @@ private:
                     set_boost(car, *test().boost);
                     srv.ResetPickups();  // every pad available at go
                 }
-                if (test().flag_jumped) car.SetbJumped(1);
-                if (test().flag_double_jumped) car.SetbDoubleJumped(1);
+                // Teleporting keeps the jump state of the previous test (a car
+                // placed in the air would start with bJumped from it and its
+                // flip long expired), so every test starts from clean flags
+                // unless `carflags` asks for them.
+                car.SetbJumped(test().flag_jumped ? 1 : 0);
+                car.SetbDoubleJumped(test().flag_double_jumped ? 1 : 0);
                 clear_events();
                 phase_ = Phase::Run;
                 phase_start_ = now;
