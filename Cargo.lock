@@ -4065,8 +4065,6 @@ dependencies = [
 [[package]]
 name = "rocketsim_rs"
 version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e96d03f808722749a09f221cc022c19ba6c15904090b0c44cc55b37ce1e23d9d"
 dependencies = [
  "cc",
  "cxx",

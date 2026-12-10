@@ -50,3 +50,8 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# RocketSim with rl-trainer's measured fixes; every change is listed in
+# vendor/PATCHES.md with the test evidence behind it (brief §12).
+[patch.crates-io]
+rocketsim_rs = { path = "vendor/rocketsim_rs" }
