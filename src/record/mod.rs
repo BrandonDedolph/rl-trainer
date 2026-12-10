@@ -279,6 +279,8 @@ impl From<&Car> for CarState {
             },
             last_controls: c.last_controls.into(),
             ground_normal: vec3(c.ground_normal),
+            // Not recorded yet (format v1): RocketSim's default.
+            wheels_have_world_contact: true,
         }
     }
 }

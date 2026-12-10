@@ -243,7 +243,14 @@ void btVehicleRL::updateVehicleFirst(float step) {
 }
 
 void btVehicleRL::updateVehicleSecond(float step) {
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #40): Rocket League takes
+	// the rolling friction (brake) from the velocity after this tick's jump
+	// impulse, before the suspension, and solves the side friction after the
+	// suspension and pushback impulses. Was: both from the velocity at the
+	// start of the tick (updateVehicleFirst, and patch #1's recompute).
+	calcFrictionImpulses(step);
 	updateSuspension(step);
+	calcFrictionImpulses(step, true);
 	applyFrictionImpulses(step);
 }
 
@@ -325,7 +332,7 @@ void btVehicleRL::updateSuspension(float deltaTime) {
 }
 
 // See: I25
-void btVehicleRL::calcFrictionImpulses(float timeStep) {
+void btVehicleRL::calcFrictionImpulses(float timeStep, bool sideOnly) {
 
 	float frictionScale = m_chassisBody->getMass() / 3;
 
@@ -365,7 +372,9 @@ void btVehicleRL::calcFrictionImpulses(float timeStep) {
 			);
 
 			float rollingFriction;
-			if (wheel.m_engineForce == 0) {
+			if (sideOnly) {
+				rollingFriction = wheel.m_rollingFriction; // RLCAL PATCH (#40)
+			} else if (wheel.m_engineForce == 0) {
 				if (wheel.m_brake) {
 					// Simplified variation of calcRollingFriction()
 					btVector3 contactPoint = wheel.m_raycastInfo.m_contactPointWS;
@@ -399,6 +408,7 @@ void btVehicleRL::calcFrictionImpulses(float timeStep) {
 				rollingFriction = -wheel.m_engineForce / frictionScale;
 			}
 
+			wheel.m_rollingFriction = rollingFriction;
 			btVector3 totalFrictionForce = (forwardDir * rollingFriction * wheel.m_longFriction) + (axleDir * sideImpulse * wheel.m_latFriction);
 			wheel.m_impulse = totalFrictionForce * frictionScale;
 		} else {

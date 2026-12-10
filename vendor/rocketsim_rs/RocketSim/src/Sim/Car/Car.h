@@ -106,6 +106,12 @@ struct CarState : public PhysState {
 	// none are). Rocket League's camera follows it. Output only; not serialized.
 	Vec groundNormal = Vec(0, 0, 1);
 
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #8, amendment): whether a
+	// wheel touched the world (not a car or the ball) this tick. SetState uses
+	// it, with wheelsWithContact, as the previous tick's contact for the
+	// sticky-force gate. Not serialized.
+	bool wheelsHaveWorldContact = true;
+
 	CarState() : PhysState() {
 		pos.z = RLConst::CAR_SPAWN_REST_Z;
 	}
@@ -216,6 +222,8 @@ private:
 	// RLCAL PATCH (#8): last tick's wheel contact, for the air/ground gates
 	int _prevNumWheelsInContact = 4;
 	bool _prevWheelsHaveWorldContact = true;
+	// RLCAL PATCH (#42): boost acceleration, ground or air, from last tick's wheel contact
+	bool _boostGroundGate = true;
 	void _UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int numWheelsInContact, float forwardSpeed_UU);
 	void _UpdateBoost(float tickTime, const MutatorConfig& mutatorConfig, float forwardSpeed_UU);
 	void _UpdateJump(float tickTime, const MutatorConfig& mutatorConfig, bool jumpPressed);

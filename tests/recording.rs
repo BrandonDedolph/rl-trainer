@@ -136,8 +136,9 @@ fn hidden_wheel_contact_needs_the_settle() {
         }
         rec.current_attempt(End::Open).unwrap()
     };
+    // With #8's amendment `set_car`/kickoff resets set the gate themselves.
     let raw = record(false);
-    assert_eq!(first_divergence(&raw.frames, &resimulate(&raw)), Some(1));
+    assert_eq!(first_divergence(&raw.frames, &resimulate(&raw)), None);
     let settled = record(true);
     assert_eq!(first_divergence(&settled.frames, &resimulate(&settled)), None);
     // Settling changes nothing visible: same start state.
