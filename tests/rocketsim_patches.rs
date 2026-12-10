@@ -82,6 +82,9 @@ fn throttle_acts_on_its_own_tick() {
     // 120-tick settle, which ends lower and pitched with a few uu/s of rest
     // jitter, so the result depended on the jitter phase (patch #9 moved it).
     let rest: Row = ([0.0, 0.0, 17.0], [0.0000027, 0.0002131, 0.0000027, 1.0], [0.0, 0.0, 0.131], [0.0, 0.05071, 0.0]);
+    // The ball spawns at the centre, over this car; asleep before #32, it
+    // now lands on the roof. Park it.
+    arena.pin_mut().set_ball(BallState { pos: Vec3::new(0.0, 3000.0, 93.15), ..Default::default() });
     step_from_row(&mut arena, id, &rest, CarControls { throttle: 1.0, ..Default::default() });
     let v = arena.pin_mut().get_car(id).vel;
     let speed = (v.x * v.x + v.y * v.y).sqrt();
@@ -335,3 +338,117 @@ fn body_contact_breaking_threshold() {
     eprintln!("ramp body contact: {:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
     assert!(err < 3.0 && ang_err < 0.1, "{:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
 }
+
+}
+
+/// #30: the car-ball extra hit impulse comes from the car and ball as they
+/// were at the start of the tick. Recorded: ballhit_drop_on_roof, ball falling
+/// onto the front of the roof of a car at rest (row 425); the game's impulse is
+/// (0, 178.9, 116.0) uu/s (row 427 minus row 426, gravity added back; the
+/// impulse lands after the next row is read, see physcmp's
+/// hit_impulse_pending). Stock RocketSim: (0, 183.2, 118.7), taken after the
+/// car's suspension impulses of the tick.
+#[test]
+fn ball_hit_impulse_from_tick_start_state() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let ball = BallState {
+        pos: Vec3::new(0.0, -2894.47, 143.12),
+        vel: Vec3::new(0.0, 92.781, -314.441),
+        ang_vel: Vec3::new(0.20721, 0.0, 0.0),
+        ..Default::default()
+    };
+    arena.pin_mut().set_ball(ball);
+    let row: Row = ([0.0, -2999.8499, 17.01], [-0.0034068, 0.0034122, 0.7071174, 0.7070798], [0.0, -0.011, 0.271], [0.00061, 0.0, 0.0]);
+    step_from_row(&mut arena, id, &row, CarControls::default());
+    let hit = arena.pin_mut().get_car(id).ball_hit_info;
+    assert!(hit.is_valid, "no hit");
+    let e = hit.extra_hit_vel;
+    assert!(dist(e, [0.0, 178.9, 116.0]) < 0.3, "extra hit impulse {e:?}");
+}
+
+/// #31: the car's hitbox is full size, so the ball touches the roof from
+/// 1.905 uu away (the contact breaking threshold) as in the game: over the
+/// recorded roof touches (ballhit_rest_on_car, ballhit_dribble_carry) every
+/// tick starting at most 1.9045 uu above the hitbox's top touches and none
+/// from 1.9047 up. Stock RocketSim's box was 0.067 uu small on every face
+/// (contact only below 1.838 uu).
+#[test]
+fn hitbox_full_size_for_ball_contact() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let mut car = arena.pin_mut().get_car(id);
+    car.pos = Vec3::new(0.0, 0.0, 300.0);
+    car.rot_mat = RotMat { forward: Vec3::new(1.0, 0.0, 0.0), right: Vec3::new(0.0, 1.0, 0.0), up: Vec3::new(0.0, 0.0, 1.0) };
+    // Top of the Octane hitbox: offset 20.755 + half height 19.32955.
+    let top = 300.0 + 20.755 + 19.32955;
+    for (gap, want) in [(1.85, true), (1.90, true), (1.91, false)] {
+        arena.pin_mut().set_car(id, car).unwrap();
+        let ball = BallState { pos: Vec3::new(13.0, 0.0, top + 91.25 + gap), vel: Vec3::new(0.0, 0.0, -1.0), ..Default::default() };
+        arena.pin_mut().set_ball(ball);
+        arena.pin_mut().step(1);
+        assert_eq!(arena.pin_mut().get_car(id).ball_hit_info.is_valid, want, "gap {gap}");
+    }
+}
+
+/// #32: a ball at rest isn't frozen. Placed in the air with zero velocity it
+/// falls on the next tick (recorded: every RLCal test's first row, e.g.
+/// ballhit_drop_on_roof: z 500 -> 499.95, vz -5.411); at rest on the floor
+/// and hit by a car it gets that tick's gravity (ballhit_drive_1000, row 268
+/// -> 269: game (0, 1716.67, 506.75); stock RocketSim, which slept the ball,
+/// (0, 1715.4, 510.3)).
+#[test]
+fn ball_at_rest_is_not_frozen() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+
+    arena.pin_mut().set_ball(BallState { pos: Vec3::new(0.0, -2986.0, 500.0), ..Default::default() });
+    arena.pin_mut().step(1);
+    let b = arena.pin_mut().get_ball();
+    assert!((b.vel.z + 5.4167).abs() < 0.01, "air: vz {}", b.vel.z);
+
+    // The car drives a few ticks away from the ball first (suspension and
+    // ball-floor contact as in a recording), then from the recorded row.
+    let row: Row = ([0.0, -1659.2, 17.0], [-0.0033691, 0.0033744, 0.7071015, 0.707096], [0.0, 1288.2909, 0.371], [-0.00021, 0.0, 0.0]);
+    let away: Row = ([0.0, -2659.2, 17.0], row.1, row.2, row.3);
+    let throttle = CarControls { throttle: 1.0, ..Default::default() };
+    for _ in 0..4 {
+        arena.pin_mut().set_ball(BallState { pos: Vec3::new(0.0, -1500.0, 93.0), ..Default::default() });
+        step_from_row(&mut arena, id, &away, throttle);
+    }
+    arena.pin_mut().set_ball(BallState { pos: Vec3::new(0.0, -1500.0, 93.0), ..Default::default() });
+    step_from_row(&mut arena, id, &row, throttle);
+    let b = arena.pin_mut().get_ball();
+    assert!(dist(b.vel, [0.0, 1716.67, 506.75]) < 0.2, "hit: {:?}", b.vel);
+}
+
+/// #33: no restitution velocity threshold. Recorded: ball_drop_lateral row
+/// 764, the ball settling on the floor at vz -5.75 bounces to +3.44 (0.6 x);
+/// stock RocketSim stopped it (vz 0: Bullet 3 drops restitution below
+/// 10 uu/s).
+#[test]
+fn slow_ball_still_bounces() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let ball = BallState {
+        pos: Vec3::new(2870.43, 0.0, 93.11),
+        vel: Vec3::new(506.671, 0.0, -5.751),
+        ang_vel: Vec3::new(0.0, 5.55691, 0.0),
+        ..Default::default()
+    };
+    arena.pin_mut().set_ball(ball);
+    arena.pin_mut().step(1);
+    let b = arena.pin_mut().get_ball();
+    assert!(dist(b.vel, [506.691, 0.0, 3.441]) < 0.05, "{:?}", b.vel);

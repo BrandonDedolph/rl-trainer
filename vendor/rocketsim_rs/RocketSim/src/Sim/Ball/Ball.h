@@ -81,6 +81,8 @@ public:
 
 	bool _groundStickApplied = false;
 	Vec _velocityImpulseCache = { 0,0,0 };
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #30): as Car::_tickStartPos/Vel
+	Vec _tickStartPos, _tickStartVel;
 	void _FinishPhysicsTick(const MutatorConfig& mutatorConfig);
 
 	bool IsSphere() const;

@@ -473,6 +473,11 @@ Arena::Arena(GameMode gameMode, const ArenaConfig& config, float tickRate) : _mu
 		auto& solverInfo = _bulletWorld.getSolverInfo();
 		solverInfo.m_splitImpulsePenetrationThreshold = 1.0e30f;
 		solverInfo.m_erp2 = 0.8f;
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #33): Bullet 2's
+		// restitution has no velocity threshold (added in Bullet 2.83, default
+		// 0.2 BT = 10 uu/s): a ball landing at 5.75 uu/s bounces at 0.6 x that in
+		// the game.
+		solverInfo.m_restitutionVelocityThreshold = 0;
 	}
 
 	bool loadArenaStuff = gameMode != GameMode::THE_VOID;
@@ -691,18 +696,27 @@ void Arena::Step(int ticksToSimulate) {
 
 		_bulletWorld.setWorldUserInfo(this);
 
-		{ // Ball zero-vel sleeping
-			if (ball->_rigidBody.m_linearVelocity.length2() == 0 && ball->_rigidBody.m_angularVelocity.length2() == 0) {
-				ball->_rigidBody.setActivationState(ISLAND_SLEEPING);
-			} else {
-				ball->_rigidBody.setActivationState(ACTIVE_TAG);
-			}
-		}
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #32): Rocket League
+		// doesn't freeze a ball at zero velocity: one placed at rest in the air
+		// falls on the next tick, and one at rest on the floor gets gravity on
+		// the tick a car hits it. RocketSim put it to sleep (no gravity, no
+		// floor contact) whenever its velocity was exactly zero.
+		ball->_rigidBody.setActivationState(ACTIVE_TAG);
 
 		bool ballOnly = _cars.empty();
 
 		bool hasArenaStuff = (gameMode != GameMode::THE_VOID);
 		
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #30): Rocket League
+		// computes the car-ball extra hit impulse from the car and ball as they
+		// were before this tick's forces; keep that state for Ball::_OnHit.
+		for (Car* car : _cars) {
+			car->_tickStartPos = car->_rigidBody.getWorldTransform().m_origin * BT_TO_UU;
+			car->_tickStartVel = car->_rigidBody.m_linearVelocity * BT_TO_UU;
+		}
+		ball->_tickStartPos = ball->_rigidBody.getWorldTransform().m_origin * BT_TO_UU;
+		ball->_tickStartVel = ball->_rigidBody.m_linearVelocity * BT_TO_UU;
+
 		for (Car* car : _cars)
 			car->_PreTickUpdate(gameMode, tickTime, _mutatorConfig);
 

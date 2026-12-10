@@ -263,8 +263,11 @@ void Ball::_OnHit(
 		// Apply extra hit impulse
 		ballHitInfo.tickCountWhenExtraImpulseApplied = tickCount;
 		Vec carForward = car->GetForwardDir();
-		Vec relPos = ballState.pos - carState.pos;
-		Vec relVel = ballState.vel - carState.vel;
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #30): from the state at
+		// the start of the tick, not after the car's suspension, throttle and
+		// sticky impulses of this tick
+		Vec relPos = _tickStartPos - car->_tickStartPos;
+		Vec relVel = _tickStartVel - car->_tickStartVel;
 
 		float relSpeed = RS_MIN(relVel.Length(), BALL_CAR_EXTRA_IMPULSE_MAXDELTAVEL_UU);
 
