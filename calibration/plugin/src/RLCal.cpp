@@ -352,6 +352,9 @@ class RLCal final : public BakkesMod::Plugin::BakkesModPlugin {
     float seg_start_ = 0;
     int seg_ticks_ = 0;        // Run ticks spent in the current segment
     bool spawned_bot_ = false; // we spawned the second car (removed when no longer needed)
+    // Free play's unlimited boost is the boost component's UnlimitedBoostRefCount;
+    // `boost N` tests zero it at go and put it back when the test ends.
+    int unlimited_saved_ = -1;  // the count before we zeroed it, -1 = untouched
     float car2_wait_ = 0;      // game time we began waiting for the second car
     bool ballcam_release_pending_ = false;
     int ballcam_retry_ticks_ = 0;
@@ -471,12 +474,28 @@ public:
             [this](CarWrapper car, void* params, std::string) { on_hit_ball(car, params); });
         gameWrapper->HookEventWithCaller<BallWrapper>("Function TAGame.Ball_TA.OnCarTouch",
             [this](BallWrapper, void* params, std::string) { on_car_touch(params); });
-        // Boost pad pickups and respawns (after the call, so bPickedUp is the new state).
-        gameWrapper->HookEventWithCallerPost<ActorWrapper>("Function TAGame.VehiclePickup_TA.SetPickedUp",
-            [this](ActorWrapper pad, void*, std::string) { on_pickup(pad); });
-        // Car-car hits, from either car.
-        gameWrapper->HookEventWithCaller<CarWrapper>("Function TAGame.Car_TA.ApplyCarImpactForces",
+        // Boost pad pickups and respawns (after the call, so bPickedUp is the new
+        // state). SetPickedUp and ApplyCarImpactForces never reach a hook here
+        // (probed 2026-12-10); OnPickUp, OnSpawn, BumpCar and Demolish do.
+        gameWrapper->HookEventWithCallerPost<ActorWrapper>("Function TAGame.VehiclePickup_TA.OnPickUp",
+            [this](ActorWrapper pad, void*, std::string) { on_pickup(pad, 1); });
+        gameWrapper->HookEventWithCallerPost<ActorWrapper>("Function TAGame.VehiclePickup_TA.OnSpawn",
+            [this](ActorWrapper pad, void*, std::string) { on_pickup(pad, 0); });
+        // Car-car bumps, from the car that bumps, and demolitions, on the victim.
+        gameWrapper->HookEventWithCaller<CarWrapper>("Function TAGame.Car_TA.BumpCar",
             [this](CarWrapper car, void* params, std::string) { on_car_impact(car, params); });
+        gameWrapper->HookEventWithCaller<CarWrapper>("Function TAGame.Car_TA.Demolish",
+            [this](CarWrapper car, void*, std::string) { on_demolish(car); });
+        // Probes: candidate hooks for events whose function is uncertain; the
+        // calls each got during a test go in its phys.csv header (# probe ...).
+        for (const char* fn : kProbes) {
+            const std::string name = fn;
+            gameWrapper->HookEvent(name, [this, name](std::string) {
+                if (phase_ != Phase::Run) return;
+                auto& pr = probes_[name];
+                if (pr.first++ == 0) pr.second = ticks_;
+            });
+        }
         gameWrapper->RegisterDrawable([this](CanvasWrapper canvas) { on_frame(canvas); });
     }
 
@@ -1012,7 +1031,19 @@ private:
         c2.SetAngularVelocity(to_vec(with_vel ? b.angvel : V3{}), false);
     }
 
+    // Put free play's unlimited boost back after a `boost N` test.
+    void restore_unlimited_boost() {
+        if (unlimited_saved_ < 0) return;
+        CarWrapper car = gameWrapper->GetLocalCar();
+        if (!car.IsNull()) {
+            BoostWrapper boost = car.GetBoostComponent();
+            if (!boost.IsNull()) boost.SetUnlimitedBoostRefCount(unlimited_saved_);
+        }
+        unlimited_saved_ = -1;
+    }
+
     void stop(const std::string& why) {
+        restore_unlimited_boost();
         restore_camera();
         restore_input();
         remove_bot();
@@ -1036,6 +1067,7 @@ private:
         phys_.clear();
         mark_ = NAN;
         clear_events();
+        probes_.clear();
         car2_wait_ = -1;
         if (test().car2 && find_car2().IsNull()) {
             ServerWrapper srv = server();
@@ -1052,6 +1084,7 @@ private:
 
     void finish_test() {
         write_csv();
+        restore_unlimited_boost();
         ++queue_pos_;
         if (queue_pos_ < queue_.size()) {
             if (!test().car2) remove_bot();
@@ -1181,6 +1214,11 @@ private:
                 place(car, ball, true);
                 if (test().car2) place_car2(car2, true);
                 if (test().boost) {
+                    BoostWrapper boost = car.GetBoostComponent();
+                    if (!boost.IsNull()) {
+                        if (unlimited_saved_ < 0) unlimited_saved_ = boost.GetUnlimitedBoostRefCount();
+                        boost.SetUnlimitedBoostRefCount(0);  // free play's unlimited boost off
+                    }
                     set_boost(car, *test().boost);
                     srv.ResetPickups();  // every pad available at go
                 }
@@ -1393,26 +1431,44 @@ private:
     int pads_ = 0;
     Vector pad_loc_{NAN, NAN, NAN};
     int pad_picked_ = -1;
-    void on_pickup(ActorWrapper pad) {
+    // picked: 1 from OnPickUp, 0 from OnSpawn (bPickedUp still reads 0 after
+    // OnPickUp, so the hook says which it was).
+    void on_pickup(ActorWrapper pad, int picked) {
         if (phase_ != Phase::Run || pad.IsNull()) return;
-        VehiclePickupWrapper p(pad.memory_address);
         ++pads_;
         pad_loc_ = pad.GetLocation();
-        pad_picked_ = p.GetbPickedUp() ? 1 : 0;
+        pad_picked_ = picked;
     }
 
-    // Car_TA.ApplyCarImpactForces(Car_TA OtherCar, Vector HitLocation, Vector HitNormal),
-    // called on either car; bump_car says which (1 ours, 2 the other).
+    // Car_TA.BumpCar(float Speed, Car_TA OtherCar, Vector HitLocation, Vector HitNormal),
+    // called on the car that bumps; bump_car says which (1 ours, 2 the other).
+    struct BumpCarParams {
+        float speed;
+        uintptr_t other;
+        Vector location;
+        Vector normal;
+    };
     int bumps_ = 0, bump_car_ = 0;
     Vector bump_loc_{NAN, NAN, NAN}, bump_normal_{NAN, NAN, NAN};
+    bool is_local(CarWrapper& car) {
+        CarWrapper local = gameWrapper->GetLocalCar();
+        return !local.IsNull() && car.memory_address == local.memory_address;
+    }
     void on_car_impact(CarWrapper car, void* params) {
         if (phase_ != Phase::Run || car.IsNull() || !params) return;
-        CarWrapper local = gameWrapper->GetLocalCar();
-        const auto* p = static_cast<const HitBallParams*>(params);  // same layout: object, Vector, Vector
+        const auto* p = static_cast<const BumpCarParams*>(params);
         ++bumps_;
-        bump_car_ = (!local.IsNull() && car.memory_address == local.memory_address) ? 1 : 2;
+        bump_car_ = is_local(car) ? 1 : 2;
         bump_loc_ = p->location;
         bump_normal_ = p->normal;
+    }
+    // Car_TA.Demolish(Attacker, ...), called on the victim: bump_car -1 ours
+    // demolished, -2 the other; no location.
+    void on_demolish(CarWrapper car) {
+        if (phase_ != Phase::Run || car.IsNull()) return;
+        ++bumps_;
+        bump_car_ = is_local(car) ? -1 : -2;
+        bump_loc_ = bump_normal_ = Vector{NAN, NAN, NAN};
     }
 
     void clear_touches() {
@@ -1421,6 +1477,13 @@ private:
         touch_type_ = -1;
         hit_loc_ = hit_normal_ = Vector{NAN, NAN, NAN};
     }
+
+    static constexpr const char* kProbes[] = {
+        "Function TAGame.Car_TA.EventHitCar",          // any car-car contact, on both cars
+        "Function TAGame.Car_TA.OnRigidBodyCollision",
+        "Function TAGame.VehiclePickup_TA.EventPickedUp",
+    };
+    std::map<std::string, std::pair<int, long>> probes_;  // name -> (calls, first tick)
 
     void clear_events() {
         clear_touches();
@@ -1539,18 +1602,24 @@ private:
             ph << "# body=" << car.GetLoadoutBody() << " team=" << static_cast<int>(car.GetTeamNum2())
                << " max_time_for_dodge=" << car.GetMaxTimeForDodge() << "\n";
         }
-        if (test().boost) ph << "# boost=tracked start=" << *test().boost << " (pads reset at go)\n";
+        if (test().boost) {
+            ph << "# boost=tracked start=" << *test().boost << " (pads reset at go)"
+               << " unlimited_refcount_was=" << unlimited_saved_ << "\n";
+        }
         else ph << "# boost=refilled every tick\n";
         if (test().car2) {
             CarWrapper c2 = find_car2();
             ph << "# car2 body=" << (c2.IsNull() ? -1 : c2.GetLoadoutBody())
                << " team=" << (c2.IsNull() ? -1 : static_cast<int>(c2.GetTeamNum2())) << "\n";
         }
+        for (const auto& [name, pr] : probes_)
+            ph << "# probe " << name << " calls=" << pr.first << " first_tick=" << pr.second << "\n";
         ph << "# state as read in SetVehicleInput, before this tick's input; quaternion is the rigid body's\n"
            << "# hit_*: Car_TA.OnHitBall calls (count, last location and normal) and touch_*: Ball_TA.OnCarTouch\n"
            << "# calls (count, last HitType) since the previous row, i.e. during the tick that led to this state\n"
-           << "# pad_*: VehiclePickup_TA.SetPickedUp calls (count, last pad location, its new bPickedUp) and\n"
-           << "# bump_*: Car_TA.ApplyCarImpactForces calls (count, caller 1 ours 2 other, last location and normal)\n"
+           << "# pad_*: VehiclePickup_TA.OnPickUp/OnSpawn calls (count, last pad location, 1 picked up, 0 respawned) and\n"
+           << "# bump_*: Car_TA.BumpCar calls (count, bumping car 1 ours 2 other, last location and normal;\n"
+           << "# Car_TA.Demolish on the victim counts too, bump_car -1 ours -2 other, no location)\n"
            << "# since the previous row; boost_amount is 0-1\n"
            << kPhysHeader;
         for (int i = 0; i < 4; ++i)
