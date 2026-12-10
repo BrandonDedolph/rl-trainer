@@ -375,3 +375,76 @@ open-loop (283/268 → 112/100 uu). Still worse open-loop: wall_to_ceiling
 (107 → 128), ground_parallel_into_wall (349 → 405), wall_to_wall_corner
 (10 → 17); their divergence starts at single ticks where the car body hits a
 ramp (open question under #11).
+
+## #20 Side friction along the wheel's axle
+
+**Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`calcFrictionImpulses`).
+
+**Change:** the side (lateral) friction impulse is solved and applied along
+the wheel's axle as it is: steered, and tilted with the chassis. It was the
+axle projected onto the ground plane and renormalized (as in Bullet's
+`btRaycastVehicle`), so it was always horizontal on the floor. The rolling
+direction (engine, brake) still lies in the ground plane.
+
+**Why:** the "suspension pushes back too much after a landing" symptom. Flat
+landings already match on main (`jump_single` ticks 506–530, and both new
+drops below: within 0.01–0.8 uu/s per tick); the error is in landings where the
+car is tilted and sliding sideways. `flip_left` tick 466: the car lands rolled
+27° (contact·up 0.886) on its two left wheels, 687 uu/s sideways. Per tick,
+RocketSim's suspension compressions equal the recorded ones (10.82/10.30 uu)
+and its suspension adds +10.8 uu/s up; the game's total, after gravity, is
++0.9 up and −18.8 sideways where RocketSim's friction gives −24.0 sideways.
+The game's extra (−18.8, −9.9) has exactly the friction impulse's direction
+tilted by the roll (atan(9.9/18.8) = 27.7°) and its size times cos 27.7°
+(21.3 = 0.886 × 24.0): the same bilateral solve along the tilted axle. The
+same tilt happens without a landing whenever the body rolls on its
+suspension in a turn (`slalom`) or on a ramp.
+
+Alternatives tested on the same suite (one-step error on the 600 ticks after
+the 15 floor landings, dv sum of squares; base 4840):
+
+| variant | landings | whole suite dv rms |
+|---|---|---|
+| **side friction along the raw axle (this patch)** | **342** | **0.968** |
+| + rolling friction along the raw (tilted) wheel forward | 362 | 0.971 (161 tests worse) |
+| suspension force along chassis up instead of the contact normal | 91071 | 1.273 |
+| spring without the 1/(normal·up) factor | 4908 | 0.999 |
+| damping velocity not divided by normal·up | 17147 | 1.028 |
+| suspension impulse at the contact point minus its up part | 7862 | 1.001 |
+| suspension impulse at the hardpoint | 17503 | 1.027 |
+| no wheel pushback | 51891 | 2.020 |
+| pushback also when the suspension force is 0 | 4840 | 0.996 |
+| damping velocity from before this tick's impulses (#6 off) | 4840 | 1.159 |
+| no clamp on downward suspension force | 4867 | 21.5 |
+| no auto-roll | 5077 | 0.998 |
+
+So the spring, damping, force scales and clamp are right as they are; only the
+friction direction changes.
+
+| whole suite (207 tests, run 20261209-204625) | before | after |
+|---|---|---|
+| one-step velocity error, rms of segment rms | 0.996 uu/s | 0.968 |
+| one-step angular velocity error | 0.0191 rad/s | 0.0182 |
+| final position error per test, median / mean | 0.40 / 7.7 uu | 0.40 / 7.6 |
+| landing ticks (15 floor landings, 40 ticks each): dv rms / dav rms | 2.84 / 0.075 | 0.76 / 0.0135 |
+
+21 tests improve one-step, none get worse: `flip_left/right` 1.09 → 0.18 uu/s
+(final position 46/21 → 9/8 uu), `air_roll_*_jump` 0.65 → 0.21, the four
+diagonal flips 0.43–0.52 → 0.13–0.19, `slalom` 0.42 → 0.12 (final 23 → 3 uu),
+`ground_parallel_into_wall` 1.69 → 0.52 (final 405 → 215),
+`wall_side_perp_slow` 0.89 → 0.27 (final 164 → 20). **Open loop worse:**
+`wall_to_wall_corner` 17 → 65 uu and `_fast` 10 → 147, `half_flip` 85 → 346
+(one-step better in all three). `half_flip` splits where its body hits the
+floor (ticks 612–613, 38–251 uu/s one-step, unchanged); the corner tests split
+on the corner ramp, where 1–5 uu/s one-step residuals remain.
+
+Run 20261209-221220's `drop_max_compression` (flat drop at 2000 uu/s) and
+`_slow` (1200 uu/s): the suspension reaches −19.77 uu (rear) and −11.46 uu
+from rest, and RocketSim (with #11, no lower limit) follows it: one-step error
+0.55–0.79 uu/s on the two deepest ticks (sim slightly less push-up), 0.01
+after; with this patch the fast drop's slight roll also matches better (ticks 198–200:
+0.31–0.90 → 0.01–0.08 uu/s; tick 197 0.15 → 0.20). No sign of a hard compression limit down to
+−19.8 uu; at 2000 uu/s the body also touches the floor (z 1.01, tick 196).
+
+`tests/rocketsim_patches.rs`: `side_friction_along_tilted_axle` (flip_left
+tick 466 → 467; without the patch 11.4 uu/s off, with it within 1).

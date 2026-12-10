@@ -346,6 +346,12 @@ void btVehicleRL::calcFrictionImpulses(float timeStep) {
 			// Wheel forwards direction
 			btVector3 forwardDir = surfNormalWS.cross(axleDir).safeNormalized();
 
+			// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #20): Rocket League's
+			// side friction acts along the wheel's own axle (steered, tilted with
+			// the chassis), not along the axle projected onto the ground. The
+			// rolling direction stays in the ground plane, as above.
+			axleDir = wheel.m_worldTransform.getBasis().getColumn(m_indexRightAxis);
+
 			float sideImpulse;
 
 			// Get sideways friction force
