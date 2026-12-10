@@ -4,7 +4,8 @@
 //! and the user's in-game camera settings, then converted to Bevy's frame.
 //!
 //! The ground normal comes from RocketSim (vendor/PATCHES.md #2). The visual
-//! chassis bounce isn't modelled yet (`camcmp --trainer` measures the cost).
+//! chassis bounce the game's camera adds comes from `rl_trainer::chassis_spring`,
+//! driven by the rendered car (`camcmp --spring` measures it).
 //! Swivel and rear view are applied on top of the model's view and are not
 //! validated against the game yet.
 
@@ -12,6 +13,7 @@ use std::f32::consts::PI;
 
 use bevy::{prelude::*, window::PrimaryWindow};
 use rl_trainer::camera_model::{self, CarSample, Rot, URR_PER_RAD};
+use rl_trainer::chassis_spring::ChassisSpring;
 
 use super::{BallVisual, CarVisual};
 use crate::{
@@ -41,6 +43,7 @@ impl Plugin for RlCameraPlugin {
 pub struct RlCamera {
     pub ball_cam: bool,
     model: Option<camera_model::Camera>,
+    chassis: ChassisSpring,
     swivel: Vec2,
     ball_cam_was_down: bool,
 }
@@ -130,14 +133,19 @@ fn update_camera(
     let (c0, c1) = (&sim.prev.car, &sim.curr.car);
     let vel = |c: &rocketsim_rs::sim::CarState| Vec3::new(c.vel.x, c.vel.y, c.vel.z);
     let up = swap_yz(car.rotation * Vec3::Y);
+    let loc = swap_yz(car.translation);
+    let rot = Rot::from_axes(swap_yz(car.rotation * Vec3::X), swap_yz(car.rotation * Vec3::Z), up);
+    let vel = vel(c0).lerp(vel(c1), a);
+    // The game's chassis spring runs on the rendered car each frame too.
+    let chassis = cam.chassis.update(loc, rot, vel, dt);
     let sample = CarSample {
-        loc: swap_yz(car.translation),
-        rot: Rot::from_axes(swap_yz(car.rotation * Vec3::X), swap_yz(car.rotation * Vec3::Z), up),
-        vel: vel(c0).lerp(vel(c1), a),
+        loc,
+        rot,
+        vel,
         on_ground: c1.is_on_ground && !c1.is_jumping,
         ground_normal: Vec3::new(c1.ground_normal.x, c1.ground_normal.y, c1.ground_normal.z),
         supersonic: c1.is_supersonic,
-        chassis: Rot::default(),
+        chassis,
     };
     let ball_loc = swap_yz(ball.translation);
 
