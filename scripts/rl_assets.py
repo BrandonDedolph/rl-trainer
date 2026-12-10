@@ -20,6 +20,7 @@ game data: it stays under data/ (gitignored) and is never committed.
     wheel.glb   the default wheel, uu, Bevy axes, centred on its hub
     ball.glb    the default ball, uu, Bevy axes, centred
     car.json    the game's wheel settings for the Octane (radius, width, hubs)
+                and where its boost comes out (RocketBoost socket, boost mesh)
     report.json mesh bounds and the collision-mesh alignment check
 
 Coordinates: UModel's glTF is (x, z, y) of Unreal's, in metres (uu / 100).
@@ -619,6 +620,43 @@ def body_info(raw_body: Path):
     return {}
 
 
+def boost_socket(raw_body: Path, mesh_name: str, gltf_doc, export_dir: Path):
+    """Where the default boost attaches on this body: the skeletal mesh's
+    `RocketBoost` socket (Bevy car frame, uu), plus the bounds of the body's
+    boost mesh (`Octane_Boost`, the flame the game draws there) if exported.
+    None if the socket isn't found."""
+    pkg = Package(raw_body)
+    names = {n.get("name"): n for n in gltf_doc["nodes"]}
+
+    def name_prop(p, key):
+        v = p.get((key, 0))
+        return pkg._fname(v[2], 0)[0] if v and v[0] == "NameProperty" else None
+
+    for i, (cls, *_rest) in pkg.exports.items():
+        if cls != "SkeletalMeshSocket" or not pkg.full_name(pkg.outer_of(i)).endswith(mesh_name):
+            continue
+        p = pkg.props(i)
+        if name_prop(p, "SocketName") != "RocketBoost":
+            continue
+        bone = name_prop(p, "BoneName")
+        node = names.get(bone)
+        # Every socket on these bodies hangs off chassis_jnt, which sits at
+        # the origin unrotated; anything else would need the bone's transform.
+        if node is None or any(abs(a) > 1e-4 for a in node.get("translation", [0, 0, 0])) or any(
+            abs(a - b) > 1e-4 for a, b in zip(node.get("rotation", [0, 0, 0, 1]), [0, 0, 0, 1])
+        ):
+            print(f"RocketBoost socket on {bone}: bone not at the origin, skipped")
+            return None
+        x, y, z = pkg.vec(p, "RelativeLocation", (0.0, 0.0, 0.0))
+        out = {"socket": "RocketBoost", "bone": bone, "pos": [round(v, 2) for v in (x, z, y)]}
+        mesh = next(export_dir.glob("**/Octane_Boost.gltf"), None)
+        if mesh:
+            prims = [Prim(pr.pos * GLTF_TO_UU, pr.nrm, pr.uv, pr.idx) for pr in read_gltf(mesh)[0][0][1]]
+            out["mesh"] = {"name": "Octane_Boost", **bounds(merge(prims))}
+        return out
+    return None
+
+
 def skeleton_hubs(gltf_doc):
     """Positions (Bevy car frame: x forward, y up, z right; uu) of the four
     *_Disc_jnt joints: where the game puts the wheel hubs on this body."""
@@ -673,6 +711,7 @@ def cmd_build(export_dir, raw_stadium, raw_body, out_dir, cmf_dir=None):
     write_glb(out_dir / "octane.glb", car)
     report["octane"] = {name: {"triangles": int(len(p.idx)), **bounds(p)} for name, p in car}
     report["octane_hubs"] = skeleton_hubs(doc)
+    report["octane_boost"] = boost_socket(Path(raw_body), mesh_name, doc, export_dir)
 
     wheel = read_gltf(next(export_dir.glob("**/WHEEL_Star_SM.gltf")))[0][0][1][0]
     wheel = Prim(wheel.pos * GLTF_TO_UU, wheel.nrm, wheel.uv, wheel.idx)
@@ -693,6 +732,8 @@ def cmd_build(export_dir, raw_stadium, raw_body, out_dir, cmf_dir=None):
         "hubs": report["octane_hubs"],
         "wheel_mesh": report["wheel"],
     }
+    if report["octane_boost"]:
+        car_json["boost"] = report["octane_boost"]
     (out_dir / "car.json").write_text(json.dumps(car_json, indent=1))
 
     if cmf_dir and Path(cmf_dir).is_dir():

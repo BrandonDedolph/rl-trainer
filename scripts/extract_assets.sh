@@ -47,6 +47,7 @@ um() { (cd "$WORK" && "$UMODEL" -path="$PKGS" -game=rocketleague "$@" > "$WORK/u
 
 echo "exporting the Octane, wheel and ball..."
 um -export -gltf -nolightmap -uncook -out="$EXP" Body_Octane_SF.upk Body_Octane_PremiumSkin_SK
+um -export -gltf -nolightmap -uncook -out="$EXP" Body_Octane_SF.upk Octane_Boost
 um -export -gltf -nolightmap -uncook -out="$EXP" Startup.upk WHEEL_Star_SM
 um -export -gltf -nolightmap -uncook -out="$EXP" GameInfo_Soccar_SF.upk Ball_DefaultBall00
 um -rawexports -out="$RAW" Body_Octane_SF.upk
