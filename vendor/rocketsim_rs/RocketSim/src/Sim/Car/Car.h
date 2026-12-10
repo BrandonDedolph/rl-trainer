@@ -208,6 +208,9 @@ public:
 private:
 	void _UpdateHandbrakeAndSteer(float tickTime); // RLCAL PATCH (#1)
 	void _UpdateFlipTime(float tickTime); // RLCAL PATCH (#3)
+	// RLCAL PATCH (#8): last tick's wheel contact, for the air/ground gates
+	int _prevNumWheelsInContact = 4;
+	bool _prevWheelsHaveWorldContact = true;
 	void _UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int numWheelsInContact, float forwardSpeed_UU);
 	void _UpdateBoost(float tickTime, const MutatorConfig& mutatorConfig, float forwardSpeed_UU);
 	void _UpdateJump(float tickTime, const MutatorConfig& mutatorConfig, bool jumpPressed);

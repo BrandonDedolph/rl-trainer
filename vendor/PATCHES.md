@@ -141,3 +141,99 @@ release) and are next.
 
 `tests/rocketsim_patches.rs`: `dodge_torque_and_air_control_on_press_tick`,
 `air_boost_ignores_air_throttle` (both fail on stock RocketSim).
+
+## #6 Ground jump: full jump acceleration, suspension damped by the jump
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateJump`),
+`RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`updateSuspension`).
+
+**Change:**
+
+- `_UpdateJump` no longer scales the jump acceleration by
+  `JUMP_PRE_MIN_ACCEL_SCALE` (0.62) for the first 0.025 s; the full
+  `jumpAccel` applies from the press tick.
+- `updateSuspension` recomputes each touching wheel's suspension relative
+  velocity from the chassis velocity *after* this tick's impulses (the jump
+  impulse above all) instead of using the one from the trace, taken before
+  them. On a jump tick the relaxation damping then cancels the spring and the
+  (non-negative) suspension force is 0.
+
+**Why:** `jump_single` (run 20261209-204625), jump pressed at tick 307 while
+driving at ~1000 uu/s, all four wheels on the floor through tick 313:
+
+- the press tick gains exactly 291.67 + 4.02 uu/s in Z (jump impulse, plus
+  jump accel 1458.3/120 = 12.15, minus gravity 5.42, minus the 0.5 g sticky
+  force 2.71), then +4.02 every tick the wheels still touch. No suspension
+  push on any of these ticks.
+- Stock RocketSim's 0.62 scale gives +291.06 on the press tick and −0.6 on the
+  next two (the scale stood in for a suspension that was pushing back); with
+  the scale removed but the old damping velocity, the suspension adds +7.8 uu/s
+  on the press tick (303.81 vs the game's 296.05).
+- With both parts, every takeoff tick gains what the game's does: open loop
+  stays within the 0.37 uu/s Z offset it had before the press, one-step
+  within 0.01.
+
+## #7 The wheel trace reaches the full suspension travel
+
+**Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`rayCast`).
+
+**Change:** the wheel ray length no longer subtracts
+`SUSPENSION_SUBTRACTION` (0.05 BT units); the ray reaches rest length +
+travel + radius. The pushback threshold still subtracts it.
+
+**Why:** in `jump_single` the game's wheels hold the ground through tick 313
+(forward speed still gains ~4.7 uu/s per tick from throttle) and let go on
+tick 314. With the shorter ray RocketSim loses contact one tick early (tick
+313: forward +0.09, Z +6.73 instead of +4.02), and the error carries through
+the flight: `jump_single`'s last segment ends 13.2 uu off instead of 3.0.
+
+## #8 Air control, air throttle and sticky force use last tick's wheel contact
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_PreTickUpdate`, `_UpdateWheels`),
+`Car.h` (`_prevNumWheelsInContact`, `_prevWheelsHaveWorldContact`).
+
+**Change:** the gate for `_UpdateAirTorque` (air control, air throttle; fewer
+than 3 wheels) and the gate for the sticky force (any wheel touching the world)
+use the previous tick's wheel contact. The wheel forces themselves still use
+this tick's trace.
+
+**Why:** both transitions in `jump_single`:
+
+- takeoff, tick 314 (first tick with no wheel contact): the game still applies
+  the sticky force (Z +4.02, not +6.73) and no air throttle (forward +0.11).
+  Gating on this tick's contact: errors 2.72 uu/s (sticky) and 0.53 (air
+  throttle).
+- landing, tick 506 (first tick with all wheels down): the game applies air
+  throttle and no sticky force. Gating on this tick's contact: errors 0.55
+  and 2.70 uu/s.
+
+### #6–#8 together, whole suite (207 tests, run 20261209-204625)
+
+| | after #3–#5 | after #6–#8 |
+|---|---|---|
+| one-step velocity error, rms of segment rms | 1.415 uu/s | 1.242 uu/s |
+| one-step angular velocity error | 0.0208 rad/s | 0.0200 rad/s |
+| final position error, median per test | 1.6 uu | 0.4 uu |
+| open-loop position error, median of segment rms | 0.6 uu | 0.1 uu |
+
+Ablations (everything else of #6–#8 kept):
+
+| without | one-step dv rms | final pos median | open rms median |
+|---|---|---|---|
+| (none) | 1.242 | 0.40 | 0.10 |
+| #6 full jump accel (0.62 scale back) | 1.372 | 7.60 | 4.20 |
+| #6 suspension damping velocity | 1.376 | 5.00 | 2.90 |
+| #6 both parts | 1.355 | 3.50 | 1.90 |
+| #7 | 1.305 | 2.40 | 1.10 |
+| #8 sticky gate | 1.250 | 1.60 | 0.90 |
+| #8 air gate | 1.243 | 0.40 (mean 11.5 → 12.6) | 0.10 |
+
+The two halves of #6 only work together: the 0.62 scale approximated the
+suspension push that the new damping removes.
+
+`tests/rocketsim_patches.rs`: `ground_jump_first_ticks` settles a car at rest,
+holds jump and checks +295.69, +4.02, +4.02 uu/s with all wheels down. It parks
+the ball first: `Arena::default_standard` spawns the ball at the centre, on
+top of a car placed at the origin; settling knocks it up and it lands on the
+roof on the second jump tick (−40 uu/s). That was a test artefact, not physics;
+physcmp places the recorded ball.

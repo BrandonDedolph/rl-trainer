@@ -3,7 +3,7 @@
 
 use rocketsim_rs::{
     math::{RotMat, Vec3},
-    sim::{Arena, CarConfig, CarControls, Team},
+    sim::{Arena, BallState, CarConfig, CarControls, Team},
 };
 
 fn meshes() -> bool {
@@ -139,4 +139,34 @@ fn air_boost_ignores_air_throttle() {
     arena.pin_mut().step(1);
     let dvx = arena.pin_mut().get_car(id).vel.x - v0.x;
     assert!((dvx - 3175.0 / 3.0 / 120.0).abs() < 0.05, "{dvx}");
+}
+
+/// #6 and #8: a ground jump from rest gains 291.67 + 4.02 uu/s on the press
+/// tick, then 4.02 per tick while the wheels still touch (full jump accel,
+/// gravity and the 0.5 g sticky force; no suspension push), as recorded in
+/// jump_single (ticks 307-310).
+#[test]
+fn ground_jump_first_ticks() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let mut st = arena.pin_mut().get_car(id);
+    st.pos = Vec3::new(0.0, 0.0, 17.0);
+    st.rot_mat = RotMat { forward: Vec3::new(1.0, 0.0, 0.0), right: Vec3::new(0.0, 1.0, 0.0), up: Vec3::new(0.0, 0.0, 1.0) };
+    arena.pin_mut().set_car(id, st).unwrap();
+    // The ball spawns at the centre, on top of the car: park it away.
+    let ball = BallState { pos: Vec3::new(0.0, 3000.0, 93.15), ..Default::default() };
+    arena.pin_mut().set_ball(ball);
+    arena.pin_mut().step(240);
+    arena.pin_mut().set_car_controls(id, CarControls { jump: true, ..Default::default() }).unwrap();
+    let mut vz = arena.pin_mut().get_car(id).vel.z;
+    for (tick, want) in [(0, 291.667 + 4.02), (1, 4.02), (2, 4.02)] {
+        arena.pin_mut().step(1);
+        let c = arena.pin_mut().get_car(id);
+        assert!(c.wheels_with_contact.iter().all(|w| *w), "tick {tick}");
+        assert!((c.vel.z - vz - want).abs() < 0.05, "tick {tick}: {} (want {want})", c.vel.z - vz);
+        vz = c.vel.z;
+    }
 }

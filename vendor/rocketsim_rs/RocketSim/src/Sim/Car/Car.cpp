@@ -147,8 +147,12 @@ void Car::_PreTickUpdate(GameMode gameMode, float tickTime, const MutatorConfig&
 	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #3): air torque runs after the
 	// flip starts, so a dodge torques on its jump-press tick as in Rocket League
 	// (was: from the next tick).
-	if (numWheelsInContact < 3) {
-		_UpdateAirTorque(tickTime, mutatorConfig, numWheelsInContact == 0);
+	// RLCAL PATCH (#8): Rocket League gates air control and air throttle on the
+	// wheel contact of the previous tick (the wheel forces use this tick's).
+	int airGateWheels = _prevNumWheelsInContact;
+	_prevNumWheelsInContact = numWheelsInContact;
+	if (airGateWheels < 3) {
+		_UpdateAirTorque(tickTime, mutatorConfig, airGateWheels == 0);
 	} else {
 		_internalState.isFlipping = false;
 	}
@@ -516,7 +520,10 @@ void Car::_UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int 
 	}
 
 	// Update sticky forces if at least 1 wheel has world contact
-	if (wheelsHaveWorldContact) {
+	// RLCAL PATCH (#8): as of the previous tick, as in Rocket League
+	bool stickyGate = _prevWheelsHaveWorldContact;
+	_prevWheelsHaveWorldContact = wheelsHaveWorldContact;
+	if (stickyGate) {
 		btVector3 upwardsDir = _bulletVehicle.getUpwardsDirFromWheelContacts();
 
 		bool fullStick = (realThrottle != 0) || (absForwardSpeed_UU > STOPPING_FORWARD_VEL);
@@ -613,11 +620,9 @@ void Car::_UpdateJump(float tickTime, const MutatorConfig& mutatorConfig, bool j
 		// Apply extra long-jump force
 		btVector3 totalJumpForce = GetUpDir() * mutatorConfig.jumpAccel;
 
-		if (_internalState.jumpTime < JUMP_MIN_TIME) {
-			// TODO: Either move to RLConst or preferably don't use this system at all
-			constexpr float JUMP_PRE_MIN_ACCEL_SCALE = 0.62f;
-			totalJumpForce *= JUMP_PRE_MIN_ACCEL_SCALE;
-		}
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #6): Rocket League applies
+		// the full jump acceleration from the first tick (was: 0.62x for 0.025 s,
+		// standing in for the suspension and sticky forces, now modelled).
 
 		_rigidBody.applyCentralForce(totalJumpForce * UU_TO_BT * CAR_MASS_BT);
 	}

@@ -123,7 +123,9 @@ float btVehicleRL::rayCast(btWheelInfoRL& wheel) {
 	float depth = -1;
 
 	float suspensionTravel = wheel.m_maxSuspensionTravelCm / 100;
-	float realRayLength = wheel.getSuspensionRestLength() + suspensionTravel + wheel.m_wheelsRadius - RLConst::BTVehicle::SUSPENSION_SUBTRACTION;
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #7): Rocket League's wheel
+	// trace reaches the full suspension travel (was: SUSPENSION_SUBTRACTION short).
+	float realRayLength = wheel.getSuspensionRestLength() + suspensionTravel + wheel.m_wheelsRadius;
 
 	// See: I21
 	btVector3 source = wheel.m_raycastInfo.m_hardPointWS;
@@ -273,6 +275,13 @@ void btVehicleRL::updateSuspension(float deltaTime) {
 		btWheelInfoRL& wheel_info = m_wheelInfo[i];
 
 		if (wheel_info.m_raycastInfo.m_isInContact) {
+			// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #6): suspension damping
+			// uses the velocity after this tick's impulses (a jump's, above all), as
+			// in Rocket League; was the velocity from the trace, before them.
+			btVector3 relpos = wheel_info.m_raycastInfo.m_contactPointWS - m_chassisBody->getWorldTransform().m_origin;
+			float projVel = wheel_info.m_raycastInfo.m_contactNormalWS.dot(m_chassisBody->getVelocityInLocalPoint(relpos));
+			float denominator = wheel_info.m_raycastInfo.m_contactNormalWS.dot(getUpVector());
+			wheel_info.m_suspensionRelativeVelocity = denominator > 0.1 ? projVel / denominator : 0;
 			float force =
 				(wheel_info.getSuspensionRestLength() - wheel_info.m_raycastInfo.m_suspensionLength)
 				* wheel_info.m_suspensionStiffness * wheel_info.m_clippedInvContactDotSuspension;
