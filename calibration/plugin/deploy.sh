@@ -1,17 +1,42 @@
 #!/usr/bin/env bash
-# Copy RLCal.dll into BakkesMod (in the Rocket League Proton prefix) and make
-# it load automatically. Reloading a running game comes with RCON (C1).
+# Install RLCal into BakkesMod (in the Rocket League Proton prefix):
+# the DLL, the test definitions, autoload in plugins.cfg, and the RLCal
+# commands in the RCON allowlist. With --reload, also hot-reload the plugin
+# in the running game over RCON.
+#
+#   calibration/plugin/deploy.sh [--reload]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 prefix="${RL_PREFIX:-$HOME/.local/share/com.epicgames.eglv2/compat/compatdata/Sugar/pfx}"
 bm="$prefix/drive_c/users/steamuser/AppData/Roaming/bakkesmod/bakkesmod"
-
 [[ -d "$bm/plugins" ]] || { echo "BakkesMod not found at $bm" >&2; exit 1; }
-cp "$here/build/RLCal.dll" "$bm/plugins/RLCal.dll"
-cfg="$bm/cfg/plugins.cfg"
-if ! grep -qx $'plugin load rlcal\r\\?' "$cfg" 2>/dev/null; then
-  # The stock file uses CRLF and has no trailing newline; don't glue onto its last line.
-  [[ -s "$cfg" && -n "$(tail -c1 "$cfg")" ]] && printf '\r\n' >> "$cfg"
-  printf 'plugin load rlcal\r\n' >> "$cfg"
+
+# Append a CRLF line to a BakkesMod file unless it's already there. The stock
+# files use CRLF and may lack a trailing newline.
+add_line() {
+  local file="$1" line="$2"
+  grep -qx "$line"$'\r\\?' "$file" 2>/dev/null && return 0
+  [[ -s "$file" && -n "$(tail -c1 "$file")" ]] && printf '\r\n' >> "$file"
+  printf '%s\r\n' "$line" >> "$file"
+}
+
+reload=0
+[[ "${1:-}" == "--reload" ]] && reload=1
+
+# The game may hold the DLL mapped: write a new file and rename over it, never
+# truncate the loaded one in place.
+cp "$here/build/RLCal.dll" "$bm/plugins/.RLCal.dll.new"
+mv -f "$bm/plugins/.RLCal.dll.new" "$bm/plugins/RLCal.dll"
+
+mkdir -p "$bm/data/rlcal"
+cp "$here/../tests/tests.rlcal" "$bm/data/rlcal/tests.rlcal"
+
+add_line "$bm/cfg/plugins.cfg" 'plugin load rlcal'
+for c in rlcal_run rlcal_stop rlcal_list rlcal_ping rlcal_debug; do
+  add_line "$bm/data/rcon_commands.cfg" "$c"
+done
+echo "deployed RLCal to $bm"
+
+if (( reload )); then
+  "$here/../rcon.py" 'rcon_refresh_allowed' 'plugin unload rlcal' 'plugin load rlcal' 'rlcal_ping'
 fi
-echo "deployed to $bm/plugins/RLCal.dll"

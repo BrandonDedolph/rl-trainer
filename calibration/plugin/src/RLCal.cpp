@@ -1,21 +1,568 @@
 // RLCal: BakkesMod plugin for the calibration track (brief §12).
-// C0: proves a plugin built on Linux (clang-cl + xwin) loads in the game.
+//
+// Runs scripted tests in freeplay. Each test state-sets the car and ball,
+// holds them while the camera settles, then drives the car with scripted
+// inputs (optionally steering toward a target point) and records the real
+// game camera, car and ball every rendered frame to CSV. The recordings are
+// fitted offline against our camera model.
+//
+// Console / RCON commands:
+//   rlcal_run all | <test> [<test>...]   run tests from data/rlcal/tests.rlcal
+//   rlcal_stop                           abort the current run
+//   rlcal_list                           log the test names
+//   rlcal_ping                           check the plugin is loaded
+//
+// Progress is written to data/rlcal/status.txt so tools outside the game can
+// poll it. Recordings go to data/rlcal/runs/<timestamp>/<test>.csv.
 #include "bakkesmod/plugin/bakkesmodplugin.h"
+#include "bakkesmod/wrappers/canvaswrapper.h"
+#include "bakkesmod/wrappers/Engine/WorldInfoWrapper.h"
+#include "bakkesmod/wrappers/GameEvent/ServerWrapper.h"
+#include "bakkesmod/wrappers/GameObject/BallWrapper.h"
+#include "bakkesmod/wrappers/GameObject/CameraWrapper.h"
+#include "bakkesmod/wrappers/GameObject/CarComponent/BoostWrapper.h"
+#include "bakkesmod/wrappers/GameObject/CarWrapper.h"
+#include "bakkesmod/wrappers/GameObject/PriWrapper.h"
+#include "bakkesmod/wrappers/PlayerControllerWrapper.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
-class RLCal final : public BakkesMod::Plugin::BakkesModPlugin {
-public:
-    void onLoad() override {
-        cvarManager->log("RLCal loaded (built on Linux with clang-cl)");
-        cvarManager->registerNotifier(
-            "rlcal_ping",
-            [this](std::vector<std::string>) { cvarManager->log("rlcal: pong"); },
-            "Check that RLCal is loaded", PERMISSION_ALL);
-    }
+namespace fs = std::filesystem;
 
-    void onUnload() override {}
+namespace {
+
+constexpr float kPi = 3.14159265358979f;
+constexpr float kUnrPerDeg = 65536.0f / 360.0f;
+
+int deg_to_unr(float deg) { return static_cast<int>(std::lround(deg * kUnrPerDeg)); }
+
+struct V3 {
+    float x = 0, y = 0, z = 0;
 };
 
-BAKKESMOD_PLUGIN(RLCal, "RLCal calibration recorder", "0.1", PLUGINTYPE_FREEPLAY)
+float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+// Unreal's FRotationMatrix axes (left-handed, Z up): forward, right, up.
+void rot_axes(const Rotator& r, V3& fwd, V3& right, V3& up) {
+    const float p = r.Pitch / kUnrPerDeg * kPi / 180.0f;
+    const float y = r.Yaw / kUnrPerDeg * kPi / 180.0f;
+    const float o = r.Roll / kUnrPerDeg * kPi / 180.0f;
+    const float sp = std::sin(p), cp = std::cos(p);
+    const float sy = std::sin(y), cy = std::cos(y);
+    const float sr = std::sin(o), cr = std::cos(o);
+    fwd = {cp * cy, cp * sy, sp};
+    right = {sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp};
+    up = {-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp};
+}
+
+// One scripted stretch of input. `aim` replaces `steer` with a controller
+// that turns the car toward a world point (works on walls and ceiling too,
+// since it uses the car's own frame).
+struct Segment {
+    float duration = 0;
+    float throttle = 0, steer = 0, pitch = 0, yaw = 0, roll = 0;
+    bool boost = false, jump = false, handbrake = false;
+    std::optional<V3> aim;
+    bool aim_ball = false;
+    float aim_gain = 3.0f;
+    std::optional<bool> ballcam;  // set at segment start
+};
+
+struct Body {
+    V3 pos;
+    V3 rot;  // pitch, yaw, roll in degrees
+    V3 vel;
+    V3 angvel;  // rad/s
+};
+
+struct Test {
+    std::string name;
+    Body car{{0, 0, 17}, {}, {}, {}};
+    Body ball{{3800, 4900, 93}, {}, {}, {}};
+    bool ballcam = false;
+    float settle = 1.5f;
+    std::vector<Segment> segments;
+};
+
+std::string trim(const std::string& s) {
+    const auto b = s.find_first_not_of(" \t\r\n");
+    if (b == std::string::npos) return "";
+    const auto e = s.find_last_not_of(" \t\r\n");
+    return s.substr(b, e - b + 1);
+}
+
+// Parse the line-based test format (see calibration/tests/tests.rlcal).
+std::vector<Test> parse_tests(std::istream& in, std::string& err) {
+    std::vector<Test> tests;
+    Test* cur = nullptr;
+    std::string line;
+    int lineno = 0;
+    auto fail = [&](const std::string& msg) {
+        err = "line " + std::to_string(lineno) + ": " + msg;
+        return std::vector<Test>{};
+    };
+    while (std::getline(in, line)) {
+        ++lineno;
+        if (auto h = line.find('#'); h != std::string::npos) line.resize(h);
+        line = trim(line);
+        if (line.empty()) continue;
+        std::istringstream ss(line);
+        std::string kw;
+        ss >> kw;
+        auto read3 = [&](V3& v) { return static_cast<bool>(ss >> v.x >> v.y >> v.z); };
+        auto read_body = [&](Body& b) {
+            if (!read3(b.pos)) return false;
+            std::string k;
+            while (ss >> k) {
+                if (k == "rot") { if (!read3(b.rot)) return false; }
+                else if (k == "vel") { if (!read3(b.vel)) return false; }
+                else if (k == "angvel") { if (!read3(b.angvel)) return false; }
+                else return false;
+            }
+            return true;
+        };
+        if (kw == "test") {
+            tests.emplace_back();
+            cur = &tests.back();
+            if (!(ss >> cur->name)) return fail("test needs a name");
+            continue;
+        }
+        if (!cur) return fail("'" + kw + "' outside a test");
+        if (kw == "end") { cur = nullptr; continue; }
+        if (kw == "car") { if (!read_body(cur->car)) return fail("bad car line"); }
+        else if (kw == "ball") { if (!read_body(cur->ball)) return fail("bad ball line"); }
+        else if (kw == "ballcam") {
+            std::string v; ss >> v;
+            if (v != "on" && v != "off") return fail("ballcam on|off");
+            cur->ballcam = v == "on";
+        }
+        else if (kw == "settle") { if (!(ss >> cur->settle)) return fail("bad settle"); }
+        else if (kw == "seg") {
+            Segment s;
+            if (!(ss >> s.duration)) return fail("seg needs a duration");
+            std::string k;
+            while (ss >> k) {
+                bool ok = true;
+                if (k == "throttle") ok = static_cast<bool>(ss >> s.throttle);
+                else if (k == "steer") ok = static_cast<bool>(ss >> s.steer);
+                else if (k == "pitch") ok = static_cast<bool>(ss >> s.pitch);
+                else if (k == "yaw") ok = static_cast<bool>(ss >> s.yaw);
+                else if (k == "roll") ok = static_cast<bool>(ss >> s.roll);
+                else if (k == "boost") s.boost = true;
+                else if (k == "jump") s.jump = true;
+                else if (k == "handbrake") s.handbrake = true;
+                else if (k == "aim") {
+                    std::string first; ss >> first;
+                    if (first == "ball") s.aim_ball = true;
+                    else {
+                        V3 v; v.x = std::stof(first);
+                        ok = static_cast<bool>(ss >> v.y >> v.z);
+                        s.aim = v;
+                    }
+                }
+                else if (k == "gain") ok = static_cast<bool>(ss >> s.aim_gain);
+                else if (k == "ballcam") {
+                    std::string v; ss >> v;
+                    ok = v == "on" || v == "off";
+                    s.ballcam = v == "on";
+                }
+                else return fail("unknown seg key '" + k + "'");
+                if (!ok) return fail("bad value for '" + k + "'");
+            }
+            cur->segments.push_back(s);
+        }
+        else return fail("unknown keyword '" + kw + "'");
+    }
+    if (cur) return fail("missing 'end' for test " + cur->name);
+    return tests;
+}
+
+Vector to_vec(V3 v) { return Vector(v.x, v.y, v.z); }
+Rotator to_rot(V3 deg) { return Rotator(deg_to_unr(deg.x), deg_to_unr(deg.y), deg_to_unr(deg.z)); }
+
+std::string timestamp() {
+    std::time_t t = std::time(nullptr);
+    std::tm tm{};
+    localtime_s(&tm, &t);
+    char buf[32];
+    std::strftime(buf, sizeof buf, "%Y%m%d-%H%M%S", &tm);
+    return buf;
+}
+
+}  // namespace
+
+class RLCal final : public BakkesMod::Plugin::BakkesModPlugin {
+    enum class Phase { Idle, Settle, Run };
+
+    std::vector<Test> queue_;
+    size_t queue_pos_ = 0;
+    fs::path run_dir_;
+
+    Phase phase_ = Phase::Idle;
+    float phase_start_ = 0;   // game time (s) the phase began
+    size_t seg_ = 0;
+    float seg_start_ = 0;
+    bool ballcam_release_pending_ = false;
+    int ballcam_retry_ticks_ = 0;
+    ControllerInput last_input_{};
+    long ticks_ = 0;           // input-hook calls since the test began
+    long frames_ = 0;
+    std::chrono::steady_clock::time_point wall_start_;
+    std::string rows_;         // CSV body, written when the test ends
+
+    // GetGameEventAsServer() is null in freeplay on current builds;
+    // GetCurrentGameState() returns the local match.
+    // Neither works under BakkesMod 229 on this build (its game-state
+    // detection reports "not in game"), so fall back to the car's own game
+    // event, which is the freeplay match.
+    ServerWrapper server() {
+        ServerWrapper s = gameWrapper->GetGameEventAsServer();
+        if (!s.IsNull()) return s;
+        s = gameWrapper->GetCurrentGameState();
+        if (!s.IsNull()) return s;
+        CarWrapper car = gameWrapper->GetLocalCar();
+        if (car.IsNull()) return ServerWrapper(0);
+        GameEventWrapper ev = car.GetGameEvent();
+        return ServerWrapper(ev.IsNull() ? 0 : ev.memory_address);
+    }
+
+    fs::path data_dir() { return gameWrapper->GetDataFolder() / "rlcal"; }
+
+    void status(const std::string& s) {
+        std::ofstream(data_dir() / "status.txt", std::ios::trunc) << s << "\n";
+        cvarManager->log("rlcal: " + s);
+    }
+
+public:
+    void onLoad() override {
+        fs::create_directories(data_dir());
+        status("idle");
+
+        cvarManager->registerNotifier("rlcal_ping",
+            [this](std::vector<std::string>) { cvarManager->log("rlcal: pong"); },
+            "Check that RLCal is loaded", PERMISSION_ALL);
+        cvarManager->registerNotifier("rlcal_debug",
+            [this](std::vector<std::string>) {
+                gameWrapper->Execute([this](GameWrapper* gw) {
+                    std::ostringstream o;
+                    o << "ingame=" << gw->IsInGame() << " freeplay=" << gw->IsInFreeplay()
+                      << " online=" << gw->IsInOnlineGame() << " replay=" << gw->IsInReplay()
+                      << " server_null=" << gw->GetGameEventAsServer().IsNull()
+                      << " state_null=" << gw->GetCurrentGameState().IsNull();
+                    CarWrapper car = gw->GetLocalCar();
+                    o << " car_null=" << car.IsNull();
+                    ServerWrapper srv = server();
+                    o << " fallback_server_null=" << srv.IsNull();
+                    if (!srv.IsNull()) {
+                        BallWrapper b = srv.GetBall();
+                        o << " ball_null=" << b.IsNull();
+                        if (!b.IsNull()) {
+                            Vector l = b.GetLocation();
+                            o << " ball=(" << l.X << "," << l.Y << "," << l.Z << ")";
+                        }
+                    }
+                    if (!car.IsNull()) {
+                        Vector l = car.GetLocation();
+                        o << " car=(" << l.X << "," << l.Y << "," << l.Z << ")";
+                    }
+                    CameraWrapper cam = gw->GetCamera();
+                    o << " cam_null=" << cam.IsNull();
+                    if (!cam.IsNull()) {
+                        Vector l = cam.GetLocation();
+                        o << " cam=(" << l.X << "," << l.Y << "," << l.Z << ") state=" << cam.GetCameraState();
+                    }
+                    status("debug " + o.str());
+                });
+            },
+            "Log what RLCal can see", PERMISSION_ALL);
+        cvarManager->registerNotifier("rlcal_list",
+            [this](std::vector<std::string>) {
+                std::string err;
+                for (auto& t : load_tests(err)) cvarManager->log("rlcal test: " + t.name);
+                if (!err.empty()) cvarManager->log("rlcal: " + err);
+            },
+            "List RLCal tests", PERMISSION_ALL);
+        cvarManager->registerNotifier("rlcal_run",
+            // RCON commands arrive off the game thread; run on it.
+            [this](std::vector<std::string> args) {
+                gameWrapper->Execute([this, args](GameWrapper*) { start(args); });
+            },
+            "Run RLCal tests: rlcal_run all | <name>...", PERMISSION_ALL);
+        cvarManager->registerNotifier("rlcal_stop",
+            [this](std::vector<std::string>) {
+                gameWrapper->Execute([this](GameWrapper*) { stop("stopped"); });
+            },
+            "Abort the RLCal run", PERMISSION_ALL);
+
+        gameWrapper->HookEventWithCaller<CarWrapper>("Function TAGame.Car_TA.SetVehicleInput",
+            [this](CarWrapper car, void* params, std::string) { on_input(car, params); });
+        gameWrapper->RegisterDrawable([this](CanvasWrapper canvas) { on_frame(canvas); });
+    }
+
+    void onUnload() override {
+        if (phase_ != Phase::Idle) stop("unloaded");
+    }
+
+private:
+    std::vector<Test> load_tests(std::string& err) {
+        std::ifstream in(data_dir() / "tests.rlcal");
+        if (!in) { err = "cannot open tests.rlcal"; return {}; }
+        return parse_tests(in, err);
+    }
+
+    void start(const std::vector<std::string>& args) {
+        if (phase_ != Phase::Idle) { cvarManager->log("rlcal: already running"); return; }
+        // IsInFreeplay()/IsInGame() report false under BakkesMod 229 here; what we need is a
+        // local (offline) server with our car in it.
+        const bool online = gameWrapper->IsInOnlineGame();
+        const bool no_server = server().IsNull();
+        const bool no_car = gameWrapper->GetLocalCar().IsNull();
+        if (online || no_server || no_car) {
+            status(std::string("error: not in an offline match (load freeplay):") +
+                   (online ? " online" : "") + (no_server ? " no-server" : "") + (no_car ? " no-car" : ""));
+            return;
+        }
+        std::string err;
+        auto all = load_tests(err);
+        if (!err.empty()) { status("error: " + err); return; }
+        queue_.clear();
+        if (args.size() < 2 || args[1] == "all") queue_ = all;
+        else {
+            for (size_t i = 1; i < args.size(); ++i) {
+                auto it = std::find_if(all.begin(), all.end(), [&](const Test& t) { return t.name == args[i]; });
+                if (it == all.end()) { status("error: no test '" + args[i] + "'"); return; }
+                queue_.push_back(*it);
+            }
+        }
+        if (queue_.empty()) { status("error: no tests"); return; }
+        run_dir_ = data_dir() / "runs" / timestamp();
+        fs::create_directories(run_dir_);
+        queue_pos_ = 0;
+        begin_test();
+    }
+
+    void stop(const std::string& why) {
+        phase_ = Phase::Idle;
+        rows_.clear();
+        status(why);
+    }
+
+    const Test& test() const { return queue_[queue_pos_]; }
+
+    void begin_test() {
+        phase_ = Phase::Settle;
+        phase_start_ = -1;  // set on the first tick
+        seg_ = 0;
+        ticks_ = 0;
+        frames_ = 0;
+        ballcam_retry_ticks_ = 0;
+        rows_.clear();
+        wall_start_ = std::chrono::steady_clock::now();
+        status("running " + test().name + " " + std::to_string(queue_pos_ + 1) + "/" +
+               std::to_string(queue_.size()) + " " + run_dir_.filename().string());
+    }
+
+    void finish_test() {
+        write_csv();
+        ++queue_pos_;
+        if (queue_pos_ < queue_.size()) begin_test();
+        else { phase_ = Phase::Idle; status("done " + run_dir_.filename().string()); }
+    }
+
+    // Place car and ball. Velocities only when `with_vel` (at "go").
+    void place(CarWrapper& car, BallWrapper& ball, bool with_vel) {
+        const Test& t = test();
+        car.SetLocation(to_vec(t.car.pos));
+        car.SetRotation(to_rot(t.car.rot));
+        car.SetVelocity(to_vec(with_vel ? t.car.vel : V3{}));
+        car.SetAngularVelocity(to_vec(with_vel ? t.car.angvel : V3{}), false);
+        if (!ball.IsNull()) {
+            ball.SetLocation(to_vec(t.ball.pos));
+            ball.SetVelocity(to_vec(with_vel ? t.ball.vel : V3{}));
+            ball.SetAngularVelocity(to_vec(with_vel ? t.ball.angvel : V3{}), false);
+        }
+    }
+
+    // The PRI's bUsingSecondaryCamera never changes here; the camera's state
+    // name does.
+    bool ballcam_on(CarWrapper&) {
+        CameraWrapper cam = gameWrapper->GetCamera();
+        return !cam.IsNull() && cam.GetCameraState() == "CameraState_BallCam_TA";
+    }
+
+    // Toggle ball cam toward `want`: press on one tick, release on the next,
+    // then give the game a few ticks before checking again.
+    void drive_ballcam(CarWrapper& car, bool want) {
+        PlayerControllerWrapper pc = car.GetPlayerController();
+        if (pc.IsNull()) return;
+        if (ballcam_release_pending_) {
+            pc.ReleaseSecondaryCamera();
+            ballcam_release_pending_ = false;
+            ballcam_retry_ticks_ = 12;
+            return;
+        }
+        if (ballcam_retry_ticks_ > 0) { --ballcam_retry_ticks_; return; }
+        if (ballcam_on(car) != want) {
+            pc.PressSecondaryCamera();
+            ballcam_release_pending_ = true;
+        }
+    }
+
+    void on_input(CarWrapper car, void* params) {
+        if (phase_ == Phase::Idle || car.IsNull() || !params) return;
+        CarWrapper local = gameWrapper->GetLocalCar();
+        if (local.IsNull() || car.memory_address != local.memory_address) return;
+        ServerWrapper srv = server();
+        if (srv.IsNull()) { stop("error: left freeplay"); return; }
+        BallWrapper ball = srv.GetBall();
+
+        auto* input = static_cast<ControllerInput*>(params);
+        const float now = car.GetWorldInfo().GetTimeSeconds();
+        ++ticks_;
+
+        BoostWrapper boost = car.GetBoostComponent();
+        if (!boost.IsNull()) boost.SetCurrentBoostAmount(1.0f);
+
+        ControllerInput in{};
+        if (phase_ == Phase::Settle) {
+            if (phase_start_ < 0) phase_start_ = now;
+            place(car, ball, false);
+            drive_ballcam(car, test().ballcam);
+            if (now - phase_start_ >= test().settle && !ballcam_release_pending_ &&
+                ballcam_on(car) == test().ballcam) {
+                place(car, ball, true);
+                phase_ = Phase::Run;
+                phase_start_ = now;
+                seg_ = 0;
+                seg_start_ = now;
+                apply_segment_start(car);
+            }
+        } else {
+            while (seg_ < test().segments.size() && now - seg_start_ >= test().segments[seg_].duration) {
+                seg_start_ += test().segments[seg_].duration;
+                ++seg_;
+                if (seg_ < test().segments.size()) apply_segment_start(car);
+            }
+            if (seg_ >= test().segments.size()) {
+                *input = ControllerInput{};
+                last_input_ = *input;
+                finish_test();
+                return;
+            }
+            const Segment& s = test().segments[seg_];
+            if (s.ballcam) drive_ballcam(car, *s.ballcam);
+            in.Throttle = s.throttle;
+            in.Steer = s.steer;
+            in.Pitch = s.pitch;
+            in.Yaw = s.yaw;
+            in.Roll = s.roll;
+            in.Handbrake = s.handbrake;
+            in.Jump = s.jump;
+            in.ActivateBoost = s.boost;
+            in.HoldingBoost = s.boost;
+            if (s.aim || s.aim_ball) {
+                V3 target = s.aim ? *s.aim : V3{};
+                if (s.aim_ball && !ball.IsNull()) {
+                    Vector b = ball.GetLocation();
+                    target = {b.X, b.Y, b.Z};
+                }
+                Vector p = car.GetLocation();
+                V3 d{target.x - p.X, target.y - p.Y, target.z - p.Z};
+                V3 f, r, u;
+                rot_axes(car.GetRotation(), f, r, u);
+                const float angle = std::atan2(dot(d, r), dot(d, f));
+                in.Steer = std::clamp(angle * s.aim_gain, -1.0f, 1.0f);
+            }
+        }
+        *input = in;
+        last_input_ = in;
+    }
+
+    void apply_segment_start(CarWrapper&) {
+        ballcam_retry_ticks_ = 0;
+    }
+
+    void on_frame(CanvasWrapper canvas) {
+        if (phase_ == Phase::Idle) return;
+        CarWrapper car = gameWrapper->GetLocalCar();
+        CameraWrapper cam = gameWrapper->GetCamera();
+        ServerWrapper srv = server();
+        if (car.IsNull() || cam.IsNull() || srv.IsNull()) return;
+        BallWrapper ball = srv.GetBall();
+
+        canvas.SetColor(255, 255, 0, 255);
+        canvas.SetPosition(Vector2F{40, 40});
+        canvas.DrawString("RLCal " + std::string(phase_ == Phase::Settle ? "settle " : "REC ") +
+                          test().name, 2.0f, 2.0f);
+
+        if (frames_ == 0) header(cam, canvas);
+        ++frames_;
+
+        const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall_start_).count();
+        const float now = car.GetWorldInfo().GetTimeSeconds();
+        POV pov = cam.GetPOV();
+        Rotator swivel = cam.GetCurrentSwivel();
+        Vector cl = car.GetLocation(), cv = car.GetVelocity(), cav = car.GetAngularVelocity();
+        Rotator cr = car.GetRotation();
+        Vector bl, bv;
+        if (!ball.IsNull()) { bl = ball.GetLocation(); bv = ball.GetVelocity(); }
+        const ControllerInput& in = last_input_;
+
+        char buf[1024];
+        std::snprintf(buf, sizeof buf,
+            "%ld,%.6f,%.6f,%ld,%d,%d,"
+            "%.3f,%.3f,%.3f,%d,%d,%d,%.4f,%d,%d,%d,%s,"
+            "%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%.3f,%.3f,%.5f,%.5f,%.5f,%d,%d,%d,"
+            "%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,"
+            "%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d\n",
+            frames_, wall, now - phase_start_, ticks_, phase_ == Phase::Run ? 1 : 0, static_cast<int>(seg_),
+            pov.location.X, pov.location.Y, pov.location.Z,
+            pov.rotation.Pitch, pov.rotation.Yaw, pov.rotation.Roll, pov.FOV,
+            swivel.Pitch, swivel.Yaw, ballcam_on(car) ? 1 : 0, cam.GetCameraState().c_str(),
+            cl.X, cl.Y, cl.Z, cr.Pitch, cr.Yaw, cr.Roll, cv.X, cv.Y, cv.Z, cav.X, cav.Y, cav.Z,
+            car.GetNumWheelWorldContacts(), car.IsOnGround() ? 1 : 0, car.IsOnWall() ? 1 : 0,
+            bl.X, bl.Y, bl.Z, bv.X, bv.Y, bv.Z,
+            in.Throttle, in.Steer, in.Pitch, in.Yaw, in.Roll,
+            static_cast<int>(in.ActivateBoost), static_cast<int>(in.Jump), static_cast<int>(in.Handbrake));
+        rows_ += buf;
+    }
+
+    // Metadata as '#' comment lines, then the column header.
+    void header(CameraWrapper& cam, CanvasWrapper& canvas) {
+        ProfileCameraSettings s = cam.GetCameraSettings();
+        Vector2 size = canvas.GetSize();
+        std::ostringstream h;
+        h << "# test=" << test().name << "\n"
+          << "# camera fov=" << s.FOV << " height=" << s.Height << " pitch=" << s.Pitch
+          << " distance=" << s.Distance << " stiffness=" << s.Stiffness
+          << " swivel_speed=" << s.SwivelSpeed << " transition_speed=" << s.TransitionSpeed << "\n"
+          << "# swivel_fast_speed=" << cam.GetSwivelFastSpeed() << " swivel_die_rate=" << cam.GetSwivelDieRate() << "\n"
+          << "# screen=" << size.X << "x" << size.Y << "\n"
+          << "# rotations are Unreal units (65536 per turn); positions uu; car angvel rad/s\n"
+          << "frame,wall_s,t_s,tick,running,seg,"
+             "cam_x,cam_y,cam_z,cam_pitch,cam_yaw,cam_roll,cam_fov,swivel_pitch,swivel_yaw,ballcam,cam_state,"
+             "car_x,car_y,car_z,car_pitch,car_yaw,car_roll,car_vx,car_vy,car_vz,car_avx,car_avy,car_avz,"
+             "wheels,on_ground,on_wall,"
+             "ball_x,ball_y,ball_z,ball_vx,ball_vy,ball_vz,"
+             "in_throttle,in_steer,in_pitch,in_yaw,in_roll,in_boost,in_jump,in_handbrake\n";
+        rows_ = h.str() + rows_;
+    }
+
+    void write_csv() {
+        std::ofstream out(run_dir_ / (test().name + ".csv"), std::ios::trunc);
+        out << rows_;
+        rows_.clear();
+    }
+};
+
+BAKKESMOD_PLUGIN(RLCal, "RLCal calibration recorder", "0.2", PLUGINTYPE_FREEPLAY)
