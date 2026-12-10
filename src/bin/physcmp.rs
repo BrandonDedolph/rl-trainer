@@ -11,6 +11,13 @@
 //!   error is the model's own mistake on that tick, which can be traced to
 //!   a mechanic (handbrake, steering, suspension...).
 //!
+//! The ball is compared the same way when it moves or is touched: open loop
+//! from the first recorded ball state, and one step with the recorded car and
+//! ball put back before every tick. The ball lines report touch ticks too:
+//! the game's (RLCal's `hit_n`/`touch_n`, on the row whose state follows the
+//! touch) and RocketSim's (the car's `ball_hit_info`). With several
+//! recordings a ranked ball summary follows.
+//!
 //! Run from the repo root:
 //! `cargo run --release --bin physcmp -- <run dir or .phys.csv>... [--ticks]`
 
@@ -141,9 +148,8 @@ impl Sim {
         let mut cfg = *CarConfig::octane();
         cfg.dodge_deadzone = rec.dodge_deadzone; // as the trainer does from its config
         let car = arena.pin_mut().add_car(Team::Blue, &cfg);
-        let ball = BallState { pos: v3(first, "bx", "by", "bz"), ..Default::default() };
-        arena.pin_mut().set_ball(ball);
         let mut s = Self { arena, car, prev_jump: false };
+        s.set_ball(first);
         let mut st = s.state();
         set_kinematics(&mut st, first);
         st.boost = 100.0;
@@ -152,6 +158,21 @@ impl Sim {
     }
     fn state(&mut self) -> CarState {
         self.arena.pin_mut().get_car(self.car)
+    }
+    fn ball(&mut self) -> BallState {
+        self.arena.pin_mut().get_ball()
+    }
+    fn set_ball(&mut self, r: &HashMap<String, f32>) {
+        let mut b = self.ball();
+        b.pos = v3(r, "bx", "by", "bz");
+        b.vel = v3(r, "bvx", "bvy", "bvz");
+        b.ang_vel = v3(r, "bavx", "bavy", "bavz");
+        self.arena.pin_mut().set_ball(b);
+    }
+    /// The car's last ball hit tick, if any.
+    fn hit_tick(&mut self) -> Option<u64> {
+        let h = self.state().ball_hit_info;
+        h.is_valid.then_some(h.tick_count_when_hit)
     }
     fn step(&mut self, rec: &Recording, row: &HashMap<String, f32>) {
         let c = controls(rec, row, self.prev_jump, self.state().is_on_ground);
@@ -197,7 +218,60 @@ impl Acc {
     }
 }
 
-fn compare(rec: &Recording, per_tick: bool) -> String {
+/// Ball errors over a recording.
+#[derive(Default)]
+struct BallAcc {
+    n: u32,
+    pos: f32,
+    vel: f32,
+    angvel: f32,
+    /// Worst tick: (error, tick, sim, real).
+    worst: Option<(f32, f32, Vec3, Vec3)>,
+}
+
+impl BallAcc {
+    fn add(&mut self, pos: f32, vel: f32, angvel: f32, tick: f32, sim: Vec3, real: Vec3) {
+        self.n += 1;
+        self.pos += pos * pos;
+        self.vel += vel * vel;
+        self.angvel += angvel * angvel;
+        if self.worst.is_none_or(|w| vel > w.0) {
+            self.worst = Some((vel, tick, sim, real));
+        }
+    }
+    fn rms(&self) -> [f32; 3] {
+        let n = self.n.max(1) as f32;
+        [(self.pos / n).sqrt(), (self.vel / n).sqrt(), (self.angvel / n).sqrt()]
+    }
+}
+
+/// One recording's ball results, for the summary.
+struct BallResult {
+    name: String,
+    one_dv: f32,
+    touch_dv: f32,
+    open_pos: f32,
+    end_pos: f32,
+}
+
+fn ball_errs(b: &BallState, real: &HashMap<String, f32>) -> (f32, f32, f32) {
+    (
+        len(sub(b.pos, v3(real, "bx", "by", "bz"))),
+        len(sub(b.vel, v3(real, "bvx", "bvy", "bvz"))),
+        len(sub(b.ang_vel, v3(real, "bavx", "bavy", "bavz"))),
+    )
+}
+
+fn fmt_v(v: Vec3) -> String {
+    format!("({:.1} {:.1} {:.1})", v.x, v.y, v.z)
+}
+
+/// Rows whose state follows a touch in the game.
+fn touched(r: &HashMap<String, f32>) -> bool {
+    r.get("hit_n").is_some_and(|v| *v > 0.0) || r.get("touch_n").is_some_and(|v| *v > 0.0)
+}
+
+fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> String {
     let mut out = String::new();
     let rows = &rec.rows;
     if rows.len() < 2 {
@@ -205,14 +279,38 @@ fn compare(rec: &Recording, per_tick: bool) -> String {
     }
     let segs = rows.iter().map(|r| r["seg"] as usize).max().unwrap_or(0) + 1;
 
+    // The ball is compared when it moves or is touched.
+    let ball_moves = rows.iter().any(|r| len(v3(r, "bvx", "bvy", "bvz")) > 1.0 || touched(r));
+
     // Open loop.
     let mut sim = Sim::new(rec, &rows[0]);
     let mut open = vec![Acc::default(); segs];
     let mut end_err = Vec::new();
+    let mut ball_open = BallAcc::default();
+    let mut ball_end = (0.0, 0.0, 0.0);
+    let mut open_hits: Vec<f32> = Vec::new();
     for i in 0..rows.len() - 1 {
+        let hit_before = sim.hit_tick();
         sim.step(rec, &rows[i]);
         let s = sim.state();
         let real = &rows[i + 1];
+        if ball_moves {
+            if sim.hit_tick() != hit_before {
+                open_hits.push(real["tick"]);
+            }
+            let b = sim.ball();
+            let e = ball_errs(&b, real);
+            ball_open.add(e.0, e.1, e.2, real["tick"], b.vel, v3(real, "bvx", "bvy", "bvz"));
+            ball_end = e;
+            if per_tick {
+                let _ = writeln!(
+                    out,
+                    "  ball open {:5} pos {:7.2} vel {:7.2} angvel {:5.2} | sim p {} v {} | real p {} v {}",
+                    real["tick"], e.0, e.1, e.2, fmt_v(b.pos), fmt_v(b.vel),
+                    fmt_v(v3(real, "bx", "by", "bz")), fmt_v(v3(real, "bvx", "bvy", "bvz"))
+                );
+            }
+        }
         let e = (
             len(sub(s.pos, v3(real, "x", "y", "z"))),
             len(sub(s.vel, v3(real, "vx", "vy", "vz"))),
@@ -237,13 +335,41 @@ fn compare(rec: &Recording, per_tick: bool) -> String {
     // internal state (handbrake ramp, jump timers) carried along.
     let mut sim = Sim::new(rec, &rows[0]);
     let mut one = vec![Acc::default(); segs];
+    let mut ball_one = BallAcc::default();
+    let mut ball_touch = BallAcc::default();
+    let mut one_hits: Vec<f32> = Vec::new();
     for i in 0..rows.len() - 1 {
         let mut st = sim.state();
         set_kinematics(&mut st, &rows[i]);
         sim.arena.pin_mut().set_car(sim.car, st).unwrap();
+        if ball_moves {
+            sim.set_ball(&rows[i]);
+        }
+        let hit_before = sim.hit_tick();
         sim.step(rec, &rows[i]);
         let s = sim.state();
         let real = &rows[i + 1];
+        if ball_moves {
+            let sim_hit = sim.hit_tick() != hit_before;
+            if sim_hit {
+                one_hits.push(real["tick"]);
+            }
+            let b = sim.ball();
+            let e = ball_errs(&b, real);
+            let rv = v3(real, "bvx", "bvy", "bvz");
+            ball_one.add(e.0, e.1, e.2, real["tick"], b.vel, rv);
+            if touched(real) || sim_hit {
+                ball_touch.add(e.0, e.1, e.2, real["tick"], b.vel, rv);
+            }
+            if per_tick {
+                let _ = writeln!(
+                    out,
+                    "  ball one  {:5} dv {:7.2} dw {:6.3} touch real {} sim {} | sim v {} w {} | real v {} w {}",
+                    real["tick"], e.1, e.2, u8::from(touched(real)), u8::from(sim_hit), fmt_v(b.vel),
+                    fmt_v(b.ang_vel), fmt_v(rv), fmt_v(v3(real, "bavx", "bavy", "bavz"))
+                );
+            }
+        }
         // Errors per tick, scaled to per-second rates for readability.
         let e = (
             len(sub(s.pos, v3(real, "x", "y", "z"))),
@@ -272,6 +398,38 @@ fn compare(rec: &Recording, per_tick: bool) -> String {
             out,
             "  seg {seg}: open rms pos {p:7.1} vel {v:6.1} ang {a:5.1} angvel {av:5.2} | at end pos {ep:7.1} vel {ev:6.1} ang {ea:5.1} | one-step rms dv {v1:6.2} dav {av1:6.3}"
         );
+    }
+    if ball_moves {
+        // Worded so calibration/physscore.py's segment pattern skips these lines.
+        let [p, v, w] = ball_open.rms();
+        let [_, v1, w1] = ball_one.rms();
+        let [_, tv, _] = ball_touch.rms();
+        let real_hits: Vec<f32> = rows[1..].iter().filter(|r| touched(r)).map(|r| r["tick"]).collect();
+        let ticks = |v: &[f32]| {
+            let mut s: Vec<String> = v.iter().take(6).map(|t| format!("{t}")).collect();
+            if v.len() > 6 {
+                s.push(format!("..+{}", v.len() - 6));
+            }
+            format!("[{}]", s.join(" "))
+        };
+        let _ = writeln!(
+            out,
+            "  ball: open loop rms pos {p:7.1} vel {v:6.1} spin {w:5.2}, final pos {:7.1} vel {:6.1} | one step rms ball dv {v1:6.2} dw {w1:6.3}, on touch ticks dv {tv:6.2} (n {})",
+            ball_end.0, ball_end.1, ball_touch.n
+        );
+        for (label, acc) in [("open loop", &ball_open), ("one step", &ball_one)] {
+            if let Some((e, t, sv, rv)) = acc.worst {
+                let _ = writeln!(out, "  ball worst {label}: tick {t} dv {e:.2} sim v {} real v {}", fmt_v(sv), fmt_v(rv));
+            }
+        }
+        let _ = writeln!(
+            out,
+            "  ball touches: game {} | RocketSim open loop {} one step {}",
+            ticks(&real_hits),
+            ticks(&open_hits),
+            ticks(&one_hits)
+        );
+        balls.push(BallResult { name: rec.name.clone(), one_dv: v1, touch_dv: tv, open_pos: p, end_pos: ball_end.0 });
     }
     out
 }
@@ -305,7 +463,16 @@ fn main() {
     assert!((r.forward.y - 1.0).abs() < 1e-5, "quaternion convention");
 
     rocketsim_rs::init(Some(MESH_DIR), true);
+    let mut balls = Vec::new();
     for f in files {
-        print!("{}", compare(&load(&f), per_tick));
+        print!("{}", compare(&load(&f), per_tick, &mut balls));
+    }
+    if balls.len() > 1 {
+        balls.sort_by(|a, b| b.open_pos.total_cmp(&a.open_pos));
+        println!("ball summary ({} recordings, worst open loop first)", balls.len());
+        println!("  {:32} {:>10} {:>10} {:>12} {:>14}", "test", "open pos", "final pos", "one-step dv", "touch-tick dv");
+        for b in &balls {
+            println!("  {:32} {:10.1} {:10.1} {:12.2} {:14.2}", b.name, b.open_pos, b.end_pos, b.one_dv, b.touch_dv);
+        }
     }
 }
