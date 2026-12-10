@@ -9,6 +9,25 @@ pub struct Config {
     pub bindings: Bindings,
     pub controls: Controls,
     pub camera: CameraSettings,
+    #[serde(default)]
+    pub arena: ArenaSettings,
+}
+
+/// How the arena is drawn. The floor is always opaque; walls, ramps, goals
+/// and the ceiling are see-through so the car stays visible from behind them.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ArenaSettings {
+    /// Opacity of walls, ramps, goals and ceiling: 0 = invisible, 1 = solid.
+    pub wall_alpha: f32,
+    /// Opacity of the lines outlining their edges and corners (0 = off).
+    pub edge_alpha: f32,
+}
+
+impl Default for ArenaSettings {
+    fn default() -> Self {
+        Self { wall_alpha: 0.15, edge_alpha: 0.5 }
+    }
 }
 
 /// Rocket League's camera settings, same names and units as the in-game menu.
@@ -69,5 +88,18 @@ impl Config {
         let path = path.as_ref();
         let text = std::fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
         toml::from_str(&text).map_err(|e| format!("parsing {}: {e}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arena_section_is_optional() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/config/controls.toml")).unwrap();
+        let without: String = text.split("[arena]").next().unwrap().into();
+        let cfg: Config = toml::from_str(&without).unwrap();
+        assert_eq!(cfg.arena.wall_alpha, ArenaSettings::default().wall_alpha);
     }
 }

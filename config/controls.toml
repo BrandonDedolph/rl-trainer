@@ -44,6 +44,13 @@ stiffness = 0.40
 swivel_speed = 6.5
 transition_speed = 1.8
 
+[arena]
+# See-through walls, ramps, goals and ceiling, so you can see the car from
+# behind them (on the wall, on the ceiling). The floor stays opaque.
+# 0 = invisible, 1 = solid. Read at startup: edit and restart, no rebuild.
+wall_alpha = 0.15
+edge_alpha = 0.5     # outline of the surfaces' edges and corners (0 = off)
+
 [training]
 # Practice at real speed. (In-game freeplay was set to 95%; the user wants 100%.)
 game_speed = 1.0

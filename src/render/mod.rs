@@ -1,4 +1,5 @@
-//! Placeholder rendering: the arena from the user's collision meshes,
+//! Placeholder rendering: the arena from the user's collision meshes (floor
+//! opaque; walls, ramps, goals and ceiling see-through, `[arena]` in config),
 //! flat-shaded, plus a box car and a sphere ball. Real models come later via
 //! UModel (brief §5).
 
@@ -9,12 +10,16 @@ use std::{fs, io, path::Path};
 use bevy::{
     asset::RenderAssetUsages,
     color::palettes::css,
-    mesh::{Indices, PrimitiveTopology},
+    light::NotShadowCaster,
+    mesh::PrimitiveTopology,
     prelude::*,
 };
 use rocketsim_rs::{math::RotMat, sim::CarConfig};
 
-use crate::sim::{Sim, Snapshot};
+use crate::{
+    Settings,
+    sim::{Sim, Snapshot},
+};
 
 /// RocketSim collision meshes are in Bullet units; 1 BT = 50 uu.
 const BT_TO_UU: f32 = 50.0;
@@ -79,7 +84,7 @@ fn spawn_lights(mut commands: Commands) {
         DirectionalLight { illuminance: bevy::light::light_consts::lux::OVERCAST_DAY, ..default() },
         Transform::from_xyz(2000.0, 4000.0, 1000.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.insert_resource(ClearColor(Color::srgb(0.45, 0.6, 0.8)));
+    commands.insert_resource(ClearColor(Color::srgb(0.08, 0.09, 0.12)));
 }
 
 /// A collision mesh: triangles (vertex indices) and vertices.
@@ -113,16 +118,108 @@ fn read_cmf(path: &Path) -> io::Result<CmfMesh> {
     Ok((tris, verts))
 }
 
-fn spawn_arena(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let mesh_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.55, 0.57, 0.62),
-        perceptual_roughness: 0.9,
-        // Swapping y/z flips winding, and we view the shell from inside: draw both sides.
-        cull_mode: None,
-        double_sided: true,
-        ..default()
-    });
+/// Flat side wall between the corners (RL y) and between the side ramps (RL z):
+/// RocketSim models it as a plane, not a mesh, so we draw that part ourselves.
+const SIDE_WALL_HALF_LEN: f32 = 3326.0;
+const SIDE_WALL_Z: (f32, f32) = (355.0, 1424.0);
+/// Goal mouth half-width and the goal's back wall (RL y), from the meshes.
+const GOAL_HALF_WIDTH: f32 = 893.0;
+const GOAL_BACK_Y: f32 = 6000.0;
+/// A collision-mesh triangle counts as floor (drawn opaque) if it faces up
+/// within ~18 degrees and stays this close to the ground: the goal floors and
+/// the first sliver of each ramp.
+const FLOOR_MAX_HEIGHT: f32 = 40.0;
+const FLOOR_MIN_NORMAL_Y: f32 = 0.95;
+/// Adjacent faces bending more than this get an outline. The curved ramps
+/// are tessellated in ~11 degree steps, so they stay smooth.
+const EDGE_MIN_ANGLE_DEG: f32 = 20.0;
 
+/// Arena geometry in Bevy space, split into the opaque floor and the see-through rest.
+#[derive(Default)]
+struct ArenaGeometry {
+    floor: Vec<[f32; 3]>,
+    clear: Vec<[f32; 3]>,
+    /// Outline segments: creases and open edges of the collision meshes.
+    edges: Vec<[Vec3; 2]>,
+}
+
+fn is_floor(tri: [Vec3; 3]) -> bool {
+    let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
+    n.y.abs() >= FLOOR_MIN_NORMAL_Y && tri.iter().all(|v| v.y < FLOOR_MAX_HEIGHT)
+}
+
+impl ArenaGeometry {
+    /// Adds one collision mesh (RocketSim frame, Bullet units).
+    fn add_cmf(&mut self, (tris, verts): &CmfMesh) {
+        use std::collections::HashMap;
+        let verts: Vec<Vec3> = verts.iter().map(|&[x, y, z]| Vec3::new(x, z, y) * BT_TO_UU).collect();
+        // Edges keyed by welded (rounded) endpoints: the meshes repeat vertices.
+        let key = |v: Vec3| (v * 4.0).round().as_ivec3().to_array();
+        // Welded endpoints -> (endpoints, normals of the faces sharing the edge).
+        type EdgeFaces = HashMap<([i32; 3], [i32; 3]), (Vec3, Vec3, Vec<Vec3>)>;
+        let mut edges = EdgeFaces::new();
+        for t in tris {
+            let Some(tri) = t.iter().map(|&i| verts.get(i as usize).copied()).collect::<Option<Vec<_>>>() else {
+                continue;
+            };
+            let tri = [tri[0], tri[1], tri[2]];
+            let out = if is_floor(tri) { &mut self.floor } else { &mut self.clear };
+            out.extend(tri.map(|v| v.to_array()));
+            let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
+            for k in 0..3 {
+                let (a, b) = (tri[k], tri[(k + 1) % 3]);
+                let (ka, kb) = (key(a), key(b));
+                let id = if ka < kb { (ka, kb) } else { (kb, ka) };
+                edges.entry(id).or_insert_with(|| (a, b, Vec::new())).2.push(n);
+            }
+        }
+        let crease = EDGE_MIN_ANGLE_DEG.to_radians().cos();
+        // Winding isn't consistent across the meshes, so compare normals up to sign.
+        self.edges.extend(
+            edges
+                .into_values()
+                .filter(|(_, _, ns)| ns.len() != 2 || ns[0].dot(ns[1]).abs() < crease)
+                .map(|(a, b, _)| [a, b]),
+        );
+    }
+
+    /// The planes RocketSim adds itself, where no mesh covers them: the flat
+    /// part of each side wall, the ceiling, and the floor inside each goal
+    /// (the field's own floor is drawn separately).
+    fn add_planes(&mut self) {
+        let (z0, z1) = SIDE_WALL_Z;
+        let l = SIDE_WALL_HALF_LEN;
+        for x in [-ARENA_EXTENT_X, ARENA_EXTENT_X] {
+            let c = [Vec3::new(x, z0, -l), Vec3::new(x, z0, l), Vec3::new(x, z1, l), Vec3::new(x, z1, -l)];
+            quad(&mut self.clear, c);
+        }
+        let (x, y, h) = (ARENA_EXTENT_X, ARENA_EXTENT_Y, ARENA_HEIGHT);
+        quad(&mut self.clear, [Vec3::new(-x, h, -y), Vec3::new(x, h, -y), Vec3::new(x, h, y), Vec3::new(-x, h, y)]);
+        let (gx, gy) = (GOAL_HALF_WIDTH, GOAL_BACK_Y);
+        for (y0, y1) in [(-gy, -y), (y, gy)] {
+            quad(&mut self.floor, [Vec3::new(-gx, 0.0, y0), Vec3::new(gx, 0.0, y0), Vec3::new(gx, 0.0, y1), Vec3::new(-gx, 0.0, y1)]);
+        }
+    }
+}
+
+fn quad(out: &mut Vec<[f32; 3]>, c: [Vec3; 4]) {
+    out.extend([c[0], c[1], c[2], c[0], c[2], c[3]].map(|v| v.to_array()));
+}
+
+fn flat_mesh(positions: Vec<[f32; 3]>) -> Mesh {
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.compute_flat_normals();
+    mesh
+}
+
+fn spawn_arena(
+    mut commands: Commands,
+    settings: Res<Settings>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut gizmo_assets: ResMut<Assets<GizmoAsset>>,
+) {
     let mut paths: Vec<_> = fs::read_dir("collision_meshes/soccar")
         .expect("collision_meshes/soccar")
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -130,48 +227,69 @@ fn spawn_arena(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
         .collect();
     paths.sort();
 
+    let mut geo = ArenaGeometry::default();
     for path in paths {
-        let (tris, verts) = match read_cmf(&path) {
-            Ok(m) => m,
-            Err(e) => {
-                warn!("skipping {}: {e}", path.display());
-                continue;
-            }
-        };
-        let positions: Vec<[f32; 3]> = verts.iter().map(|[x, y, z]| [x * BT_TO_UU, z * BT_TO_UU, y * BT_TO_UU]).collect();
-        let indices: Vec<u32> = tris.iter().flatten().map(|&i| i as u32).collect();
-        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-            .with_inserted_indices(Indices::U32(indices));
-        mesh.duplicate_vertices();
-        mesh.compute_flat_normals();
-        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mesh_mat.clone())));
+        match read_cmf(&path) {
+            Ok(m) => geo.add_cmf(&m),
+            Err(e) => warn!("skipping {}: {e}", path.display()),
+        }
     }
+    geo.add_planes();
 
-    // RocketSim adds the floor and side walls as infinite planes, not meshes.
+    // Opaque floor: RocketSim's floor plane plus the floor parts of the meshes
+    // (goal floors, ramp feet), in the same color so overlaps don't show.
     let floor_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.18, 0.42, 0.2),
         perceptual_roughness: 1.0,
-        ..default()
-    });
-    commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(ARENA_EXTENT_X * 2.0, ARENA_EXTENT_Y * 2.0))),
-        MeshMaterial3d(floor_mat),
-    ));
-    let wall_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.7, 0.75, 0.85, 0.25),
-        alpha_mode: AlphaMode::Blend,
+        // Swapping y/z flips winding: draw both sides.
         cull_mode: None,
         double_sided: true,
         ..default()
     });
-    let wall = meshes.add(Cuboid::new(2.0, ARENA_HEIGHT, ARENA_EXTENT_Y * 2.0));
-    for side in [-1.0, 1.0] {
+    commands.spawn((
+        Mesh3d(meshes.add(Plane3d::default().mesh().size(ARENA_EXTENT_X * 2.0, ARENA_EXTENT_Y * 2.0))),
+        MeshMaterial3d(floor_mat.clone()),
+    ));
+    commands.spawn((Mesh3d(meshes.add(flat_mesh(geo.floor))), MeshMaterial3d(floor_mat)));
+
+    // Everything else is see-through, so the car and ball stay visible from
+    // behind a wall or the ceiling. One mesh, one draw call. The car and ball
+    // are opaque and drawn first, so the blended walls never hide them; the
+    // walls all share one tint, so their blend order doesn't matter.
+    let arena = &settings.arena;
+    let wall_alpha = arena.wall_alpha.clamp(0.0, 1.0);
+    if wall_alpha > 0.0 {
+        let wall_mat = materials.add(StandardMaterial {
+            base_color: Color::srgba(0.7, 0.75, 0.85, wall_alpha),
+            perceptual_roughness: 0.9,
+            alpha_mode: if wall_alpha < 1.0 { AlphaMode::Blend } else { AlphaMode::Opaque },
+            // Looks the same from outside the arena as from inside.
+            cull_mode: None,
+            double_sided: true,
+            ..default()
+        });
         commands.spawn((
-            Mesh3d(wall.clone()),
-            MeshMaterial3d(wall_mat.clone()),
-            Transform::from_xyz(side * ARENA_EXTENT_X, ARENA_HEIGHT / 2.0, 0.0),
+            Mesh3d(meshes.add(flat_mesh(geo.clear))),
+            MeshMaterial3d(wall_mat),
+            // Glass walls shouldn't shade the floor.
+            NotShadowCaster,
         ));
+    }
+
+    // Outlines, so the surfaces still read when they're nearly invisible.
+    let edge_alpha = arena.edge_alpha.clamp(0.0, 1.0);
+    if edge_alpha > 0.0 {
+        let mut lines = GizmoAsset::new();
+        let color = Color::srgba(0.85, 0.9, 1.0, edge_alpha);
+        for [a, b] in geo.edges {
+            lines.line(a, b, color);
+        }
+        commands.spawn(Gizmo {
+            handle: gizmo_assets.add(lines),
+            line_config: GizmoLineConfig { width: 1.5, ..default() },
+            // Pull the lines just in front of the floor they lie on.
+            depth_bias: -0.0001,
+        });
     }
 }
 
