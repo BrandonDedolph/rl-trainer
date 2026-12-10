@@ -474,7 +474,8 @@ private:
         ",pre_focus_x,pre_focus_y,pre_focus_z,pre_pitch,pre_yaw,pre_roll,pre_dist,pre_fov,pre_x,pre_y,pre_z"
         ",post_focus_x,post_focus_y,post_focus_z,post_pitch,post_yaw,post_roll,post_dist,post_fov,post_x,post_y,post_z"
         ",trans_remaining,dt"
-        ",vs_throttle,vs_steer,vs_brake,vs_handbrake,dodge_dir_x,dodge_dir_y,dodge_dir_z,mark";
+        ",vs_throttle,vs_steer,vs_brake,vs_handbrake,dodge_dir_x,dodge_dir_y,dodge_dir_z,mark"
+        ",spr_disp_x,spr_disp_y,spr_disp_z,spr_mass_x,spr_mass_y,spr_mass_z,spr_mvel_x,spr_mvel_y,spr_mvel_z";
 
     // Inputs the camera reads from the car and the camera's own state, read
     // by reflection. Columns follow kInternalsHeader; nan where unavailable.
@@ -524,7 +525,61 @@ private:
         floats_at<3>(row, dodge, off(dodge, "DodgeDirection"));
         std::snprintf(b, sizeof b, ",%.5g", mark_);
         row += b;
+        // The chassis spring's own state (SimpleSpringComponent_TA), so the
+        // camera's chassis bounce can be fitted without guessing.
+        uintptr_t ssc = chassis_spring_component(car);
+        floats_at<3>(row, ssc, off(ssc, "Displacement"));
+        floats_at<3>(row, ssc, off(ssc, "MassLocation"));
+        floats_at<3>(row, ssc, off(ssc, "MassVelocity"));
         return row;
+    }
+
+    uintptr_t chassis_spring_component(CarWrapper& car) {
+        return ptr_at(ptr_at(car.memory_address, "CarMesh"), "ChassisSpringComponent");
+    }
+
+    // "# chassis_spring ..." header line: the car's SimpleSpringSettings
+    // (ChassisSpringComponent.Spring) and the bone control's mapping
+    // (ChassisSpringControl: SpringToPitch/Yaw/Roll, RotationMin/Max).
+    std::string chassis_spring_header(CarWrapper& car) {
+        std::ostringstream ignore;
+        if (!ensure_reflect(ignore)) return "# chassis_spring unavailable\n";
+        std::string h = "# chassis_spring";
+        auto vec = [&](const char* name, uintptr_t base, int o) {
+            h += std::string(" ") + name + "=";
+            std::string v;
+            floats_at<3>(v, base, o);
+            h += v.substr(1);  // drop the leading comma
+        };
+        auto rot = [&](const char* name, uintptr_t base, int o) {
+            h += std::string(" ") + name + "=";
+            std::string v;
+            ints_at<3>(v, base, o);
+            h += v.substr(1);
+        };
+        uintptr_t ssc = chassis_spring_component(car);
+        int sp = off(ssc, "Spring");  // SimpleSpringSettings (TAGame._Types_TA)
+        auto at = [&](int field) { return sp < 0 ? -1 : sp + field; };
+        vec("strength", ssc, at(0));
+        vec("damping", ssc, at(12));
+        vec("max_disp", ssc, at(24));
+        h += " use_min_disp=" + std::to_string(sp < 0 || !ssc ? -1 : reflect::read<int32_t>(ssc + sp + 36).value_or(-1) & 1);
+        vec("min_disp", ssc, at(40));
+        std::string m;
+        floats_at<1>(m, ssc, at(52));
+        h += " mass=" + m.substr(1);
+        vec("mass_offset", ssc, at(56));
+        m.clear();
+        floats_at<1>(m, ssc, at(68));
+        h += " max_speed=" + m.substr(1);
+        uintptr_t ctl = ptr_at(ptr_at(car.memory_address, "CarMesh"), "ChassisSpringControl");
+        vec("to_pitch", ctl, off(ctl, "SpringToPitch"));
+        vec("to_yaw", ctl, off(ctl, "SpringToYaw"));
+        vec("to_roll", ctl, off(ctl, "SpringToRoll"));
+        rot("rot_min", ctl, off(ctl, "RotationMin"));
+        rot("rot_max", ctl, off(ctl, "RotationMax"));
+        h += " ctl_spring_is_component=" + std::to_string(ptr_at(ctl, "SpringComponent") == ssc ? 1 : 0);
+        return h + "\n";
     }
 
     void dump_object(std::ostream& out, uintptr_t obj) {
@@ -1076,6 +1131,7 @@ private:
           << "# swivel_fast_speed=" << cam.GetSwivelFastSpeed() << " swivel_die_rate=" << cam.GetSwivelDieRate() << "\n"
           << "# screen=" << size.X << "x" << size.Y << "\n"
           << input_header(car)
+          << chassis_spring_header(car)
           << "# rotations are Unreal units (65536 per turn); positions uu; car angvel rad/s\n"
           << "frame,wall_s,t_s,tick,running,seg,"
              "cam_x,cam_y,cam_z,cam_pitch,cam_yaw,cam_roll,cam_fov,swivel_pitch,swivel_yaw,ballcam,cam_state,"
