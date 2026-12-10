@@ -184,13 +184,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             _ => TickInput::default(),
         };
+        // Apply RLViser's state changes first, so the dodge rules see the car
+        // that is about to be stepped (as physcmp, which they were validated with).
+        viser.poll(&mut arena);
         let car_now = arena.pin_mut().get_car(car_id);
         let controls =
             rl_dodge_controls(&tick_input, last_jump, car_now.is_on_ground, cfg.controls.dodge_deadzone);
-        last_jump = controls.jump;
 
-        viser.poll(&mut arena);
         if !viser.paused {
+            // Only stepped ticks count: a jump held through a pause is still a
+            // fresh press on the first tick after it, for RocketSim too.
+            last_jump = controls.jump;
             arena.pin_mut().set_car_controls(car_id, controls)?;
             arena.pin_mut().step(1);
             tick += 1;
