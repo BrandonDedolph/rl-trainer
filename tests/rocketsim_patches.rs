@@ -284,3 +284,31 @@ fn body_contact_points_are_matched() {
     eprintln!("half flip landing: {:?} ({err} uu/s off)", st.vel);
     assert!(err < 40.0, "{:?} ({err} uu/s off)", st.vel);
 }
+
+/// #13: the car body's front edge 2.1 uu from the side wall's ramp at
+/// 2300 uu/s (recorded: wall_side_perp_fast, ticks 530-533 -> 534). The game
+/// counts it as a contact: 32 uu/s along the ramp normal and a 0.85 rad/s
+/// yaw kick. With Bullet's 2.03 uu threshold RocketSim has no contact there
+/// (33.7 uu/s, 0.90 rad/s off).
+#[test]
+fn body_contact_breaking_threshold() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [(Row, f32); 4] = [
+        (([3999.98, -0.02, 71.71], [-0.0009738, -0.3388404, -0.0007526, 0.9408430], [1631.151, -1.201, 1232.6709], [0.01021, -5.49991, 0.00901]), -0.00626),
+        (([4012.50, -0.03, 82.52], [-0.0009414, -0.3840652, -0.0008065, 0.9233053], [1502.4109, -1.411, 1297.641], [-0.00031, -5.50001, -0.00081]), -0.00397),
+        (([4023.6199, -0.04, 94.42], [-0.0008713, -0.4155925, -0.0008173, 0.9095502], [1334.3409, -1.551, 1427.871], [0.00481, -5.49991, 0.00551]), -0.00328),
+        (([4034.0598, -0.05, 106.78], [-0.0007957, -0.4466990, -0.0008011, 0.8946837], [1253.1709, -1.551, 1483.001], [0.00411, -5.49991, 0.00941]), -0.00271),
+    ];
+    for (r, steer) in &rows {
+        step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: *steer, boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    let err = dist(st.vel, [1171.771, -1.561, 1512.131]);
+    let ang_err = dist(st.ang_vel, [0.31121, -5.42451, 0.85291]);
+    eprintln!("ramp body contact: {:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
+    assert!(err < 3.0 && ang_err < 0.1, "{:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
+}

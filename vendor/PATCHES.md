@@ -404,3 +404,83 @@ final position error median/mean 0.40/7.7 → 0.40/7.6 uu.
 
 `tests/rocketsim_patches.rs`: `body_contact_points_are_matched` (half flip
 landing, ticks 608-613; stock 251 uu/s off, patched 23.6).
+
+## #13 Car-world contact breaking threshold ×1.075
+
+**Files:** `RocketSim/libsrc/bullet3-3.24/BulletCollision/CollisionDispatch/btCollisionDispatcher.cpp`
+(`getNewManifold`).
+
+**Change:** manifolds between a car and the world get a contact breaking
+threshold 1.075 times Bullet's relative one (0.02 × the shape's angular motion
+disc; Octane 2.03 → 2.18 uu). Contacts within it are added and solved; further
+ones are dropped.
+
+**Why:** this is the body-ramp contact from the open question under #11. The
+car body's front bottom edge skims the curved ramps at 1.9-2.3 uu (a rounded
+box edge against a faceted curve), so whether a facet counts as a contact is
+decided right at the threshold. Each ramp facet gives one point, so dropping
+one side's point gives a one-sided impulse and a roll/yaw kick. Per tick
+(`wall_side_perp_fast`, with #12; the same ticks recur in
+`sweep_wall_stiffness_0/1`):
+
+- tick 528: candidate points at 1.96 and 2.00 uu (y > 0) and 2.08 and 2.16 uu
+  (y ≤ 0). Stock keeps only the y > 0 pair: 0.63 rad/s roll and 0.66 yaw kick,
+  14.6 uu/s off. The game's impulse is symmetric (no kick, 72 uu/s along the
+  ramp normal).
+- tick 534: candidates at 2.11 (y = +41) and 2.29 uu (y = −36). Stock keeps
+  neither. The game gets 32 uu/s along the normal (with friction 0.3, i.e.
+  sliding) and a one-sided kick of 0.31/0.85 rad/s: the 2.11 point only.
+
+So the game's threshold is between 2.16 and 2.29 uu. Over the whole suite the
+best values are 2.18-2.20 (sum of squared one-step velocity errors over all
+ticks: 2.03 uu 68.8k, 2.10 22.1k, 2.15 20.6k, **2.18 18.8k**, 2.20 18.9k,
+2.21 19.6k, 2.25 20.3k). Above 2.20 the 534 point at y = −36 comes in again
+(15.6 uu/s off), and half flip landings get kicks the game doesn't have.
+With the threshold at 1.075× (2.183 uu), `wall_side_perp_fast` tick 534 is
+0.8 uu/s and 0.004 rad/s off. The restitution (0.3) and friction (0.3) of
+these contacts are right: 0, 0.1 or 0.5 restitution and 0.2, 0.45 or 0.6
+friction are all worse on the same ticks (tick 526, a symmetric contact:
+1.2 uu/s off at 0.3/0.3, 12-42 at the others).
+
+Things tried that don't fit: Bullet's speculative contacts (old Bullet lets a
+contact with a gap approach by gap/dt; RocketSim commented that out): 528 gets
+65 uu/s off. A smaller box margin (sharper edges): much worse.
+
+**Open, and an in-game test for it:** a box 0.15-0.2 uu bigger per side with the
+stock threshold fits the recordings about as well (sum of squares 17.6k-18.5k,
+same ticks fixed), because it moves the same edge distances by about the same
+amount. The recordings can't tell them apart. `hitbox_roof_rest` and
+`hitbox_side_rest` (new in `calibration/tests/tests.rlcal`) put the car at
+rest on its roof and on its side: the rest height measures the box directly
+(RocketSim: 40.09 and 43.35 uu), with no threshold involved. `hitbox_nose_wall`
+pushes the nose into the back wall. If the game's box is bigger, replace this
+patch with the bigger box. Whether the factor holds for other hitboxes is also
+untested (all recordings are Octane).
+
+Whole suite (207 tests, run 20261209-204625):
+
+| | #1-#11 | + #12 | + #13 | #13 alone |
+|---|---|---|---|---|
+| one-step velocity error, rms of segment rms | 0.996 uu/s | 0.604 | 0.380 | 0.931 |
+| one-step angular velocity error | 0.0191 rad/s | 0.0185 | 0.0180 | 0.0197 |
+| final position error per test, median / mean | 0.40 / 7.7 uu | 0.40 / 7.6 | 0.40 / 7.6 | 0.40 / 7.7 |
+
+("#13 alone" measured with the threshold at 2.19 uu.)
+
+Tests that change with #13 (one-step velocity error, final position error):
+`aerial_pitch_yaw` 5.56 → 0.27 uu/s (a 212 uu/s landing tick, 586, to 0.2),
+`wall_side_perp_fast` 1.59 → 0.57, `sweep_wall_stiffness_0/1` 1.63/1.62 →
+0.66/0.65 (final 112/100 → 114/99 uu), `wall_to_ceiling` 1.31 → 0.41 (tick
+499: 33.7 → 2.0 uu/s), `half_flip` 2.75 → 2.80 (final 53.6 → 52.0). The new
+`wall_side_perp_1500` (run 20261209-221220) has no body contact and is the same
+with and without.
+
+**Open loop is unchanged** for `wall_to_ceiling` (128 uu),
+`ground_parallel_into_wall` and `wall_to_wall_corner`: their runs don't diverge
+at body contacts. `wall_to_ceiling` drifts from tick 497 (one-step 5 uu/s
+sideways, wheels on the ramp, no body contact); the other two have no body
+contact at all (3-12 uu/s per tick while driving along the wall).
+
+`tests/rocketsim_patches.rs`: `body_contact_breaking_threshold`
+(`wall_side_perp_fast` ticks 530-534; without #13 33.7 uu/s and 0.90 rad/s
+off, with it 0.8 and 0.004).
