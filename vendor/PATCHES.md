@@ -94,7 +94,8 @@ press at tick 112): the game's angular velocity is already −1.88 rad/s on the
 next row, where stock RocketSim has 0 (its air torque ran before the dodge
 started; error 1.76 rad/s on every dodge's first tick). The game's Z damping
 first acts 18 ticks after the press; stock's after 17 (74 uu/s one-tick error).
-Ending at FLIP_TORQUE_TIME with `<` keeps the torque's length at 78 ticks.
+The torque still ends on the game's tick (`flip_front`: the spin starts to
+decay at tick 411, −5.368 rad/s, in both).
 
 ## #4 Airborne boost replaces air throttle
 
