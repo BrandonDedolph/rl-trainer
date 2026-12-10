@@ -113,7 +113,7 @@ const TRAIL_FADE_OUT: f32 = 0.1;
 const MAX_FRAME_MOVE: f32 = 300.0;
 
 /// Our flame's look: how far speed stretches it, its startup and flicker.
-const FLAME_STRETCH_AT_SUPERSONIC: f32 = 1.8;
+const FLAME_STRETCH_AT_SUPERSONIC: f32 = 2.4;
 const FLAME_STARTUP_S: f32 = 0.1;
 const FLAME_FLICKER_HZ: f32 = 45.0;
 const FLAME_SEGMENTS: usize = 12;
@@ -292,10 +292,8 @@ fn update_fx(
     let geo = fx.state.build(&input, cam.translation, cam.rotation);
     let verts = geo.pos.len();
     let visible = !geo.idx.is_empty();
-    if visible {
-        if let Some(mesh) = meshes.get_mut(&handle.0) {
-            geo.write_to(mesh);
-        }
+    if visible && let Some(mesh) = meshes.get_mut(&handle.0) {
+        geo.write_to(mesh);
     }
     let want = if visible { Visibility::Inherited } else { Visibility::Hidden };
     if *vis != want {

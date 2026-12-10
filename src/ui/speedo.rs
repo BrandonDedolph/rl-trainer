@@ -78,7 +78,7 @@ fn speedo(mut contexts: EguiContexts, view: Res<ViewState>) -> Result {
     let ctx = contexts.ctx_mut()?;
     let r = Reading::from_view(&view);
     let avail = ctx.available_rect();
-    let size = vec2(420.0, 112.0);
+    let size = vec2(480.0, 112.0);
     let rect = Rect::from_min_size(avail.right_bottom() - size - vec2(16.0, 16.0), size);
     egui::Area::new(egui::Id::new("speedo"))
         .fixed_pos(rect.min)
@@ -98,27 +98,17 @@ fn draw(p: &egui::Painter, rect: Rect, r: &Reading) {
     let inner = speed_rect.shrink2(vec2(14.0, 10.0));
 
     // Numbers: uu/s big, km/h beside it, the supersonic light on the right.
-    p.text(
-        inner.left_top(),
-        Align2::LEFT_TOP,
-        format!("{:4.0}", r.speed),
-        FontId::monospace(34.0),
-        TEXT,
-    );
-    p.text(
-        inner.left_top() + vec2(84.0, 20.0),
+    let n = p.text(inner.left_top(), Align2::LEFT_TOP, format!("{:4.0}", r.speed), FontId::monospace(34.0), TEXT);
+    let base = n.bottom() - 7.0;
+    let u = p.text(pos2(n.right() + 4.0, base), Align2::LEFT_BOTTOM, "uu/s", FontId::proportional(13.0), DIM);
+    let k = p.text(
+        pos2(u.right() + 16.0, base),
         Align2::LEFT_BOTTOM,
-        "uu/s",
-        FontId::proportional(13.0),
-        DIM,
-    );
-    p.text(
-        inner.left_top() + vec2(124.0, 4.0),
-        Align2::LEFT_TOP,
-        format!("{:3.0} km/h", r.kmh()),
-        FontId::monospace(20.0),
+        format!("{:3.0}", r.kmh()),
+        FontId::monospace(22.0),
         TEXT,
     );
+    p.text(pos2(k.right() + 4.0, base), Align2::LEFT_BOTTOM, "km/h", FontId::proportional(13.0), DIM);
     let ss = Rect::from_min_size(pos2(inner.right() - 108.0, inner.top() + 2.0), vec2(108.0, 26.0));
     if r.supersonic {
         p.rect_filled(ss, 5.0, FILL_SUPERSONIC);
