@@ -209,7 +209,8 @@ fn fit(dir: &std::path::Path, map: &InputMap, controls: &rl_trainer::config::Con
         .collect();
     paths.sort();
     // Per spawn, the best attempt: (score, name, frames, metrics).
-    let mut best: Vec<(Spawn, (f32, String, Vec<Frame>, SpeedflipMetrics))> = Vec::new();
+    type Best = (f32, String, Vec<Frame>, SpeedflipMetrics);
+    let mut best: Vec<(Spawn, Best)> = Vec::new();
     println!(
         "{:34} {:>5} {:>5} {:>7} {:>6} {:>7} {:>8} {:>6} {:>6}",
         "attempt", "jump", "delay", "angle", "cancel", "pitch", "airborne", "land", "ttb"

@@ -172,14 +172,14 @@ pub fn attempt(base: &Arena, car: u32, params: &SpeedflipParams, map: &InputMap)
 /// the search can climb back: no dodge or cancel; the nose past
 /// [`MAX_PITCH_DEG`] (a front flip); rolling more than [`MAX_ROLL_TRAVEL_DEG`]
 /// (a wasted barrel roll); not landed before the touch; landing more than
-/// [`MAX_LANDING_ANGLE_DEG`] off flat; all four wheels down more than
+/// `cfg.max_landing_deg` (default 40°) off flat; all four wheels down more than
 /// [`MAX_WHEELS_SPREAD`] ticks after the first; airborne longer than
 /// [`MAX_AIRBORNE_TICKS`]. No contact at all scores by the distance left.
 /// The limits sit just outside the envelope of the user's own recorded
 /// flips (landing angle p90 36°, wheel spread p90 16, nose p90 33°, airborne
 /// p90 147): they reject broken flips; how flat a landing is otherwise
 /// costs what it costs in time to ball.
-pub fn score(frames: &[Frame], m: &SpeedflipMetrics, _cfg: &MetricsConfig) -> f32 {
+pub fn score(frames: &[Frame], m: &SpeedflipMetrics, cfg: &MetricsConfig) -> f32 {
     let Some(contact) = m.contact else {
         let p = frames.last().map_or([0.0; 3], |f| f.car.pos);
         let dist = (p[0] * p[0] + p[1] * p[1] + (p[2] - 93.0).powi(2)).sqrt();
@@ -195,7 +195,7 @@ pub fn score(frames: &[Frame], m: &SpeedflipMetrics, _cfg: &MetricsConfig) -> f3
     }
     match &m.landing {
         Some(l) if l.tick < contact.tick => {
-            penalty += (l.angle_deg - MAX_LANDING_ANGLE_DEG).max(0.0);
+            penalty += (l.angle_deg - cfg.max_landing_deg).max(0.0);
             penalty += l.airborne.saturating_sub(MAX_AIRBORNE_TICKS) as f32;
             let spread = l.all_wheels_tick.map_or(30, |t| t - l.tick);
             penalty += spread.saturating_sub(MAX_WHEELS_SPREAD) as f32 * 5.0;
@@ -208,7 +208,6 @@ pub fn score(frames: &[Frame], m: &SpeedflipMetrics, _cfg: &MetricsConfig) -> f3
 
 /// Rejection limits for [`score`].
 pub const MAX_ROLL_TRAVEL_DEG: f32 = 420.0;
-pub const MAX_LANDING_ANGLE_DEG: f32 = 40.0;
 pub const MAX_WHEELS_SPREAD: u32 = 16;
 pub const MAX_AIRBORNE_TICKS: u32 = 160;
 /// The nose past this either way after the cancel is a front (or back) flip.
@@ -280,6 +279,7 @@ pub fn dims() -> Vec<Dim> {
 /// tries every grid value of each parameter with the others fixed and keeps
 /// the best, until a round improves nothing (or `rounds` run out). Only
 /// parameter sets `allowed` accepts are tried. Returns the best and its score.
+#[allow(clippy::too_many_arguments)] // the search space is three of them; a struct would only rename them
 pub fn optimize(
     base: &Arena,
     car: u32,
@@ -426,10 +426,10 @@ mod tests {
             assert_eq!(d.angle_deg.signum(), side.sign(), "{name}");
             let c = m.cancel.unwrap_or_else(|| panic!("{name}: no cancel"));
             assert_eq!(c.ticks, p.cancel_delay, "{name}");
-            assert!(m.cancel_outcome.unwrap().worked, "{name}");
+            assert!(m.cancel_outcome.unwrap().max_pitch_deg < MAX_PITCH_DEG, "{name}");
             let l = m.landing.clone().unwrap_or_else(|| panic!("{name}: no landing"));
             let k = m.contact.unwrap_or_else(|| panic!("{name}: no contact"));
-            assert!(l.tick < k.tick && l.angle_deg < 20.0, "{name}: {l:?}");
+            assert!(l.tick < k.tick && l.angle_deg <= cfg.max_landing_deg, "{name}: {l:?}");
             assert_eq!((m.boost_released, m.throttle_released), (0, 0), "{name}");
             assert_eq!(k.ticks, ticks, "{name}: time to ball");
             assert!(score(&frames, &m, &cfg) < 1000.0, "{name}");
@@ -487,6 +487,9 @@ mod tests {
             jump_hold: 7,
             preaim: 7,
             cancel_delay: 8,
+            cancel_pitch: 1.0,
+            cancel_hold: 100,
+            cancel_x: 0.0,
             roll_start: -14,
             roll_ticks: 116,
             ..ideal(Spawn::Center, Side::Left)

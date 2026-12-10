@@ -38,10 +38,44 @@ pub fn starting_point(side: Side) -> SpeedflipParams {
     }
 }
 
-/// Searched parameters for the right-hand spawns and the centre.
+/// The joint optimum per right-hand spawn, centre and side, in the user's
+/// style (stick away from the flip, air roll toward it held from the first
+/// jump), searched from their median flip by `speedflip_user` (see
+/// docs/SPEEDFLIP.md). Centre-right is centre-left mirrored.
 fn table(spawn: Spawn, side: Side) -> SpeedflipParams {
-    let _ = spawn;
-    starting_point(side)
+    let p = |steer_ticks: u32, jump_tick, jump_hold, jump_yaw, preaim, dodge_delay, dodge_angle_deg| {
+        move |cancel_delay, cancel_pitch, cancel_hold, cancel_release, cancel_x, roll_start, roll_ticks| SpeedflipParams {
+            side,
+            steer: 0.0,
+            steer_ticks,
+            jump_tick,
+            jump_hold,
+            jump_yaw,
+            preaim,
+            dodge_delay,
+            dodge_angle_deg,
+            cancel_delay,
+            cancel_pitch,
+            cancel_hold,
+            cancel_release,
+            cancel_x,
+            roll_dir: 1,
+            roll_start,
+            roll_ticks,
+            land_steer: 0.0,
+            land_steer_start: 0,
+            land_steer_ticks: 0,
+        }
+    };
+    match (spawn, side) {
+        (Spawn::Center, Side::Left) => p(0, 55, 7, -0.08, 12, 12, -42.5)(1, 0.70, 76, 2, -0.40, -17, 110),
+        (Spawn::Center, Side::Right) => table(Spawn::Center, Side::Left).mirrored(),
+        (Spawn::DiagonalRight, Side::Left) => p(0, 45, 6, -0.08, 12, 12, -45.0)(1, 0.70, 101, 4, 0.40, -15, 115),
+        (Spawn::DiagonalRight, Side::Right) => p(0, 54, 8, -0.40, 0, 12, -30.0)(1, 0.80, 126, 1, 0.50, -17, 107),
+        (Spawn::OffCenterRight, Side::Left) => p(0, 53, 11, -0.08, 12, 12, -27.5)(1, 0.80, 129, 2, 0.30, -17, 104),
+        (Spawn::OffCenterRight, Side::Right) => p(0, 52, 10, -1.0, 0, 20, -45.0)(6, 0.85, 69, 2, 0.47, -17, 134),
+        _ => starting_point(side),
+    }
 }
 
 /// The ideal speedflip for `spawn` dodging to `side`.
@@ -53,4 +87,15 @@ pub fn ideal(spawn: Spawn, side: Side) -> SpeedflipParams {
 }
 
 /// Time to ball (ticks) of each pinned ideal, checked by the regression test.
-pub const IDEAL_TICKS: &[(Spawn, Side, u32)] = &[];
+pub const IDEAL_TICKS: &[(Spawn, Side, u32)] = &[
+    (Spawn::DiagonalRight, Side::Left, 231),
+    (Spawn::DiagonalRight, Side::Right, 228),
+    (Spawn::DiagonalLeft, Side::Left, 228),
+    (Spawn::DiagonalLeft, Side::Right, 231),
+    (Spawn::OffCenterRight, Side::Left, 258),
+    (Spawn::OffCenterRight, Side::Right, 272),
+    (Spawn::OffCenterLeft, Side::Left, 272),
+    (Spawn::OffCenterLeft, Side::Right, 258),
+    (Spawn::Center, Side::Left, 297),
+    (Spawn::Center, Side::Right, 297),
+];

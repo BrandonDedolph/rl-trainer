@@ -126,11 +126,14 @@ pub struct MetricsConfig {
     pub flat_pitch_deg: f32,
     /// Throttle at or above this counts as held.
     pub full_throttle: f32,
+    /// The lab's proper-flip check (`sim::score`): the first wheel contact
+    /// no more than this off flat.
+    pub max_landing_deg: f32,
 }
 
 impl Default for MetricsConfig {
     fn default() -> Self {
-        Self { dodge_deadzone: 0.40, cancel_min_pitch: 0.5, flat_pitch_deg: 30.0, full_throttle: 0.99 }
+        Self { dodge_deadzone: 0.40, cancel_min_pitch: 0.5, flat_pitch_deg: 30.0, full_throttle: 0.99, max_landing_deg: 40.0 }
     }
 }
 
