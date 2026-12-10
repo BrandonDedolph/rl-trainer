@@ -2389,3 +2389,39 @@ test ballhit_drop_on_roof
   ball 0 -2986 500
   seg 4.0
 end
+
+# Wheels on the ball, hitbox clear (open question after vendor/PATCHES.md
+# #30-#33): in ballhit_jump only the wheels touch the ball and the game nudges
+# it (+1.5 uu/s per tick for several ticks, Ball_TA.OnCarTouch without
+# Car_TA.OnHitBall) while RocketSim's wheel rays push only the car. The car
+# is dropped level so its front axle (51.25 uu ahead of the origin, wheels
+# 25.9 uu either side) lands on top of a resting ball; the hitbox stays
+# ≈15 uu above it. Without input (suspension only), then with throttle
+# (wheel friction too).
+test ballhit_wheels_on_ball
+  car 0 -2051.25 205 rot 0 90 0
+  ball 0 -2000 93
+  seg 1.5
+end
+
+test ballhit_wheels_on_ball_throttle
+  car 0 -2051.25 205 rot 0 90 0
+  ball 0 -2000 93
+  seg 1.0 throttle 1
+end
+
+# The ball meets the curved ramp at the foot of the back wall beside the
+# goal (x 1113, z ≈107): ballhit_boost_2200_off35 tick 539 bounces there
+# 38 uu/s off RocketSim's (a ball-world contact; the flat-wall tests are
+# exact). Same spot and speed, no car; then rolling into the ramp.
+test ball_backwall_ramp_goalside
+  car 0 -4500 17 rot 0 90 0
+  ball 1100 4100 270 vel 400 2400 -300
+  seg 2.0
+end
+
+test ball_backwall_ramp_roll
+  car 0 -4500 17 rot 0 90 0
+  ball 1100 4000 93 vel 0 2000 0
+  seg 2.5
+end
