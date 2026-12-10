@@ -9,11 +9,13 @@ use rl_trainer::{
     record::{
         CarInfo, Header, InputSettings, Kind, Recording,
         events::{self, Event},
-        resim::{first_divergence, resimulate},
+        End, Frame, Start,
+        recorder::Recorder,
+        resim::{self, first_divergence, resimulate},
         script::{kickoff_attempt, speedflip_script},
     },
 };
-use rocketsim_rs::sim::CarConfig;
+use rocketsim_rs::sim::{Arena, CarConfig, CarControls, Team};
 
 fn meshes() -> bool {
     let ok = std::fs::read_dir("collision_meshes/soccar").is_ok_and(|mut d| d.next().is_some());
@@ -47,12 +49,13 @@ fn resimulation_reproduces_every_state_exactly() {
     if !meshes() {
         return;
     }
-    for (seed, history) in [(0, 0), (3, 500), (7, 1234)] {
+    // Histories that end with the car on the ground and in the air (it jumps
+    // every 90 ticks for 10 ticks).
+    let mut touches = 0;
+    for (seed, history) in [(0, 0), (3, 500), (7, 1234), (0, 300), (2, 275), (5, 95)] {
         let rec = speedflip(seed, history);
         assert_eq!(rec.frames.len(), 421);
-        // The run includes a dodge and ball touches, the contact-heavy part.
-        let markers = events::detect(&rec.frames);
-        assert!(markers.iter().any(|m| m.event == Event::Touch), "seed {seed}: {markers:?}");
+        touches += events::detect(&rec.frames).iter().filter(|m| m.event == Event::Touch).count();
         let again = resimulate(&rec);
         assert_eq!(first_divergence(&rec.frames, &again), None, "seed {seed}, history {history}");
         // Through a file round trip too.
@@ -60,6 +63,8 @@ fn resimulation_reproduces_every_state_exactly() {
         assert_eq!(loaded, rec);
         assert_eq!(first_divergence(&loaded.frames, &resimulate(&loaded)), None);
     }
+    // The runs include ball touches, the contact-heavy part.
+    assert!(touches >= 3, "{touches}");
 }
 
 /// A changed input changes the outcome: the check can fail.
@@ -94,4 +99,49 @@ fn speedflip_markers() {
     // Stick (x -0.6, y 1.0) after the 0.05 deadzone, quantized: about 30 degrees left of forward.
     let angle = right.atan2(forward).to_degrees();
     assert!((angle + 30.0).abs() < 1.0, "{angle}");
+}
+
+/// Why the app settles after a reset (`resim::settle_after_reset`): RocketSim
+/// carries last tick's wheel contact across `reset_to_random_kickoff` and
+/// `set_car` (RLCAL patch #8's gate, not in CarState). Reset an airborne car
+/// without settling and its first tick differs from a fresh arena's.
+#[test]
+fn hidden_wheel_contact_needs_the_settle() {
+    if !meshes() {
+        return;
+    }
+    let (_, header) = setup();
+    let record = |settle: bool| {
+        let mut arena = Arena::default_standard();
+        let id = arena.pin_mut().add_car(Team::Blue, &header.car.config());
+        arena.pin_mut().reset_to_random_kickoff(Some(0));
+        // Jump and still be in the air.
+        arena.pin_mut().set_car_controls(id, CarControls { jump: true, ..Default::default() }).unwrap();
+        arena.pin_mut().step(20);
+        assert!(!arena.pin_mut().get_car(id).is_on_ground);
+        arena.pin_mut().reset_to_random_kickoff(Some(0));
+        if settle {
+            resim::settle_after_reset(arena.pin_mut(), id);
+        } else {
+            arena.pin_mut().reset_tick_count();
+        }
+        let mut rec = Recorder::new(header.clone(), 100);
+        let c = CarControls { throttle: 1.0, ..Default::default() };
+        let first = resim::capture(arena.pin_mut(), id, CarControls::default(), Default::default(), Default::default());
+        rec.begin_attempt(Start::Kickoff, resim::pads(&arena), first);
+        for _ in 0..40 {
+            arena.pin_mut().set_car_controls(id, c).unwrap();
+            arena.pin_mut().step(1);
+            rec.push(resim::capture(arena.pin_mut(), id, c, Default::default(), Default::default()));
+        }
+        rec.current_attempt(End::Open).unwrap()
+    };
+    let raw = record(false);
+    assert_eq!(first_divergence(&raw.frames, &resimulate(&raw)), Some(1));
+    let settled = record(true);
+    assert_eq!(first_divergence(&settled.frames, &resimulate(&settled)), None);
+    // Settling changes nothing visible: same start state.
+    let f0: &Frame = &settled.frames[0];
+    assert_eq!(f0.car, raw.frames[0].car);
+    assert_eq!(f0.ball, raw.frames[0].ball);
 }

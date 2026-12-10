@@ -68,7 +68,7 @@ pub fn kickoff_attempt(
 
     // The app's reset (sim::Sim::reset_kickoff).
     arena.pin_mut().reset_to_random_kickoff(Some(seed));
-    arena.pin_mut().reset_tick_count();
+    resim::settle_after_reset(arena.pin_mut(), id);
     let first = resim::capture(arena.pin_mut(), id, CarControls::default(), Default::default(), Default::default());
     let pads = resim::pads(&arena);
     recorder.begin_attempt(Start::Kickoff, pads, first);
@@ -85,7 +85,9 @@ pub fn kickoff_attempt(
         last = resim::capture(arena.pin_mut(), id, controls, (&input).into(), map.raw(&pad));
         recorder.push(last);
     }
-    recorder.current_attempt(super::End::Open).expect("an attempt")
+    let mut rec = recorder.current_attempt(super::End::Open).expect("an attempt");
+    rec.header.kind = Kind::Scripted;
+    rec
 }
 
 /// A kickoff speedflip-ish attempt on the user's bindings: full throttle and
