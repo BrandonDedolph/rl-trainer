@@ -32,7 +32,9 @@ mkdir -p "$bm/data/rlcal"
 cp "$here/../tests/tests.rlcal" "$bm/data/rlcal/tests.rlcal"
 
 add_line "$bm/cfg/plugins.cfg" 'plugin load rlcal'
-for c in rlcal_run rlcal_stop rlcal_list rlcal_ping rlcal_debug rlcal_reflect rlcal_script rlcal_mark; do
+# load_freeplay lets a session reach free play from the main menu without
+# anyone at the controls.
+for c in rlcal_run rlcal_stop rlcal_list rlcal_ping rlcal_debug rlcal_reflect rlcal_script rlcal_mark load_freeplay; do
   add_line "$bm/data/rcon_commands.cfg" "$c"
 done
 echo "deployed RLCal to $bm"
