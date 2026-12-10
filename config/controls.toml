@@ -81,3 +81,14 @@ max_frame_latency = 1
 # tick: changes show up to one tick (8.3 ms) sooner, but 120 Hz motion
 # judders on a 160 Hz screen.
 interpolate = true
+
+[effects]
+# What's drawn on top of the physics. Read at startup; each one works live
+# and in replay (from the recorded car state).
+boost_flame = true        # flame and glowing smoke at the Octane's exhaust while boosting
+supersonic_trail = true   # streaks behind the rear wheels while supersonic
+speedometer = true        # speed (uu/s, km/h), supersonic and boost meter, bottom right
+# Size of all on-screen text and panels (debug panel, replay timeline, HUD).
+# 1 = egui's default (tiny at 4K); 0 = automatic: window height / 1080,
+# so 2 at 2160p. Try 1.5-2.5.
+hud_scale = 0

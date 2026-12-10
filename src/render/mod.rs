@@ -6,6 +6,7 @@
 
 pub mod assets;
 pub mod camera;
+mod effects;
 
 use std::{fs, io, path::Path};
 
@@ -36,7 +37,7 @@ pub struct RenderPlugin;
 impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
         use assets::{RealArena, RealBall, RealCar};
-        app.add_plugins((camera::RlCameraPlugin, assets::GameAssetsPlugin))
+        app.add_plugins((camera::RlCameraPlugin, assets::GameAssetsPlugin, effects::EffectsPlugin))
             .add_systems(
                 Startup,
                 (

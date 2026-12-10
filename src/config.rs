@@ -15,6 +15,38 @@ pub struct Config {
     pub assets: AssetSettings,
     #[serde(default)]
     pub display: DisplaySettings,
+    #[serde(default)]
+    pub effects: EffectsSettings,
+}
+
+/// Visual effects and the HUD (`[effects]`). They only change what's drawn,
+/// never the physics; each works the same live and in replay.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct EffectsSettings {
+    /// The boost flame (and its glowing smoke) at the Octane's exhaust while boosting.
+    pub boost_flame: bool,
+    /// The streaks behind the rear wheels while supersonic.
+    pub supersonic_trail: bool,
+    /// Speed (uu/s, km/h, supersonic) and boost meter, bottom right.
+    pub speedometer: bool,
+    /// Size of all on-screen UI text and panels: 1 = egui's default size,
+    /// 0 = automatic (window height / 1080, so 2 on a 4K screen).
+    pub hud_scale: f32,
+}
+
+impl Default for EffectsSettings {
+    fn default() -> Self {
+        Self { boost_flame: true, supersonic_trail: true, speedometer: true, hud_scale: 0.0 }
+    }
+}
+
+impl EffectsSettings {
+    /// The UI scale for a window `height` logical pixels tall.
+    pub fn ui_scale(&self, height: f32) -> f32 {
+        let s = if self.hud_scale > 0.0 { self.hud_scale } else { height / 1080.0 };
+        s.clamp(0.5, 4.0)
+    }
 }
 
 /// How frames are paced and presented (brief §6 M1b: keep input-to-display
@@ -187,5 +219,24 @@ mod tests {
         assert_eq!(cfg.display.frame_cap, d.frame_cap);
         assert_eq!(cfg.display.max_frame_latency, d.max_frame_latency);
         assert_eq!(cfg.display.interpolate, d.interpolate);
+    }
+
+    #[test]
+    fn effects_section_is_optional_and_shipped_on() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/config/controls.toml")).unwrap();
+        let without: String = text.split("[effects]").next().unwrap().into();
+        let cfg: Config = toml::from_str(&without).unwrap();
+        assert!(cfg.effects.boost_flame && cfg.effects.supersonic_trail && cfg.effects.speedometer);
+        let shipped = Config::load(concat!(env!("CARGO_MANIFEST_DIR"), "/config/controls.toml")).unwrap();
+        assert!(shipped.effects.boost_flame && shipped.effects.supersonic_trail && shipped.effects.speedometer);
+    }
+
+    #[test]
+    fn hud_scale_auto_follows_window_height() {
+        let auto = EffectsSettings { hud_scale: 0.0, ..EffectsSettings::default() };
+        assert_eq!(auto.ui_scale(2160.0), 2.0);
+        assert_eq!(auto.ui_scale(1080.0), 1.0);
+        let fixed = EffectsSettings { hud_scale: 1.5, ..EffectsSettings::default() };
+        assert_eq!(fixed.ui_scale(2160.0), 1.5);
     }
 }
