@@ -271,6 +271,19 @@ fn touched(r: &HashMap<String, f32>) -> bool {
     r.get("hit_n").is_some_and(|v| *v > 0.0) || r.get("touch_n").is_some_and(|v| *v > 0.0)
 }
 
+/// The game adds the car-ball "extra hit" impulse when it handles the hit
+/// event, which is after the hook that reads a row: in the next frame, or
+/// in the same frame before the next physics tick. When the row after a
+/// touch was read in the same frame (same game time `t_s`, several physics
+/// ticks in one rendered frame), its ball velocity is missing that impulse
+/// although the next tick's physics already has it (the ball's position on
+/// the following row moves with it). RocketSim adds it at the end of the
+/// tick, which is the same physics. Such rows are compared with RocketSim's
+/// impulse taken out, and one-step runs put it back before the next tick.
+fn hit_impulse_pending(rows: &[HashMap<String, f32>], i: usize) -> bool {
+    i > 0 && touched(&rows[i]) && rows[i]["t_s"] == rows[i - 1]["t_s"]
+}
+
 fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> String {
     let mut out = String::new();
     let rows = &rec.rows;
@@ -295,10 +308,14 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
         let s = sim.state();
         let real = &rows[i + 1];
         if ball_moves {
-            if sim.hit_tick() != hit_before {
+            let sim_hit = sim.hit_tick() != hit_before;
+            if sim_hit {
                 open_hits.push(real["tick"]);
             }
-            let b = sim.ball();
+            let mut b = sim.ball();
+            if sim_hit && hit_impulse_pending(rows, i + 1) {
+                b.vel = sub(b.vel, s.ball_hit_info.extra_hit_vel);
+            }
             let e = ball_errs(&b, real);
             ball_open.add(e.0, e.1, e.2, real["tick"], b.vel, v3(real, "bvx", "bvy", "bvz"));
             ball_end = e;
@@ -338,13 +355,19 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
     let mut ball_one = BallAcc::default();
     let mut ball_touch = BallAcc::default();
     let mut one_hits: Vec<f32> = Vec::new();
+    // The game's hit impulse missing from the current row (hit_impulse_pending).
+    let mut pending = Vec3::new(0.0, 0.0, 0.0);
     for i in 0..rows.len() - 1 {
         let mut st = sim.state();
         set_kinematics(&mut st, &rows[i]);
         sim.arena.pin_mut().set_car(sim.car, st).unwrap();
         if ball_moves {
             sim.set_ball(&rows[i]);
+            let mut b = sim.ball();
+            b.vel = Vec3::new(b.vel.x + pending.x, b.vel.y + pending.y, b.vel.z + pending.z);
+            sim.arena.pin_mut().set_ball(b);
         }
+        pending = Vec3::new(0.0, 0.0, 0.0);
         let hit_before = sim.hit_tick();
         sim.step(rec, &rows[i]);
         let s = sim.state();
@@ -354,7 +377,11 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
             if sim_hit {
                 one_hits.push(real["tick"]);
             }
-            let b = sim.ball();
+            let mut b = sim.ball();
+            if sim_hit && hit_impulse_pending(rows, i + 1) {
+                pending = s.ball_hit_info.extra_hit_vel;
+                b.vel = sub(b.vel, pending);
+            }
             let e = ball_errs(&b, real);
             let rv = v3(real, "bvx", "bvy", "bvz");
             ball_one.add(e.0, e.1, e.2, real["tick"], b.vel, rv);
@@ -364,9 +391,10 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
             if per_tick {
                 let _ = writeln!(
                     out,
-                    "  ball one  {:5} dv {:7.2} dw {:6.3} touch real {} sim {} | sim v {} w {} | real v {} w {}",
+                    "  ball one  {:5} dv {:7.2} dw {:6.3} touch real {} sim {} | sim v {} w {} | real v {} w {}{}",
                     real["tick"], e.1, e.2, u8::from(touched(real)), u8::from(sim_hit), fmt_v(b.vel),
-                    fmt_v(b.ang_vel), fmt_v(rv), fmt_v(v3(real, "bavx", "bavy", "bavz"))
+                    fmt_v(b.ang_vel), fmt_v(rv), fmt_v(v3(real, "bavx", "bavy", "bavz")),
+                    if sim_hit { format!(" | sim hit impulse {}", fmt_v(s.ball_hit_info.extra_hit_vel)) } else { String::new() }
                 );
             }
         }
