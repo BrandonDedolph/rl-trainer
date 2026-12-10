@@ -510,12 +510,13 @@ fn side_friction_after_suspension() {
     assert!(err < 1.0, "{:?} ({err} uu/s off)", st.vel);
 }
 
-/// #41: a body contact with a gap (within #13's breaking threshold) doesn't
+/// #41: a body contact with a gap (within Bullet's breaking threshold) doesn't
 /// count as world contact for auto-roll. Climbing the side wall's ramp, the
 /// body's front edge passes ~2 uu from the ramp with all four wheels down
 /// (recorded: wall_to_ceiling, ticks 499-502 -> 503, game velocity (1604.94,
 /// 111.21, 1225.99)). RocketSim applied auto-roll's 100 uu/s² pull toward the
-/// ramp after such ticks (1.34 uu/s off, 0.59 without it).
+/// ramp after such ticks (physcmp one step, tick 503: 1.19 uu/s off, 0.46
+/// without it).
 #[test]
 fn auto_roll_needs_touching_body_contact() {
     if !meshes() {

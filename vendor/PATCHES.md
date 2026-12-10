@@ -257,7 +257,7 @@ the world, as a fresh car starts. The new field is written each tick; it
 defaults to true and isn't serialized.
 
 **Why:** a car put into a state must step the same as a fresh car put into
-it (exact re-simulation from mid-recording, M2). Before, a car that was
+it (M2 re-simulation). Before, a car that was
 airborne before a reset skipped the first tick's sticky force: vz 3.09 vs
 0.38 uu/s on the first tick after a kickoff reset (M2 measured 2.84 vs 0.14).
 The world-contact flag is needed: with `wheels_with_contact` alone, a car
@@ -268,6 +268,16 @@ counted as on the world and got the sticky force: one-step sum of squares
 physcmp's one-step numbers are unchanged on every run (it reads the state
 back from the sim before setting the recorded kinematics, so the gates
 already held the sim's own last tick).
+
+M2 (`src/record`): recordings store the new field (format v2; v1 files load
+with it taken from `wheels_with_contact`), and the app's settle tick after
+resets (`resim::settle_after_reset`) is gone. `tests/recording.rs`: attempts
+after a kickoff reset of an airborne car and after a goal reset with the car
+in the air re-simulate bit for bit. From a frame in the middle of an attempt
+they match to 1e-4 uu/s, not bit for bit: `CarState` is in uu and Bullet in
+metres, and `x * 50 / 50` isn't `x` in f32 for about one component in five
+(some uu values have two metre values), so no `set_car` can restore the exact
+Bullet state. Without the new field that first tick was 2.7 uu/s off.
 
 `tests/rocketsim_patches.rs`: `set_car_resets_previous_tick_contact` (a
 mid-drive state, and a kickoff, set after 20 airborne ticks step exactly as
@@ -963,8 +973,8 @@ or better.
 
 **Change:** a car-world contact point sets the car's world-contact flag (used
 by auto-roll, and auto-flip) only if its distance is ≤ 0. Contacts with a gap,
-which #13's threshold keeps and the solver still resolves, no longer turn
-auto-roll on. Friction and restitution are still set on every contact.
+which Bullet's breaking threshold (2.03 uu for the Octane) keeps and the
+solver still resolves, no longer turn auto-roll on. Friction and restitution are still set on every contact.
 
 **Why:** with four wheels down, auto-roll (100 uu/s² toward the ground plus a
 torque) only runs when the body has world contact. On the wall ramps the
@@ -1000,7 +1010,8 @@ segment rms; per tick, the 11 wall tests 0.225 → 0.196 uu/s rms), angular
 `wall_side_perp_fast` 45 → 32, `sweep_wall_stiffness_0` 14 → 33 (open loop).
 
 `tests/rocketsim_patches.rs`: `auto_roll_needs_touching_body_contact`
-(`wall_to_ceiling` ticks 499-503; without the patch 1.34 uu/s off, with it 0.59).
+(`wall_to_ceiling` ticks 499-503; tick 503 one step without the patch
+1.19 uu/s off, with it 0.46; 1.34 and 0.59 with #13).
 
 ## #42 Boost's ground/air rate from last tick's wheel contact
 
@@ -1070,11 +1081,11 @@ final position 3.6 → 2.6 uu). Suite one-step velocity error 0.317 → 0.316 uu
 
 - **Goal-post corner body contact** (`half_flip` ticks 612-618 and 684-705,
   ~8200 of the remaining 8780 one-step sum of squares in run
-  20261209-204625). The game pushes the body off the rounded vertical edge
+  20261209-204625; 7376 of 7834 after the re-check below). The game pushes the body off the rounded vertical edge
   where the back wall meets the post (impulse along about (+0.74, +0.60,
   +0.27): the edge's 45° normal plus friction), while RocketSim's box is
   4.3-4.6 uu from that mesh edge and gets no contact; tick 618 is 48 uu/s
-  off. Raising #13's breaking threshold to 3× fixes part of it and breaks
+  off. Raising the breaking threshold to 3× fixes part of it and breaks
   other ticks, so it is not a threshold. The arena mesh, or the car's
   collision box near its corners, may differ from the game's there.
   In-game tests `goalpost_corner_*` / `goalpost_wall_slide_past` isolate it.
@@ -1085,3 +1096,45 @@ final position 3.6 → 2.6 uu). Suite one-step velocity error 0.317 → 0.316 uu
 - `ground_parallel_into_wall` and `wall_to_ceiling` open loop still diverge
   (263, 112 uu) from these small per-tick errors; one step they are at
   0.05-0.1 uu/s on most ticks.
+
+## #40–#43 re-checked without #13, with #31 (merge onto main)
+
+#40–#43 were fitted with #13's ×1.075 threshold and the 0.067 uu short
+hitbox; main had since withdrawn #13 and made the hitbox full size (#31).
+Ablated on the merged code (everything else in; `RLCAL_OFF` toggles, not
+committed). Car suite, run 20261209-204625, 207 tests: one-step velocity
+error per tick, sum of squares (whole run; `half_flip`; the 11 wall tests of
+#40; the rest), ticks over 1 uu/s outside `half_flip`, and physscore's line:
+
+| | sum of squares | `half_flip` | 11 wall | other | ticks > 1 | dv rms | dav | end pos median / mean |
+|---|---|---|---|---|---|---|---|---|
+| main (none of #40–#43) | 9171.8 | 7419.4 | 1197.1 | 555.3 | 313 | 0.311 | 0.0168 | 0.40 / 4.8 |
+| **merged (all four)** | **7833.8** | **7375.9** | **195.3** | **262.7** | **57** | **0.303** | **0.0168** | **0.40 / 7.2** |
+| without #40 | 9073.9 | 7416.9 | 1116.6 | 540.4 | 292 | 0.310 | 0.0168 | 0.40 / 6.4 |
+| without #41 | 7896.6 | 7375.9 | 258.0 | 262.7 | 73 | 0.303 | 0.0168 | 0.40 / 5.6 |
+| without #42 | 7854.7 | 7378.4 | 213.1 | 263.3 | 60 | 0.303 | 0.0168 | 0.40 / 8.5 |
+| without #43 | 7853.0 | 7375.9 | 195.3 | 281.9 | 58 | 0.303 | 0.0168 | 0.40 / 7.2 |
+
+Each still helps and none makes any test worse one step (no test's sum of
+squares drops by more than 0.05 when one is removed). Without #40:
+`ground_parallel_into_wall` +235, `wall_to_ground` +113,
+`wall_side_perp_fast` +109; without #41: `sweep_wall_stiffness_0/1`,
+`wall_side_perp_fast` +12.5 each, `wall_back_perp` +11.4; without #42:
+`ground_parallel_into_wall` +11.2; without #43: `aerial_boost` +19.2.
+
+**#41 without #13:** still needed. The gap contacts it ignores are inside
+Bullet's own breaking threshold too: `wall_to_ceiling` ticks 500/503/505/
+507/508/512 are 1.09/1.19/1.51/1.20/1.98/1.13 uu/s off without it, 0.38/
+0.46/0.80/0.68/1.29/0.41 with it.
+
+Ball runs 20261209-221613 and -221849 (rms over the 15 car-ball tests of the
+per-test one-step ball error and of the touch-tick error; worst of the 11
+ball-only tests): 0.53 / 0.54 / 0.01 with all four, without any one of them,
+and on main.
+
+The final position mean (4.8 → 7.2 uu) is open-loop chaos in a few tests
+whose one step improves, as #40 and #41 reported: `ground_parallel_into_wall`
+38 → 295 uu (from #40, which takes 235 off its one-step sum of squares),
+`sweep_wall_stiffness_0/1` 33/47 → 166/150 (from #41), `half_flip` 64 → 178
+(106 without #40, 456 without #42); better: `wall_to_wall_corner_fast` 145 → 5,
+`wall_to_wall_corner` 71 → 5, `wall_side_45deg` 29 → 6 (#40). Kept all four.

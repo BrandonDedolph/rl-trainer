@@ -407,7 +407,7 @@ void Arena::_BtCallback_OnCarCarCollision(Car* car1, Car* car2, btManifoldPoint&
 void Arena::_BtCallback_OnCarWorldCollision(Car* car, btCollisionObject* world, btManifoldPoint& manifoldPoint) {
 	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #41): only a contact the
 	// body actually touches (no gap) counts as world contact for auto-roll and
-	// auto-flip. Contacts within the breaking threshold (#13) are still solved.
+	// auto-flip. Contacts within the breaking threshold are still solved.
 	if (manifoldPoint.getDistance() <= 0) {
 		car->_internalState.worldContact.hasContact = true;
 		car->_internalState.worldContact.contactNormal = manifoldPoint.m_normalWorldOnB;
