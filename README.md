@@ -4,6 +4,8 @@ A native Linux desktop app, written in Rust, for practicing Rocket League mechan
 
 [docs/BRIEF.md](docs/BRIEF.md) holds the full spec, milestones and decisions.
 
+![Two of the author's speedflips in replay, at real speed](docs/screenshots/speedflips.gif)
+
 ![Replay of a supersonic speedflip with the real Octane, in front of the see-through blue goal](docs/screenshots/speedflip-blue.jpg)
 
 ![The same session along the orange side wall: per-tick state and inputs at the top left, jump/dodge/cancel markers for every speedflip, and the scrubbable timeline along the bottom](docs/screenshots/speedflip-orange.jpg)
