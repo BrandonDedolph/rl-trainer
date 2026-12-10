@@ -375,3 +375,58 @@ open-loop (283/268 → 112/100 uu). Still worse open-loop: wall_to_ceiling
 (107 → 128), ground_parallel_into_wall (349 → 405), wall_to_wall_corner
 (10 → 17); their divergence starts at single ticks where the car body hits a
 ramp (open question under #11).
+
+## Car-ball contact (#30–)
+
+Measured on runs 20261209-221613 (25 ball and car-ball tests) and
+20261209-221849 (`ballhit_jump_late`). Since `physcmp` commit "put back the
+game's ball hit impulse missing from mid-frame rows", the comparison
+accounts for a recorder artefact first: the game adds the extra hit impulse
+when it handles the hit event, after the row of the next tick has been read
+if that tick falls in the same rendered frame (`t_s` unchanged). All 5
+touches of that kind show the impulse a row late, none of the other 41 do,
+and the ball's position on the following row already moves with it, so the
+game's physics adds it at the end of the touch tick like RocketSim does.
+That alone took `ballhit_drop_on_roof` tick 426 from a 218 uu/s one-step
+error to 0.08 ("RocketSim resolves the roof contact a tick early" was this).
+
+## #30 Extra hit impulse from the state at the start of the tick
+
+**Files:** `RocketSim/src/Sim/Arena/Arena.cpp` (`Step`),
+`RocketSim/src/Sim/Ball/Ball.cpp` (`_OnHit`), `Ball.h`, `Car.h`.
+
+**Change:** `Arena::Step` keeps each car's and the ball's position and
+velocity from before `_PreTickUpdate`; `Ball::_OnHit` computes the
+car-ball extra impulse (BALL_CAR_EXTRA_IMPULSE: relative position, relative
+speed, its factor curve) from those. It used the state at the time of
+Bullet's contact callback, after the car's suspension, throttle and sticky
+impulses of the tick had changed the car's velocity.
+
+**Why:** the 5 mid-frame touches above isolate the game's impulse (the row
+after shows it alone, no contact impulse, nothing else but gravity).
+RocketSim's formula on the recorded state before the touch tick gives it to
+0.1 uu/s in all five; on the callback-time state it was 2–3 % too large:
+
+| | game | stock | #30 |
+|---|---|---|---|
+| `ballhit_drop_on_roof` 425 | (0, 178.9, 116.0) | (0, 183.2, 118.7) | (0, 179.0, 116.0) |
+| one-step ball error on the row after the touch, drop_on_roof 427 / rest_on_car 310 / 326 | | 5.0 / 1.8 / 1.6 uu/s | 0.03 / 0.02 / 0.01 |
+
+The ordinary hits (driving into the ball) move by up to 1 uu/s toward the
+game's (ball one-step error on touch ticks, `ballhit_drive_500` 2.96 → 2.78,
+`ballhit_boost_from_rest` 2.84 → 1.97); the rest of their error is the
+contact itself (#31–). No ball-only test and no car-suite number changes
+(207 tests, run 20261209-204625: dv 0.996, dav 0.0191, end pos median 0.40,
+mean 7.7, open median 0.10).
+
+Open loop: `ballhit_dribble_carry` ball position rms 20.3 → 2.0 uu (the
+dribble now keeps the game's touches), `ballhit_rest_on_car` 9.9 → 17.8 and
+`ballhit_drop_on_roof` 9.6 → 103: both now track the game to 0.6 uu through
+the first hits, but the ball arrives 0.4 uu low at drop_on_roof tick 427
+(an offset that is there before any touch, tick 300: 0.2 uu) and is still
+within contact range of the roof edge, so it gets a second extra impulse the
+game's ball (2.1 uu from the edge) does not. Stock RocketSim only avoided it
+by hitting two ticks late.
+
+`tests/rocketsim_patches.rs`: `ball_hit_impulse_from_tick_start_state`
+(drop_on_roof tick 425; stock RocketSim gives (0, 183.2, 118.7)).

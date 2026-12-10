@@ -256,3 +256,32 @@ fn no_stale_wheel_pushback() {
         assert!((after - rest).abs() < 1.0, "compressed from z {z}: vz {after}, fresh {rest}");
     }
 }
+
+/// #30: the car-ball extra hit impulse comes from the car and ball as they
+/// were at the start of the tick. Recorded: ballhit_drop_on_roof, ball falling
+/// onto the front of the roof of a car at rest (row 425); the game's impulse is
+/// (0, 178.9, 116.0) uu/s (row 427 minus row 426, gravity added back; the
+/// impulse lands after the next row is read, see physcmp's
+/// hit_impulse_pending). Stock RocketSim: (0, 183.2, 118.7), taken after the
+/// car's suspension impulses of the tick.
+#[test]
+fn ball_hit_impulse_from_tick_start_state() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let ball = BallState {
+        pos: Vec3::new(0.0, -2894.47, 143.12),
+        vel: Vec3::new(0.0, 92.781, -314.441),
+        ang_vel: Vec3::new(0.20721, 0.0, 0.0),
+        ..Default::default()
+    };
+    arena.pin_mut().set_ball(ball);
+    let row: Row = ([0.0, -2999.8499, 17.01], [-0.0034068, 0.0034122, 0.7071174, 0.7070798], [0.0, -0.011, 0.271], [0.00061, 0.0, 0.0]);
+    step_from_row(&mut arena, id, &row, CarControls::default());
+    let hit = arena.pin_mut().get_car(id).ball_hit_info;
+    assert!(hit.is_valid, "no hit");
+    let e = hit.extra_hit_vel;
+    assert!(dist(e, [0.0, 178.9, 116.0]) < 0.3, "extra hit impulse {e:?}");
+}

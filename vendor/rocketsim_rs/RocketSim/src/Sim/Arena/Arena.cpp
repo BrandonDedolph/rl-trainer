@@ -703,6 +703,16 @@ void Arena::Step(int ticksToSimulate) {
 
 		bool hasArenaStuff = (gameMode != GameMode::THE_VOID);
 		
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #30): Rocket League
+		// computes the car-ball extra hit impulse from the car and ball as they
+		// were before this tick's forces; keep that state for Ball::_OnHit.
+		for (Car* car : _cars) {
+			car->_tickStartPos = car->_rigidBody.getWorldTransform().m_origin * BT_TO_UU;
+			car->_tickStartVel = car->_rigidBody.m_linearVelocity * BT_TO_UU;
+		}
+		ball->_tickStartPos = ball->_rigidBody.getWorldTransform().m_origin * BT_TO_UU;
+		ball->_tickStartVel = ball->_rigidBody.m_linearVelocity * BT_TO_UU;
+
 		for (Car* car : _cars)
 			car->_PreTickUpdate(gameMode, tickTime, _mutatorConfig);
 
