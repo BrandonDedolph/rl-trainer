@@ -141,3 +141,53 @@ release) and are next.
 
 `tests/rocketsim_patches.rs`: `dodge_torque_and_air_control_on_press_tick`,
 `air_boost_ignores_air_throttle` (both fail on stock RocketSim).
+
+## #9 Wheel pushback: half the penetration correction
+
+**Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`rayCast`).
+
+**Change:** when a wheel is compressed more than 2.5 uu (SUSPENSION_SUBTRACTION)
+against static geometry, RocketSim adds an "extra pushback" impulse from
+Bullet's `resolveSingleCollision`: a velocity part (stop the contact point
+moving into the surface) plus a penetration part, ERP × depth / dt with
+Bullet's default ERP 0.2. The penetration part now uses half that ERP (0.1);
+the velocity part is unchanged.
+
+**Why:** on the curved ramps between floor, walls and ceiling the wheels
+compress 6–14 uu and this impulse dominates (larger than the suspension
+spring). Per tick, the recorded suspension compressions and contact normals
+match RocketSim's to 0.01 uu (same facets of the ramp mesh), but RocketSim
+deflected the car too hard: `wall_side_perp_fast` at 2300 uu/s, ticks
+522–545, one-step error 6–33 uu/s every tick, always too much velocity taken
+out along the ramp normal (tick 532: sim vx 1310.7, game 1334.3). With the
+penetration part halved those ticks are within 0.3–3 uu/s (tick 532: 1336.6).
+
+Fitting the two parts separately over the 11 wall tests (one-step velocity
+error, sum of squares, ramp ticks only): velocity part ×0.9 or ×1.1, or
+suspension damping ×0.9 or ×1.1, are all worse than ×1; penetration part
+×0.45 / 0.48 / **0.50** / 0.52 / 0.55 give 12.9k / 10.1k / **8.9k** / 8.2k /
+8.1k on the ramps and 271 / 122 / **82** / 102 / 257 on the walls (base:
+160k ramps, 26.8k walls). Moving the 2.5 uu threshold instead of scaling is
+much worse: at ×0.5 (with #10, #11 and a full-length wheel ray), ±0.5 uu
+gives 12k–21k on the ramps and 2.2k–3.9k on the walls instead of 6.9k and
+79; at ×1, a threshold 1–4 uu deeper gives 87k–276k on the ramps.
+
+| one-step velocity error rms, 11 wall tests, by phase | before | after |
+|---|---|---|
+| floor-to-wall ramp, lower half (contact normal z > 0) | 13.1 uu/s | 3.9 uu/s |
+| ramp, upper half (wall-to-ceiling and steeper) | 10.3 | 1.6 |
+| on the wall (normal z = 0) | 4.2 | 0.23 |
+| on the floor (incl. the approach) | 0.22 | 0.03 |
+
+Whole suite (207 tests, run 20261209-204625): one-step velocity error
+1.415 → 1.229 uu/s (rms of segment rms), angular 0.0208 → 0.0202 rad/s;
+median final position error 1.6 uu (unchanged). Final position error:
+`wall_side_perp_fast` 343 → 168 uu, `sweep_wall_stiffness_0/1` 364/348 →
+146/130, `wall_to_ceiling` 113 → 25, `wall_to_ground` 64 → 48,
+`half_flip` (landing) 213 → 93. One-step error got worse in 2 of 207
+tests, by 0.008 uu/s (`air_roll_*_jump`).
+
+Independent of the jump/suspension patches being worked on in parallel
+(relative velocity recomputed after impulses, full-length wheel ray): with
+those emulated, ×0.5 is still the best fit (×0.45 and ×0.55 worse), and
+recomputing the relative velocity changes nothing on these tests (no jumps).
