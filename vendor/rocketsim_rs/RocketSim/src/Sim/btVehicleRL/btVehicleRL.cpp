@@ -178,6 +178,11 @@ float btVehicleRL::rayCast(btWheelInfoRL& wheel) {
 			wheel.m_clippedInvContactDotSuspension = 10;
 		}
 
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #10): a wheel in contact
+		// but compressed less than the pushback threshold gets no pushback. Was:
+		// last tick's pushback kept and applied again.
+		wheel.m_extraPushback = 0;
+
 		if (object->isStaticObject()) { // Compute m_extraPushback when colliding with static object
 			float rayPushbackThresh = (wheel.m_suspensionRestLength1 + wheel.m_wheelsRadius) - RLConst::BTVehicle::SUSPENSION_SUBTRACTION;
 			if (wheelTraceLenSq < rayPushbackThresh) {

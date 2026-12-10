@@ -191,3 +191,24 @@ Independent of the jump/suspension patches being worked on in parallel
 (relative velocity recomputed after impulses, full-length wheel ray): with
 those emulated, ×0.5 is still the best fit (×0.45 and ×0.55 worse), and
 recomputing the relative velocity changes nothing on these tests (no jumps).
+
+## #10 No stale wheel pushback
+
+**Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`rayCast`).
+
+**Change:** `m_extraPushback` is cleared on every ray hit before the
+threshold check. It was only cleared when the ray missed, so a wheel that
+stayed in contact but relaxed above the 2.5 uu threshold kept last tick's
+pushback impulse and got it again every tick until it was compressed or left
+the ground.
+
+**Why:** `wall_side_45deg` climbs the ramp at an angle; one wheel sits just
+above the threshold for ticks 651–663 and kept a pushback of 14.9 (Bullet
+units) from tick 650. One-step error on those ticks was 4–5 uu/s and
+0.22 rad/s every tick, now 0.1–3 uu/s and 0.013 rad/s. `half_flip`'s landing
+(tick 610): 71.5 → 13.5 uu/s.
+
+Whole suite after #9: one-step velocity error 1.229 → 1.208 uu/s, angular
+0.0202 → 0.0200 rad/s; 3 tests change (`wall_side_45deg` 0.62 → 0.32 uu/s,
+`half_flip` 8.62 → 8.34, `wall_back_perp` 0.42 → 0.41), none get worse.
+Final position error: `half_flip` 93 → 55 uu.
