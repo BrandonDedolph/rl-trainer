@@ -1,4 +1,5 @@
 //! Shared code for the trainer binaries (M1a `drive`, later the Bevy app).
 
+pub mod camera_model;
 pub mod config;
 pub mod input;

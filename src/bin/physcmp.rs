@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use rl_trainer::input::quantize;
+use rl_trainer::input::{DodgeInput, TickInput, quantize, rl_dodge_controls};
 use rocketsim_rs::{
     math::{RotMat, Vec3},
     sim::{Arena, BallState, CarConfig, CarControls, CarState, Team},
@@ -33,6 +33,8 @@ struct Recording {
     /// `# input` header); the recorded input is before sensitivity.
     steer_sens: f32,
     air_sens: f32,
+    /// The dodge deadzone the game used (the PRI copy is the live one).
+    dodge_deadzone: f32,
 }
 
 fn load(path: &Path) -> Recording {
@@ -58,7 +60,8 @@ fn load(path: &Path) -> Recording {
     };
     let steer_sens = setting("steering_sensitivity").expect("steering_sensitivity in the frame log header");
     let air_sens = setting("air_sensitivity").expect("air_sensitivity in the frame log header");
-    Recording { name, rows, steer_sens, air_sens }
+    let dodge_deadzone = setting("dodge_threshold_pri").expect("dodge_threshold_pri in the frame log header");
+    Recording { name, rows, steer_sens, air_sens, dodge_deadzone }
 }
 
 fn v3(r: &HashMap<String, f32>, a: &str, b: &str, c: &str) -> Vec3 {
@@ -82,9 +85,18 @@ fn rot_of(r: &HashMap<String, f32>) -> RotMat {
     rot_from_quat(r["qx"], r["qy"], r["qz"], r["qw"])
 }
 
-/// The controls RocketSim gets for a recorded row: quantized, then scaled by
-/// sensitivity as the game does (see `rl_trainer::input`).
-fn controls(rec: &Recording, r: &HashMap<String, f32>) -> CarControls {
+/// What the trainer would hand RocketSim for a recorded row: the game's
+/// quantization and sensitivity, and on a jump press in the air the
+/// substitution that makes RocketSim dodge as the game does.
+fn controls(rec: &Recording, r: &HashMap<String, f32>, prev_jump: bool, on_ground: bool) -> CarControls {
+    let input = TickInput {
+        controls: raw_controls(rec, r),
+        dodge: DodgeInput { forward: quantize(r["dodge_fwd"]), right: quantize(r["dodge_strafe"]), roll: quantize(r["roll"]) },
+    };
+    rl_dodge_controls(&input, prev_jump, on_ground, rec.dodge_deadzone)
+}
+
+fn raw_controls(rec: &Recording, r: &HashMap<String, f32>) -> CarControls {
     let sens = |v: f32, s: f32| (quantize(v) * s).clamp(-1.0, 1.0);
     CarControls {
         throttle: quantize(r["throttle"]),
@@ -117,6 +129,7 @@ fn angle_between(a: &RotMat, b: &RotMat) -> f32 {
 struct Sim {
     arena: rocketsim_rs::cxx::UniquePtr<Arena>,
     car: u32,
+    prev_jump: bool,
 }
 
 impl Sim {
@@ -125,7 +138,7 @@ impl Sim {
         let car = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
         let ball = BallState { pos: v3(first, "bx", "by", "bz"), ..Default::default() };
         arena.pin_mut().set_ball(ball);
-        let mut s = Self { arena, car };
+        let mut s = Self { arena, car, prev_jump: false };
         let mut st = s.state();
         set_kinematics(&mut st, first);
         st.boost = 100.0;
@@ -135,7 +148,9 @@ impl Sim {
     fn state(&mut self) -> CarState {
         self.arena.pin_mut().get_car(self.car)
     }
-    fn step(&mut self, c: CarControls) {
+    fn step(&mut self, rec: &Recording, row: &HashMap<String, f32>) {
+        let c = controls(rec, row, self.prev_jump, self.state().is_on_ground);
+        self.prev_jump = c.jump;
         // The recorder keeps boost full.
         let mut st = self.state();
         st.boost = 100.0;
@@ -190,7 +205,7 @@ fn compare(rec: &Recording, per_tick: bool) -> String {
     let mut open = vec![Acc::default(); segs];
     let mut end_err = Vec::new();
     for i in 0..rows.len() - 1 {
-        sim.step(controls(rec, &rows[i]));
+        sim.step(rec, &rows[i]);
         let s = sim.state();
         let real = &rows[i + 1];
         let e = (
@@ -221,7 +236,7 @@ fn compare(rec: &Recording, per_tick: bool) -> String {
         let mut st = sim.state();
         set_kinematics(&mut st, &rows[i]);
         sim.arena.pin_mut().set_car(sim.car, st).unwrap();
-        sim.step(controls(rec, &rows[i]));
+        sim.step(rec, &rows[i]);
         let s = sim.state();
         let real = &rows[i + 1];
         // Errors per tick, scaled to per-second rates for readability.

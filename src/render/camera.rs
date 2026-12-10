@@ -1,21 +1,17 @@
-//! A Rocket League-style chase camera driven by the user's in-game settings
-//! (FOV, distance, height, angle, stiffness, swivel speed, transition speed,
-//! ball cam toggle/hold).
+//! The player camera: Rocket League's own camera algorithm
+//! (`rl_trainer::camera_model`, recovered from the game's script and
+//! validated against in-game recordings to ~0.1 uu), driven by the sim's car
+//! and the user's in-game camera settings, then converted to Bevy's frame.
 //!
-//! RL's exact camera code isn't public, so this is a model of it:
-//! - Car cam: behind the car along its heading, pitched by `angle`, raised by
-//!   `height`, pulled back `distance` along the view direction.
-//! - On the ground (3+ wheels touching), "up" follows the car, so the camera
-//!   rides up walls with it; in the air, up is world up.
-//! - Ball cam: heading points from the car toward the ball, pitched toward it.
-//! - Stiffness: how tightly the camera's pivot tracks the car. Lower lets the
-//!   car pull away at speed. `STIFFNESS_LAG_S` sets the scale and is a guess
-//!   to tune against the real game.
-//! - Swivel: right stick turns the view; rear view looks backward.
+//! The ground normal comes from RocketSim (vendor/PATCHES.md #2). The visual
+//! chassis bounce isn't modelled yet (`camcmp --trainer` measures the cost).
+//! Swivel and rear view are applied on top of the model's view and are not
+//! validated against the game yet.
 
 use std::f32::consts::PI;
 
-use bevy::prelude::*;
+use bevy::{prelude::*, window::PrimaryWindow};
+use rl_trainer::camera_model::{self, CarSample, Rot, URR_PER_RAD};
 
 use super::{BallVisual, CarVisual};
 use crate::{
@@ -24,18 +20,11 @@ use crate::{
     sim::Sim,
 };
 
-/// Pivot lag at stiffness 0, in seconds (scaled by 1 - stiffness).
-const STIFFNESS_LAG_S: f32 = 0.12;
-/// How fast "up" re-aligns (1/s) when landing on a wall or going airborne.
-const UP_RATE: f32 = 6.0;
-/// How fast the car-cam heading follows the car (1/s).
-const HEADING_RATE: f32 = 14.0;
-/// Ball cam pitch limits (radians).
-const BALL_PITCH_MIN: f32 = -0.6;
-const BALL_PITCH_MAX: f32 = 0.8;
 /// Full right-stick deflection swivels this far (radians).
 const SWIVEL_YAW_MAX: f32 = PI;
 const SWIVEL_PITCH_MAX: f32 = 1.0;
+/// Camera_TA.GroundClampZOffset (uu above the floor).
+const GROUND_CLAMP_Z: f32 = 10.0;
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CameraSet;
@@ -48,37 +37,22 @@ impl Plugin for RlCameraPlugin {
     }
 }
 
-#[derive(Component)]
+#[derive(Component, Default)]
 pub struct RlCamera {
     pub ball_cam: bool,
-    initialized: bool,
-    pivot: Vec3,
-    up: Vec3,
-    car_heading: Vec3,
-    /// 0 = car cam, 1 = ball cam.
-    blend: f32,
+    model: Option<camera_model::Camera>,
     swivel: Vec2,
     ball_cam_was_down: bool,
 }
 
-impl Default for RlCamera {
-    fn default() -> Self {
-        Self {
-            ball_cam: false,
-            initialized: false,
-            pivot: Vec3::ZERO,
-            up: Vec3::Y,
-            car_heading: Vec3::X,
-            blend: 0.0,
-            swivel: Vec2::ZERO,
-            ball_cam_was_down: false,
-        }
-    }
+/// Horizontal FOV (degrees) for a view of `aspect` -> Bevy's vertical FOV (radians).
+pub fn vertical_fov_for(horizontal_deg: f32, aspect: f32) -> f32 {
+    2.0 * ((horizontal_deg.to_radians() / 2.0).tan() / aspect).atan()
 }
 
 /// RL's FOV setting is horizontal for a 16:9 view; Bevy wants vertical.
 pub fn vertical_fov(horizontal_deg: f32) -> f32 {
-    2.0 * ((horizontal_deg.to_radians() / 2.0).tan() * 9.0 / 16.0).atan()
+    vertical_fov_for(horizontal_deg, 16.0 / 9.0)
 }
 
 fn spawn_camera(mut commands: Commands, settings: Res<Settings>) {
@@ -95,32 +69,41 @@ fn spawn_camera(mut commands: Commands, settings: Res<Settings>) {
     ));
 }
 
-/// Move `from` toward `to` (both unit vectors) by an exponential step.
-fn approach_dir(from: Vec3, to: Vec3, rate: f32, dt: f32) -> Vec3 {
-    let t = 1.0 - (-rate * dt).exp();
-    from.slerp(to, t).normalize_or(to)
+/// Bevy (Y up) <-> Rocket League (Z up): swapping Y and Z is its own inverse.
+fn swap_yz(v: Vec3) -> Vec3 {
+    Vec3::new(v.x, v.z, v.y)
 }
 
-/// Remove the `up` component of `v`; None if `v` is (nearly) parallel to up.
-fn flatten(v: Vec3, up: Vec3) -> Option<Vec3> {
-    let flat = v - up * v.dot(up);
-    (flat.length_squared() > 0.04).then(|| flat.normalize())
+fn model_settings(s: &rl_trainer::config::CameraSettings) -> camera_model::Settings {
+    camera_model::Settings {
+        fov: s.fov,
+        height: s.height,
+        pitch: s.angle,
+        distance: s.distance,
+        stiffness: s.stiffness,
+        swivel_speed: s.swivel_speed,
+        transition_speed: s.transition_speed,
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_camera(
     time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
     settings: Res<Settings>,
     sim: Res<Sim>,
     pads: Query<(&Gamepad, Option<&Name>)>,
+    window: Query<&Window, With<PrimaryWindow>>,
     car: Query<&Transform, (With<CarVisual>, Without<RlCamera>)>,
     ball: Query<&Transform, (With<BallVisual>, Without<RlCamera>)>,
-    mut cam: Query<(&mut RlCamera, &mut Transform)>,
+    mut cam: Query<(&mut RlCamera, &mut Transform, &mut Projection)>,
 ) {
-    let (Ok(car), Ok(ball), Ok((mut cam, mut tf))) = (car.single(), ball.single(), cam.single_mut()) else {
+    let (Ok(car), Ok(ball), Ok((mut cam, mut tf, mut proj))) = (car.single(), ball.single(), cam.single_mut()) else {
         return;
     };
     let s = &settings.camera;
     let dt = time.delta_secs().min(0.1);
+    let aspect = window.single().map(|w| w.width() / w.height().max(1.0)).unwrap_or(16.0 / 9.0);
 
     // Camera inputs (read every frame, not per tick: they don't affect physics).
     let (mut swivel_target, mut rear) = (Vec2::ZERO, false);
@@ -137,67 +120,53 @@ fn update_camera(
         let dz = 0.1;
         let sx = rl_trainer::input::deadzone(input.swivel_x.value(&pad), dz);
         let sy = rl_trainer::input::deadzone(input.swivel_y.value(&pad), dz);
-        swivel_target = Vec2::new(-sx * SWIVEL_YAW_MAX, sy * SWIVEL_PITCH_MAX);
+        swivel_target = Vec2::new(sx * SWIVEL_YAW_MAX, sy * SWIVEL_PITCH_MAX);
         rear = input.rear_view.pressed(&pad);
     }
 
-    let car_pos = car.translation;
-    let car_fwd = car.rotation * Vec3::X;
-    let car_up = car.rotation * Vec3::Y;
-    let ball_pos = ball.translation;
-    let grounded = sim.curr.car.wheels_with_contact.iter().filter(|w| **w).count() >= 3;
+    // The car as the camera sees it, in Rocket League's frame. Position and
+    // rotation are the rendered (interpolated) ones.
+    let a = fixed.overstep_fraction();
+    let (c0, c1) = (&sim.prev.car, &sim.curr.car);
+    let vel = |c: &rocketsim_rs::sim::CarState| Vec3::new(c.vel.x, c.vel.y, c.vel.z);
+    let up = swap_yz(car.rotation * Vec3::Y);
+    let sample = CarSample {
+        loc: swap_yz(car.translation),
+        rot: Rot::from_axes(swap_yz(car.rotation * Vec3::X), swap_yz(car.rotation * Vec3::Z), up),
+        vel: vel(c0).lerp(vel(c1), a),
+        on_ground: c1.is_on_ground && !c1.is_jumping,
+        ground_normal: Vec3::new(c1.ground_normal.x, c1.ground_normal.y, c1.ground_normal.z),
+        supersonic: c1.is_supersonic,
+        chassis: Rot::default(),
+    };
+    let ball_loc = swap_yz(ball.translation);
 
-    if !cam.initialized {
-        cam.pivot = car_pos;
-        cam.up = Vec3::Y;
-        cam.car_heading = flatten(car_fwd, Vec3::Y).unwrap_or(Vec3::X);
-        cam.initialized = true;
-    }
+    let ms = model_settings(s);
+    let model = cam.model.get_or_insert_with(|| camera_model::Camera::new(ms, Some(aspect)));
+    model.settings = ms;
+    model.aspect = Some(aspect);
+    let ball_cam = cam.ball_cam;
+    let model = cam.model.as_mut().expect("inserted above");
+    model.set_ballcam(ball_cam, &sample);
+    let mut pov = model.update(&sample, ball_loc, dt);
 
-    // Up: follow the car on surfaces, world up in the air.
-    let target_up = if grounded { car_up } else { Vec3::Y };
-    cam.up = approach_dir(cam.up, target_up, UP_RATE, dt);
-    let up = cam.up;
-
-    // Car-cam heading: the car's forward, flattened against up.
-    if let Some(h) = flatten(car_fwd, up) {
-        let current = flatten(cam.car_heading, up).unwrap_or(h);
-        cam.car_heading = approach_dir(current, h, HEADING_RATE, dt);
-    }
-    let car_heading = flatten(cam.car_heading, up).unwrap_or(cam.car_heading);
-
-    // Ball-cam heading: from the car toward the ball, also flattened.
-    let to_ball = ball_pos - car_pos;
-    let ball_heading = flatten(to_ball, up).unwrap_or(car_heading);
-
-    // Blend between car cam and ball cam at the transition speed.
-    let target_blend = if cam.ball_cam { 1.0 } else { 0.0 };
-    let step = s.transition_speed * dt;
-    cam.blend += (target_blend - cam.blend).clamp(-step, step);
-    let b = cam.blend * cam.blend * (3.0 - 2.0 * cam.blend); // smoothstep
-    let heading = car_heading.slerp(ball_heading, b).normalize_or(car_heading);
-
-    // Pitch: fixed angle for car cam; toward the ball for ball cam.
-    let car_pitch = s.angle.to_radians();
-    let pivot_h = car_pos + up * s.height;
-    let ball_dir = (ball_pos - pivot_h).normalize_or(heading);
-    let ball_pitch = ball_dir.dot(up).clamp(-1.0, 1.0).asin().clamp(BALL_PITCH_MIN, BALL_PITCH_MAX);
-    let pitch = car_pitch + (ball_pitch - car_pitch) * b;
-
-    // Swivel (right stick) and rear view.
+    // Swivel (right stick) and rear view turn the view around the focus.
     let k = 1.0 - (-s.swivel_speed * dt).exp();
     cam.swivel = cam.swivel.lerp(swivel_target, k);
     let yaw_extra = cam.swivel.x + if rear { PI } else { 0.0 };
+    pov.rot = Rot::new(
+        pov.rot.pitch + (cam.swivel.y * URR_PER_RAD) as i32,
+        pov.rot.yaw + (yaw_extra * URR_PER_RAD) as i32,
+        pov.rot.roll,
+    );
+    let (fwd, _, up) = pov.rot.axes();
+    let mut loc = pov.focus - fwd * pov.distance;
+    loc.z = loc.z.max(GROUND_CLAMP_Z);
 
-    let right = heading.cross(up).normalize_or(Vec3::Z);
-    let look = Quat::from_axis_angle(up, yaw_extra) * (Quat::from_axis_angle(right, pitch + cam.swivel.y) * heading);
-
-    // Stiffness: the pivot trails the car; 1.0 = rigid.
-    let tau = (1.0 - s.stiffness).max(0.0) * STIFFNESS_LAG_S;
-    cam.pivot = if tau > 1e-4 { car_pos + (cam.pivot - car_pos) * (-dt / tau).exp() } else { car_pos };
-
-    let eye = cam.pivot + up * s.height - look * s.distance;
-    *tf = Transform::from_translation(eye).looking_to(look, up);
+    *tf = Transform::from_translation(swap_yz(loc)).looking_to(swap_yz(fwd), swap_yz(up));
+    if let Projection::Perspective(p) = proj.as_mut() {
+        p.fov = vertical_fov_for(pov.fov, aspect);
+    }
 }
 
 #[cfg(test)]
@@ -208,5 +177,13 @@ mod tests {
     fn fov_110_horizontal_is_about_77_vertical() {
         let v = vertical_fov(110.0).to_degrees();
         assert!((v - 77.3).abs() < 0.5, "{v}");
+    }
+
+    #[test]
+    fn bevy_axes_round_trip_to_rl_rotator() {
+        // A car facing +y in RL (yaw 90) is facing +z in Bevy.
+        let q = Quat::from_mat3(&Mat3::from_cols(Vec3::Z, Vec3::Y, -Vec3::X));
+        let r = Rot::from_axes(swap_yz(q * Vec3::X), swap_yz(q * Vec3::Z), swap_yz(q * Vec3::Y));
+        assert_eq!((r.pitch, r.yaw, r.roll), (0, 16384, 0));
     }
 }
