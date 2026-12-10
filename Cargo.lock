@@ -4059,6 +4059,7 @@ dependencies = [
  "gilrs",
  "rocketsim_rs",
  "serde",
+ "serde_json",
  "toml",
 ]
 

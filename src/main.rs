@@ -15,7 +15,7 @@ use bevy::{
 };
 use bevy_egui::EguiPlugin;
 use rl_trainer::{
-    config::{ArenaSettings, CameraSettings, Config},
+    config::{ArenaSettings, AssetSettings, CameraSettings, Config},
     input::InputMap,
 };
 
@@ -27,6 +27,7 @@ pub struct Settings {
     pub input: InputMap,
     pub camera: CameraSettings,
     pub arena: ArenaSettings,
+    pub assets: AssetSettings,
     pub dodge_deadzone: f32,
 }
 
@@ -36,6 +37,7 @@ fn main() {
         input: InputMap::from_config(&cfg).unwrap_or_else(|e| panic!("{CONFIG_PATH}: {e}")),
         camera: cfg.camera.clone(),
         arena: cfg.arena.clone(),
+        assets: cfg.assets.clone(),
         dodge_deadzone: cfg.controls.dodge_deadzone,
     };
 
