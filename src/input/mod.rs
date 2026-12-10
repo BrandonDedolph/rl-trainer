@@ -1,22 +1,46 @@
 //! Gamepad -> `CarControls`, following Rocket League's controller settings.
+//!
+//! Backend-agnostic: anything implementing [`Pad`] works (gilrs in the `drive`
+//! binary, Bevy's gamepads in the app).
 
-use gilrs::{Axis, Button, Gamepad};
 use rocketsim_rs::sim::CarControls;
 
 use crate::config::{Bindings, Config, Controls};
+
+/// Gamepad buttons, named as in gilrs/Bevy (South = Cross/A, ...).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PadButton {
+    South, East, North, West,
+    LeftTrigger, LeftTrigger2, RightTrigger, RightTrigger2,
+    Select, Start, Mode, LeftThumb, RightThumb,
+    DPadUp, DPadDown, DPadLeft, DPadRight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PadAxis {
+    LeftStickX, LeftStickY, RightStickX, RightStickY, LeftZ, RightZ,
+}
+
+/// Raw gamepad state, with no deadzone or snapping applied.
+pub trait Pad {
+    /// 0..1 (analog for triggers).
+    fn button(&self, b: PadButton) -> f32;
+    /// -1..1, up/right positive.
+    fn axis(&self, a: PadAxis) -> f32;
+}
 
 /// One physical control a game action is bound to.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Binding {
     None,
-    Button(Button),
-    Axis(Axis),
+    Button(PadButton),
+    Axis(PadAxis),
 }
 
 impl Binding {
     pub fn parse(name: &str) -> Result<Self, String> {
-        use Axis as A;
-        use Button as B;
+        use PadAxis as A;
+        use PadButton as B;
         Ok(match name.trim() {
             "" => Self::None,
             "South" => Self::Button(B::South),
@@ -47,21 +71,16 @@ impl Binding {
     }
 
     /// Analog value: -1..1 for sticks, 0..1 for buttons/triggers.
-    pub fn value(self, gp: &Gamepad) -> f32 {
+    pub fn value(self, pad: &impl Pad) -> f32 {
         match self {
             Self::None => 0.0,
-            // Analog triggers report through button_data on gilrs.
-            Self::Button(b) => gp.button_data(b).map_or(0.0, |d| d.value()),
-            Self::Axis(a) => gp.value(a),
+            Self::Button(b) => pad.button(b),
+            Self::Axis(a) => pad.axis(a),
         }
     }
 
-    pub fn pressed(self, gp: &Gamepad) -> bool {
-        match self {
-            Self::None => false,
-            Self::Button(b) => gp.is_pressed(b),
-            Self::Axis(a) => gp.value(a) > 0.5,
-        }
+    pub fn pressed(self, pad: &impl Pad) -> bool {
+        self.value(pad) > 0.5
     }
 }
 
@@ -78,6 +97,10 @@ pub struct InputMap {
     air_roll_right: Binding,
     air_roll_left: Binding,
     pub reset: Binding,
+    pub ball_cam: Binding,
+    pub rear_view: Binding,
+    pub swivel_x: Binding,
+    pub swivel_y: Binding,
     controls: Controls,
 }
 
@@ -86,6 +109,7 @@ impl InputMap {
         let Bindings {
             throttle, reverse, steer, pitch, jump, boost, powerslide,
             air_roll, air_roll_right, air_roll_left, reset,
+            ball_cam, rear_view, camera_swivel_x, camera_swivel_y,
         } = &cfg.bindings;
         Ok(Self {
             throttle: Binding::parse(throttle)?,
@@ -99,12 +123,20 @@ impl InputMap {
             air_roll_right: Binding::parse(air_roll_right)?,
             air_roll_left: Binding::parse(air_roll_left)?,
             reset: Binding::parse(reset)?,
+            ball_cam: Binding::parse(ball_cam)?,
+            rear_view: Binding::parse(rear_view)?,
+            swivel_x: Binding::parse(camera_swivel_x)?,
+            swivel_y: Binding::parse(camera_swivel_y)?,
             controls: cfg.controls.clone(),
         })
     }
 
+    pub fn controls(&self) -> &Controls {
+        &self.controls
+    }
+
     /// Read the pad once and build this tick's controls.
-    pub fn read(&self, gp: &Gamepad) -> CarControls {
+    pub fn read(&self, gp: &impl Pad) -> CarControls {
         let c = &self.controls;
         let dz = c.controller_deadzone;
         let stick_x = deadzone(self.steer.value(gp), dz);

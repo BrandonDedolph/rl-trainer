@@ -8,6 +8,23 @@ use std::path::Path;
 pub struct Config {
     pub bindings: Bindings,
     pub controls: Controls,
+    pub camera: CameraSettings,
+}
+
+/// Rocket League's camera settings, same names and units as the in-game menu.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CameraSettings {
+    /// "Toggle" or "Hold".
+    pub ball_cam_mode: String,
+    /// Horizontal FOV in degrees, as RL defines it (for a 16:9 view).
+    pub fov: f32,
+    pub distance: f32,
+    pub height: f32,
+    /// Degrees; negative looks down.
+    pub angle: f32,
+    pub stiffness: f32,
+    pub swivel_speed: f32,
+    pub transition_speed: f32,
 }
 
 /// Each value is a gilrs `Button` or `Axis` name (e.g. "South", "LeftStickX"),
@@ -29,6 +46,14 @@ pub struct Bindings {
     pub air_roll_left: String,
     #[serde(default)]
     pub reset: String,
+    #[serde(default)]
+    pub ball_cam: String,
+    #[serde(default)]
+    pub rear_view: String,
+    #[serde(default)]
+    pub camera_swivel_x: String,
+    #[serde(default)]
+    pub camera_swivel_y: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

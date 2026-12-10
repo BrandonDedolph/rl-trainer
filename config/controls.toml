@@ -21,6 +21,8 @@ air_roll_right = "East"        # B
 air_roll_left = "LeftTrigger"  # LB
 ball_cam = "North"             # Y (toggle)
 rear_view = "RightThumb"       # RS click
+camera_swivel_x = "RightStickX"
+camera_swivel_y = "RightStickY"
 reset = "Select"               # trainer-only: reset to kickoff (Create button)
 
 [controls]
