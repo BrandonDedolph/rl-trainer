@@ -1,7 +1,7 @@
 /target
 
 # Psyonix game data and user-local caches: never commit (see docs/BRIEF.md §5, §9)
-/collision_meshes/
+/collision_meshes
 /cache/
 /data/
 /results/

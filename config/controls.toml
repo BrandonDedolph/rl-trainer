@@ -24,6 +24,7 @@ rear_view = "RightThumb"       # RS click
 camera_swivel_x = "RightStickX"
 camera_swivel_y = "RightStickY"
 reset = "Select"               # trainer-only: reset to kickoff (Create button)
+replay = "Start"               # trainer-only: replay the last attempt / back to live (Options)
 
 [controls]
 steering_sensitivity = 1.35

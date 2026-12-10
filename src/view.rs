@@ -1,0 +1,53 @@
+//! What the renderer shows, whoever produces it: the live sim or a replay.
+//!
+//! Each frame one producer fills [`ViewState`] (in [`ViewSet`]); the car,
+//! ball and camera systems read only that. Live play and replay are the two
+//! [`AppMode`]s.
+
+use bevy::prelude::*;
+
+use crate::sim::Snapshot;
+
+#[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AppMode {
+    #[default]
+    Live,
+    Replay,
+}
+
+/// Systems that fill [`ViewState`] run in this set, before rendering reads it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ViewSet;
+
+#[derive(Resource, Default)]
+pub struct ViewState {
+    /// The two ticks to draw between, and how far between them (0..1).
+    pub prev: Snapshot,
+    pub curr: Snapshot,
+    pub alpha: f32,
+    /// Game time since the last frame, in seconds (replay: scaled by the
+    /// playback speed, zero while paused). Drives the camera's smoothing.
+    pub dt: f32,
+    /// Changes on every discontinuity (a reset, a scrub, switching modes),
+    /// so the camera starts over instead of smoothing across the jump.
+    pub cut: u64,
+    /// After a cut: the ticks leading up to `prev` (oldest first, ending
+    /// with `prev`), for the camera to re-run at the tick rate so it arrives
+    /// already settled. Empty: start fresh.
+    pub warmup: Vec<Snapshot>,
+}
+
+impl ViewState {
+    pub fn cut(&mut self, warmup: Vec<Snapshot>) {
+        self.cut = self.cut.wrapping_add(1);
+        self.warmup = warmup;
+    }
+}
+
+pub struct ViewPlugin;
+
+impl Plugin for ViewPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_state::<AppMode>().init_resource::<ViewState>();
+    }
+}

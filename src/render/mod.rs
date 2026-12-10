@@ -18,7 +18,8 @@ use rocketsim_rs::{math::RotMat, sim::CarConfig};
 
 use crate::{
     Settings,
-    sim::{Sim, Snapshot},
+    sim::Snapshot,
+    view::{ViewSet, ViewState},
 };
 
 /// RocketSim collision meshes are in Bullet units; 1 BT = 50 uu.
@@ -34,7 +35,7 @@ impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(camera::RlCameraPlugin)
             .add_systems(Startup, (spawn_lights, spawn_arena, spawn_car_and_ball))
-            .add_systems(Update, (interpolate, draw_field_lines).before(camera::CameraSet));
+            .add_systems(Update, (interpolate, draw_field_lines).after(ViewSet).before(camera::CameraSet));
     }
 }
 
@@ -57,15 +58,13 @@ pub fn rot_to_bevy(m: RotMat) -> Quat {
 }
 
 fn interpolate(
-    sim: Res<Sim>,
-    fixed: Res<Time<Fixed>>,
+    view: Res<ViewState>,
     mut car: Query<&mut Transform, (With<CarVisual>, Without<BallVisual>)>,
     mut ball: Query<&mut Transform, (With<BallVisual>, Without<CarVisual>)>,
 ) {
-    // How far we are between the last two ticks.
-    let a = fixed.overstep_fraction();
-    let Snapshot { car: c0, ball: b0 } = sim.prev;
-    let Snapshot { car: c1, ball: b1 } = sim.curr;
+    let a = view.alpha;
+    let Snapshot { car: c0, ball: b0 } = view.prev;
+    let Snapshot { car: c1, ball: b1 } = view.curr;
 
     if let Ok(mut t) = car.single_mut() {
         t.translation = to_bevy(c0.pos).lerp(to_bevy(c1.pos), a);
