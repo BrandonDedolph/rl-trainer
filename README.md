@@ -75,8 +75,8 @@ In replay:
 - `cargo run --release --bin speedflip_user`: measures every speedflip in `data/recordings`, replays it on real kickoff spawns, and compares it with the optimum.
 - `cargo run --release --bin physcmp -- <run>`: compares RocketSim with an in-game recording, one-step and open-loop.
 - `calibration/physsuite.sh` and `calibration/physscore.py`: score the whole test catalog and compare two builds.
-- `scripts/rl-noeac.sh on|off|status`: toggles EAC for offline calibration runs. **Turn it `off` before you play online.**
+- `scripts/rl-noeac.sh on|off|status|verify`: adds or removes the Epic launcher's `-noeac` launch argument. The calibration plugin (BakkesMod) can only load with Easy Anti-Cheat off, so the game is started this way **offline only**, to record reference physics in free play and exhibition. It is a testing tool, not a cheat: it gives no advantage, and online play requires EAC. **Run `off` and restart the game before playing online.**
 
 ## Licenses
 
-RocketSim, rocketsim-rs, RLViser and UModel are MIT-licensed. RLViser's licence is in `LICENSES/` because its rendering code is adapted here; UModel is downloaded and built locally, never committed. Rocket League's assets belong to Psyonix and are only read from your local install.
+This project is MIT-licensed (see [LICENSE](LICENSE)). RocketSim, rocketsim-rs, RLViser and UModel are MIT-licensed. RLViser's licence is in `LICENSES/` because its rendering code is adapted here; UModel is downloaded and built locally, never committed. Rocket League's assets belong to Psyonix and are only read from your local install.
