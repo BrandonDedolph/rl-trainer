@@ -653,3 +653,48 @@ or better.
 
 `tests/rocketsim_patches.rs`: `side_friction_after_suspension`
 (`wall_to_ceiling` ticks 494-497; without the patch 4.0 uu/s off, with it 0.4).
+
+## #41 Auto-roll counts only touching body contacts
+
+**Files:** `RocketSim/src/Sim/Arena/Arena.cpp` (`_BtCallback_OnCarWorldCollision`).
+
+**Change:** a car-world contact point sets the car's world-contact flag (used
+by auto-roll, and auto-flip) only if its distance is ≤ 0. Contacts with a gap,
+which #13's threshold keeps and the solver still resolves, no longer turn
+auto-roll on. Friction and restitution are still set on every contact.
+
+**Why:** with four wheels down, auto-roll (100 uu/s² toward the ground plus a
+torque) only runs when the body has world contact. On the wall ramps the
+body's front edge passes 1.5-2.2 uu from the ramp for many ticks, inside the
+contact threshold, and RocketSim applied auto-roll on the following tick.
+The game doesn't: on those ticks the one-step error was 0.7-0.8 uu/s larger,
+along the auto-roll force (`wall_to_ceiling` 500/503/505/508/512: 1.27/1.34/
+1.70/2.21/1.26 → 0.52/0.59/0.96/1.49/0.51 uu/s; `wall_side_perp_fast` 527-535,
+`wall_back_perp` 535-542 the same). Even a gap contact the solver does push
+on counts as no contact (`wall_to_ceiling` 499: 2.07 uu gap, 107 uu/s impulse;
+tick 500 is 0.52 uu/s off without auto-roll, 1.27 with).
+
+Variants (one-step velocity error, sum of squares over run 20261209-204625,
+with #40):
+
+| world contact for auto-roll when | sum of squares | 11 wall tests |
+|---|---|---|
+| any contact point (before) | 8903.0 | 345.8 |
+| a contact got a solver impulse last tick | 8863.8 | 306.6 |
+| **distance ≤ 0 (this patch)** | **8819.7** | **262.6** |
+| distance ≤ −0.3 / −1 uu | 8819.1 / 8819.1 | |
+| distance ≤ 0.3 / 0.6 uu | 8821.9 / 8847.8 | |
+| never (no auto-roll at all) | 8965.4 | 341.9 |
+
+Turning auto-roll off altogether fixes the same ramp ticks but breaks the
+ticks with 1-3 wheels down (landings, wall transitions): `flip_*` 3-4 → 8-10,
+`wall_side_perp_slow` 27.5 → 57.7, `ground_parallel_into_wall` 23.5 → 61.2.
+
+Whole suite (207 tests): one-step velocity error 0.317 → 0.317 uu/s (rms of
+segment rms; per tick, the 11 wall tests 0.225 → 0.196 uu/s rms), angular
+0.0170. 7 tests improve one step, none get worse (one tick, `wall_back_perp`
+541, 0.76 → 1.05). Final position: `wall_to_ceiling` 131 → 112 uu,
+`wall_side_perp_fast` 45 → 32, `sweep_wall_stiffness_0` 14 → 33 (open loop).
+
+`tests/rocketsim_patches.rs`: `auto_roll_needs_touching_body_contact`
+(`wall_to_ceiling` ticks 499-503; without the patch 1.34 uu/s off, with it 0.59).

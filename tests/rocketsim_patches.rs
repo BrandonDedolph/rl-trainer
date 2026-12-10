@@ -362,3 +362,30 @@ fn side_friction_after_suspension() {
     let err = dist(st.vel, [2208.4609, 98.441, 409.321]);
     assert!(err < 1.0, "{:?} ({err} uu/s off)", st.vel);
 }
+
+/// #41: a body contact with a gap (within #13's breaking threshold) doesn't
+/// count as world contact for auto-roll. Climbing the side wall's ramp, the
+/// body's front edge passes ~2 uu from the ramp with all four wheels down
+/// (recorded: wall_to_ceiling, ticks 499-502 -> 503, game velocity (1604.94,
+/// 111.21, 1225.99)). RocketSim applied auto-roll's 100 uu/s² pull toward the
+/// ramp after such ticks (1.34 uu/s off, 0.59 without it).
+#[test]
+fn auto_roll_needs_touching_body_contact() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [(Row, f32); 4] = [
+        (([3939.8298, 5.24, 36.56], [-0.0121572, -0.2008625, 0.0299277, 0.9790867], [1987.241, 126.851, 777.551], [-0.28651, -5.49041, 0.15211]), 1.0),
+        (([3955.70, 6.41, 44.07], [-0.0121788, -0.2376660, 0.0322475, 0.9707351], [1904.4309, 140.521, 901.4009], [0.07461, -5.48251, 0.43121]), -1.0),
+        (([3971.1699, 7.50, 52.12], [-0.0114019, -0.2728672, 0.0323176, 0.9614412], [1856.4409, 130.231, 965.601], [0.26591, -5.49151, 0.14821]), -1.0),
+        (([3985.3098, 8.50, 61.54], [-0.0138889, -0.3105661, 0.0289728, 0.9500086], [1697.121, 120.371, 1130.1709], [-0.05441, -5.48281, -0.43021]), -1.0),
+    ];
+    for (r, steer) in &rows {
+        step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: *steer, boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    let err = dist(st.vel, [1604.9409, 111.211, 1225.991]);
+    assert!(err < 1.0, "{:?} ({err} uu/s off)", st.vel);
+}
