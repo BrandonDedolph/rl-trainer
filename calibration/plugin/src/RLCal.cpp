@@ -365,6 +365,11 @@ public:
 
         gameWrapper->HookEventWithCaller<CarWrapper>("Function TAGame.Car_TA.SetVehicleInput",
             [this](CarWrapper car, void* params, std::string) { on_input(car, params); });
+        // Ball touches, logged on the next physics row (see log_physics).
+        gameWrapper->HookEventWithCaller<CarWrapper>("Function TAGame.Car_TA.OnHitBall",
+            [this](CarWrapper car, void* params, std::string) { on_hit_ball(car, params); });
+        gameWrapper->HookEventWithCaller<BallWrapper>("Function TAGame.Ball_TA.OnCarTouch",
+            [this](BallWrapper, void* params, std::string) { on_car_touch(params); });
         gameWrapper->RegisterDrawable([this](CanvasWrapper canvas) { on_frame(canvas); });
     }
 
@@ -579,6 +584,7 @@ private:
         rot("rot_min", ctl, off(ctl, "RotationMin"));
         rot("rot_max", ctl, off(ctl, "RotationMax"));
         h += " ctl_spring_is_component=" + std::to_string(ptr_at(ctl, "SpringComponent") == ssc ? 1 : 0);
+        h += " ctl_class=" + (ctl ? refl_.class_name(ctl) : std::string("null"));
         return h + "\n";
     }
 
@@ -946,6 +952,7 @@ private:
             if (now - phase_start_ >= test().settle && !ballcam_release_pending_ &&
                 ballcam_on(car) == test().ballcam) {
                 place(car, ball, true);
+                clear_touches();
                 phase_ = Phase::Run;
                 phase_start_ = now;
                 seg_ = 0;
@@ -1056,7 +1063,50 @@ private:
                 line += b;
             }
         }
+        std::snprintf(b, sizeof b, ",%d,%.3f,%.3f,%.3f,%.5f,%.5f,%.5f,%d,%d", hits_, hit_loc_.X, hit_loc_.Y,
+                      hit_loc_.Z, hit_normal_.X, hit_normal_.Y, hit_normal_.Z, touches_, touch_type_);
+        line += b;
+        clear_touches();
         phys_ += line + "\n";
+    }
+
+    // Car_TA.OnHitBall(Ball_TA Ball, Vector HitLocation, Vector HitNormal).
+    struct HitBallParams {
+        uintptr_t ball;
+        Vector location;
+        Vector normal;
+    };
+    // Ball_TA.OnCarTouch(Car_TA HitCar, byte HitType).
+    struct CarTouchParams {
+        uintptr_t car;
+        uint8_t hit_type;
+    };
+    int hits_ = 0;
+    Vector hit_loc_{NAN, NAN, NAN}, hit_normal_{NAN, NAN, NAN};
+    int touches_ = 0;
+    int touch_type_ = -1;
+
+    void on_hit_ball(CarWrapper car, void* params) {
+        if (phase_ != Phase::Run || car.IsNull() || !params) return;
+        CarWrapper local = gameWrapper->GetLocalCar();
+        if (local.IsNull() || car.memory_address != local.memory_address) return;
+        const auto* p = static_cast<const HitBallParams*>(params);
+        ++hits_;
+        hit_loc_ = p->location;
+        hit_normal_ = p->normal;
+    }
+
+    void on_car_touch(void* params) {
+        if (phase_ != Phase::Run || !params) return;
+        ++touches_;
+        touch_type_ = static_cast<const CarTouchParams*>(params)->hit_type;
+    }
+
+    void clear_touches() {
+        hits_ = 0;
+        touches_ = 0;
+        touch_type_ = -1;
+        hit_loc_ = hit_normal_ = Vector{NAN, NAN, NAN};
     }
 
     void apply_segment_start(CarWrapper&) {
@@ -1152,11 +1202,13 @@ private:
         ph << "# test=" << test().name << "\n";
         if (!car.IsNull()) ph << "# body=" << car.GetLoadoutBody() << "\n";
         ph << "# state as read in SetVehicleInput, before this tick's input; quaternion is the rigid body's\n"
+           << "# hit_*: Car_TA.OnHitBall calls (count, last location and normal) and touch_*: Ball_TA.OnCarTouch\n"
+           << "# calls (count, last HitType) since the previous row, i.e. during the tick that led to this state\n"
            << kPhysHeader;
         for (int i = 0; i < 4; ++i)
             ph << ",w" << i << "_contact,w" << i << "_susp,w" << i << "_spin,w" << i << "_steer,w" << i
                << "_fric,w" << i << "_nz";
-        ph << "\n" << phys_;
+        ph << ",hit_n,hit_x,hit_y,hit_z,hit_nx,hit_ny,hit_nz,touch_n,touch_type\n" << phys_;
         phys_.clear();
     }
 };
