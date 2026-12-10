@@ -13,3 +13,6 @@
 .env
 /assets.path
 /umodel
+
+# RLViser writes this when run from the repo root (M1a)
+/settings.txt
