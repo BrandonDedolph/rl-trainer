@@ -4,4 +4,7 @@ pub mod camera_model;
 pub mod chassis_spring;
 pub mod config;
 pub mod input;
+pub mod kickoff;
+pub mod labs;
 pub mod record;
+pub mod rlcal;

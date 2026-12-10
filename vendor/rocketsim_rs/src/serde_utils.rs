@@ -106,6 +106,7 @@ pub struct CarStateDerive {
     #[serde(with = "CarControlsDerive")]
     last_controls: CarControls,
     ground_normal: Vec3,
+    wheels_have_world_contact: bool,
 }
 
 #[derive(Serialize, Deserialize)]

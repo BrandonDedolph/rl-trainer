@@ -33,6 +33,20 @@ void Car::SetState(const CarState& state) {
 
 	_internalState = state;
 	_internalState.tickCountSinceUpdate = 0;
+
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #8, amendment): the
+	// previous-tick contact gates come from the new state, as if it were the
+	// tick just simulated. A state that claims to be on the ground with fewer
+	// than three wheels touching (a default CarState: spawns, kickoffs) counts
+	// as four wheels down, like a fresh car. Wheels touching only a car or the
+	// ball don't count as world contact (wheelsHaveWorldContact).
+	int numWheels = 0;
+	for (int i = 0; i < 4; i++)
+		numWheels += state.wheelsWithContact[i];
+	if (state.isOnGround && numWheels < 3)
+		numWheels = 4;
+	_prevNumWheelsInContact = numWheels;
+	_prevWheelsHaveWorldContact = numWheels > 0 && state.wheelsHaveWorldContact;
 }
 
 void Car::Demolish(float respawnDelay) {
@@ -150,6 +164,9 @@ void Car::_PreTickUpdate(GameMode gameMode, float tickTime, const MutatorConfig&
 	// RLCAL PATCH (#8): Rocket League gates air control and air throttle on the
 	// wheel contact of the previous tick (the wheel forces use this tick's).
 	int airGateWheels = _prevNumWheelsInContact;
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #42): boost accelerates
+	// at the ground rate if any wheel touched last tick (was: 3+ wheels this tick)
+	_boostGroundGate = airGateWheels > 0;
 	_prevNumWheelsInContact = numWheelsInContact;
 	if (airGateWheels < 3) {
 		_UpdateAirTorque(tickTime, mutatorConfig, airGateWheels == 0);
@@ -422,6 +439,7 @@ void Car::_UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int 
 	bool wheelsHaveWorldContact = false;
 	for (int i = 0; i < _bulletVehicle.m_wheelInfo.size(); i++)
 		wheelsHaveWorldContact |= _bulletVehicle.m_wheelInfo[i].m_isInContactWithWorld;
+	_internalState.wheelsHaveWorldContact = wheelsHaveWorldContact; // RLCAL PATCH (#8 amendment)
 
 	// RLCAL PATCH (#1): handbrake ramp and steering moved to
 	// _UpdateHandbrakeAndSteer, which runs before updateVehicleFirst.
@@ -429,7 +447,10 @@ void Car::_UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int 
 	float realThrottle = controls.throttle;
 	float realBrake = 0;
 
-	if (controls.boost && _internalState.boost > 0)
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #43): boosting counts as
+	// full throttle only if a wheel touched last tick (_prevNumWheelsInContact
+	// is updated after this); on a landing tick the wheels coast.
+	if (controls.boost && _internalState.boost > 0 && _prevNumWheelsInContact > 0)
 		realThrottle = 1;
 
 	{ // Update throttle/brake forces
@@ -578,7 +599,7 @@ void Car::_UpdateBoost(float tickTime, const MutatorConfig& mutatorConfig, float
 	if (_internalState.isBoosting) {
 		_internalState.boost = RS_MAX(_internalState.boost - mutatorConfig.boostUsedPerSecond * tickTime, 0);
 		_rigidBody.applyCentralForce(
-			(_internalState.isOnGround ? mutatorConfig.boostAccelGround : mutatorConfig.boostAccelAir) * UU_TO_BT
+			(_boostGroundGate ? mutatorConfig.boostAccelGround : mutatorConfig.boostAccelAir) * UU_TO_BT
 			* GetForwardDir() * CAR_MASS_BT
 		);
 		_internalState.timeSinceBoosted = 0;

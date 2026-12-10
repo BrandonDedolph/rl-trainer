@@ -65,11 +65,13 @@ pub struct DisplaySettings {
     /// as is: changes show up to one tick (8.3 ms) sooner, but 120 Hz motion
     /// judders on a 144/160 Hz screen.
     pub interpolate: bool,
+    /// Borderless fullscreen on the monitor the window opens on.
+    pub fullscreen: bool,
 }
 
 impl Default for DisplaySettings {
     fn default() -> Self {
-        Self { present_mode: "mailbox".into(), frame_cap: 240.0, max_frame_latency: 1, interpolate: true }
+        Self { present_mode: "mailbox".into(), frame_cap: 240.0, max_frame_latency: 1, interpolate: true, fullscreen: false }
     }
 }
 

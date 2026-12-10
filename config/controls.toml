@@ -81,6 +81,7 @@ max_frame_latency = 1
 # tick: changes show up to one tick (8.3 ms) sooner, but 120 Hz motion
 # judders on a 160 Hz screen.
 interpolate = true
+fullscreen = false     # borderless fullscreen (or run with --fullscreen)
 
 [effects]
 # What's drawn on top of the physics. Read at startup; each one works live

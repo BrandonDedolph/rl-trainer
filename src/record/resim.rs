@@ -38,7 +38,10 @@ pub fn pads(arena: &Arena) -> Vec<Pad> {
     (0..arena.num_pads()).map(|i| Pad::from(&arena.get_pad_state(i))).collect()
 }
 
-/// Put an arena in a frame's state.
+/// Put an arena in a frame's state. `set_car` also sets RocketSim's hidden
+/// last-tick wheel contact (RLCAL patch #8's gates) from the frame's
+/// `wheels_with_contact` and `wheels_have_world_contact`, so stepping on
+/// from here is exactly what followed the frame when it was recorded.
 pub fn put(mut arena: Pin<&mut Arena>, car_id: u32, frame: &Frame, pads: &[Pad]) {
     arena.as_mut().set_car(car_id, (&frame.car).into()).expect("car exists");
     arena.as_mut().set_ball((&frame.ball).into());
@@ -48,28 +51,33 @@ pub fn put(mut arena: Pin<&mut Arena>, car_id: u32, frame: &Frame, pads: &[Pad])
 }
 
 /// Call right after a reset (kickoff or goal), before recording the
-/// attempt's first frame, so the attempt re-simulates exactly.
+/// attempt's first frame: puts the car and the ball back into their own
+/// state, so that the first frame is a state `set_car` and `set_ball`
+/// reproduce exactly.
 ///
-/// RocketSim keeps state that `CarState` doesn't carry and `set_car`
-/// doesn't reset: RLCAL patch #8's last-tick wheel contact
-/// (`Car::_prevNumWheelsInContact`, `_prevWheelsHaveWorldContact`), which
-/// gates the first tick's sticky and air forces. After a reset it still
-/// holds the car's pre-reset contact (e.g. airborne), where a fresh arena
-/// has 4 wheels down, so the first tick differed (e.g. 2.8 vs 0.14 uu/s
-/// vertical). This runs one tick in place and puts the state back: the
-/// gate then holds the spawn's own contact, as a fresh car's does, and
-/// nothing else changes.
-pub fn settle_after_reset(mut arena: Pin<&mut Arena>, car_id: u32) {
-    let first = capture(arena.as_mut(), car_id, CarControls::default(), Input::default(), RawPad::default());
-    let pads = pads(&arena);
-    arena.as_mut().set_car_controls(car_id, CarControls::default()).expect("car exists");
-    arena.as_mut().step(1);
-    put(arena.as_mut(), car_id, &first, &pads);
-    arena.as_mut().reset_tick_count();
+/// `CarState` and `BallState` positions and velocities are in uu, Bullet's
+/// in metres (`uu = m * 50`, `m = uu * (1/50)`), and that round trip isn't
+/// the identity in f32: a spawn like the diagonal kickoff's y = -2560 reads
+/// back as -2559.9998, which `set_car` puts a metre-ulp away from the
+/// spawn. After one round trip the state is stable (a metre value that came
+/// from `uu * (1/50)` survives the next one unchanged), so re-simulating
+/// from the recorded first frame is bit for bit. This moves the spawn by at
+/// most an ulp. (No tick is needed for RLCAL patch #8's last-tick wheel
+/// contact: `set_car` and the reset set it from the state.)
+pub fn snap(mut arena: Pin<&mut Arena>, car_id: u32) {
+    let car = arena.as_mut().get_car(car_id);
+    arena.as_mut().set_car(car_id, car).expect("car exists");
+    let ball = arena.as_mut().get_ball();
+    arena.as_mut().set_ball(ball);
 }
 
 /// Re-simulate `rec` in a fresh arena: frame 0's state, then every later
 /// frame's controls. Returns the new frames (same length; frame 0 copied).
+///
+/// Bit for bit from an attempt's first frame (after [`snap`]). From a frame
+/// in the middle (a clip) it matches to float rounding (~1e-4 uu/s): the
+/// recorded uu state doesn't give back the exact metre state (see [`snap`]),
+/// and the fresh arena lacks the original's other per-tick Bullet state.
 pub fn resimulate(rec: &Recording) -> Vec<Frame> {
     let Some(first) = rec.frames.first() else {
         return Vec::new();

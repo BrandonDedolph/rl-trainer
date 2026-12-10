@@ -1,7 +1,7 @@
 //! RL Mechanics Trainer (M1b): RocketSim in-process, rendered with Bevy.
 //!
 //! Run from the repo root (needs ./collision_meshes and ./config/controls.toml):
-//!   cargo run --release [-- --replay data/recordings/<file>.rlrec]
+//!   cargo run --release [-- [--fullscreen] [--replay data/recordings/<file>.rlrec]]
 
 mod pacing;
 mod pad;
@@ -71,10 +71,12 @@ fn main() {
     };
     let mut args = std::env::args().skip(1);
     let mut startup_replay = None;
+    let mut fullscreen = cfg.display.fullscreen;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--replay" => startup_replay = Some(args.next().expect("--replay <file>").into()),
-            other => panic!("unknown argument {other:?} (usage: rl-trainer [--replay <file>])"),
+            "--fullscreen" => fullscreen = true,
+            other => panic!("unknown argument {other:?} (usage: rl-trainer [--fullscreen] [--replay <file>])"),
         }
     }
 
@@ -85,6 +87,11 @@ fn main() {
             // Frame pacing: [display] in config/controls.toml (and `pacing`).
             present_mode: present_mode(&cfg.display.present_mode).unwrap_or_else(|e| panic!("{CONFIG_PATH}: {e}")),
             desired_maximum_frame_latency: NonZero::new(cfg.display.max_frame_latency.clamp(1, 3)),
+            mode: if fullscreen {
+                bevy::window::WindowMode::BorderlessFullscreen(bevy::window::MonitorSelection::Current)
+            } else {
+                bevy::window::WindowMode::Windowed
+            },
             ..default()
         }),
         ..default()

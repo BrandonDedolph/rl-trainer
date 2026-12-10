@@ -19,6 +19,14 @@
 #     car2input [throttle T] [steer S] [boost] [handbrake]  # its constant input
 #   end
 #
+# More keywords:
+#     kickoff diag_right|diag_left|offcenter_right|offcenter_left|center
+#         RL's kickoff setup: car at that blue spawn (rot 0 yaw 0, z 17), ball
+#         at rest on the centre spot, boost 33.3 and settle 3.0 (the countdown:
+#         car held, no input; a 3-2-1/GO countdown on the HUD). The first
+#         segment's first tick is "go".
+#     repeat N                # run it N times, recorded as <name>_01..<name>_NN
+#
 # `aim` steers toward a world point using the car's own frame, so it keeps
 # working on walls and the ceiling. The ball defaults to a far corner.
 #
@@ -3601,6 +3609,41 @@ test carcar_demo
   seg 120t throttle 1 boost
 end
 
+# ---------------------------------------------------------------- goal-post corner
+# Body contacts with the rounded vertical edge where the back wall meets the
+# goal post (x = -893, y = -5120). half_flip's landing (ticks 684-705) shows a
+# steady push off that edge that RocketSim's mesh is ~4.5 uu too far to make
+# (vendor/PATCHES.md, open questions). These separate body-on-edge contact at
+# rest, sliding past it, and reversing into it at an angle.
+
+test goalpost_corner_reverse
+  # Rear bumper straddles the post edge: half on the wall, half over the goal.
+  car -893 -5030 17 rot 0 90 0
+  seg 3.0 throttle -0.3
+  seg 1.0
+end
+
+test goalpost_corner_reverse_diag
+  # Reversing into the edge at about 30 degrees to the wall.
+  car -780 -4930 17 rot 0 61 0
+  seg 3.0 throttle -0.4
+  seg 1.0
+end
+
+test goalpost_wall_slide_past
+  # Driving along the back wall, steered into it, past the post's edge.
+  car -1700 -5055 17 rot 0 0 0
+  seg 3.0 throttle 0.6 aim -500 -5200 17
+  seg 1.0
+end
+
+test goalpost_corner_ramp
+  # On the floor-wall curve beside the post, the body near the edge (as in
+  # half_flip's landing): nose up the wall, drifting into the corner.
+  car -960 -5070 36 rot 40 -90 0 vel 150 0 0
+  seg 2.0
+end
+
 # ---------------------------------------------------------------- drift physics
 # Per-tick physics comparison against RocketSim (<test>.phys.csv).
 # Start mid-field heading +y; approach speed set by throttle/boost time.
@@ -4038,4 +4081,152 @@ test ball_backwall_ramp_roll
   car 0 -4500 17 rot 0 90 0
   ball 1100 4000 93 vel 0 2000 0
   seg 2.5
+end
+
+# ---------------------------------------------------------------- speedflip capture (manual)
+# The player speedflips; RLCal records their input and the car every physics
+# tick. 20 kickoffs per spawn, each after the 3 s countdown (car held, input
+# ignored). See calibration/tests/SPEEDFLIP_CAPTURE.md.
+
+test speedflip_manual_diag_right
+  kickoff diag_right
+  ballcam on
+  repeat 20
+  seg 3.5 manual
+end
+
+test speedflip_manual_diag_left
+  kickoff diag_left
+  ballcam on
+  repeat 20
+  seg 3.5 manual
+end
+
+test speedflip_manual_offcenter_right
+  kickoff offcenter_right
+  ballcam on
+  repeat 20
+  seg 3.5 manual
+end
+
+test speedflip_manual_offcenter_left
+  kickoff offcenter_left
+  ballcam on
+  repeat 20
+  seg 3.5 manual
+end
+
+test speedflip_manual_center
+  kickoff center
+  ballcam on
+  repeat 20
+  seg 3.5 manual
+end
+
+# ---------------------------------------------------------------- speedflip: the user's median vs the optimum
+# From `cargo run --release --bin speedflip_user -- --rlcal-pinned` (docs/SPEEDFLIP.md).
+# speedflip_user_median is the user's median free-play speedflip (64 recorded,
+# DualSense: stick up-right ~17° with air roll left held from the jump) put on
+# the centre kickoff; speedflip_opt_* are the pinned ideals (src/labs/speedflip/
+# ideal.rs). Each runs the script to the landing, then `aim ball` (the sim's
+# ball chase). Compare the touch tick in game with RocketSim's (in each test's
+# comment) to check the kickoff time to ball, which hasn't been compared yet.
+
+# left flip. RocketSim: 2534.9 ms to 200 uu from the ball, touch on tick 306.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 72, jump_hold: 7, jump_yaw: -0.08, preaim: 12, dodge_delay: 14, dodge_angle_deg: -16.7, cancel_delay: 8, cancel_pitch: 0.88, cancel_hold: 104, cancel_release: 2, cancel_x: 0.47, roll_dir: 1, roll_start: -15, roll_ticks: 117, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_user_median
+  kickoff center
+  seg 71t throttle 1 boost
+  seg 1t throttle 1 roll -1 boost
+  seg 2t throttle 1 steer 0.0345 yaw 0.0345 roll -1 boost jump
+  seg 5t throttle 1 steer 0.2491 pitch -0.9558 yaw 0.2491 roll -1 boost jump
+  seg 7t throttle 1 steer 0.2491 pitch -0.9558 yaw 0.2491 roll -1 boost
+  seg 3t throttle 1 steer 0.2491 pitch -0.9558 yaw 0.2491 roll -1 boost jump
+  seg 5t throttle 1 steer 0.2491 pitch -0.9558 yaw 0.2491 roll -1 boost
+  seg 94t throttle 1 steer -0.4392 pitch 0.8766 yaw -0.4392 roll -1 boost
+  seg 10t throttle 1 steer -0.4392 pitch 0.8766 yaw -0.4392 boost
+  seg 1t throttle 1 steer -0.2753 pitch 0.5669 yaw -0.2753 boost
+  seg 1t throttle 1 steer -0.1113 pitch 0.2571 yaw -0.1113 boost
+  seg 12t throttle 1 boost
+  seg 155t throttle 1 boost aim ball gain 3
+end
+
+# left flip. RocketSim: 2452.8 ms to 200 uu from the ball, touch on tick 296.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 54, jump_hold: 1, jump_yaw: -0.70, preaim: 0, dodge_delay: 14, dodge_angle_deg: -40.0, cancel_delay: 1, cancel_pitch: 0.70, cancel_hold: 75, cancel_release: 2, cancel_x: 0.00, roll_dir: 1, roll_start: -6, roll_ticks: 121, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_opt_center_left
+  kickoff center
+  seg 54t throttle 1 boost
+  seg 1t throttle 1 steer 0.6842 yaw 0.6842 boost jump
+  seg 7t throttle 1 steer 0.6842 yaw 0.6842 boost
+  seg 6t throttle 1 steer 0.6842 yaw 0.6842 roll -1 boost
+  seg 1t throttle 1 steer 0.624 pitch -0.7537 yaw 0.624 roll -1 boost jump
+  seg 2t throttle 1 pitch 0.6842 roll -1 boost jump
+  seg 73t throttle 1 pitch 0.6842 roll -1 boost
+  seg 1t throttle 1 pitch 0.4386 roll -1 boost
+  seg 1t throttle 1 pitch 0.193 roll -1 boost
+  seg 37t throttle 1 roll -1 boost
+  seg 7t throttle 1 boost
+  seg 167t throttle 1 boost aim ball gain 3
+end
+
+# right flip. RocketSim: 1872.4 ms to 200 uu from the ball, touch on tick 227.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 54, jump_hold: 8, jump_yaw: -0.40, preaim: 0, dodge_delay: 12, dodge_angle_deg: -30.0, cancel_delay: 1, cancel_pitch: 0.80, cancel_hold: 126, cancel_release: 1, cancel_x: 0.50, roll_dir: 1, roll_start: -17, roll_ticks: 107, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_opt_diag_right_right
+  kickoff diag_right
+  seg 49t throttle 1 boost
+  seg 5t throttle 1 roll 1 boost
+  seg 8t throttle 1 steer -0.3684 yaw -0.3684 roll 1 boost jump
+  seg 4t throttle 1 steer -0.3684 yaw -0.3684 roll 1 boost
+  seg 1t throttle 1 steer -0.4737 pitch -0.859 yaw -0.4737 roll 1 boost jump
+  seg 2t throttle 1 steer 0.4737 pitch 0.7895 yaw 0.4737 roll 1 boost jump
+  seg 87t throttle 1 steer 0.4737 pitch 0.7895 yaw 0.4737 roll 1 boost
+  seg 37t throttle 1 steer 0.4737 pitch 0.7895 yaw 0.4737 boost
+  seg 1t throttle 1 steer 0.2105 pitch 0.3684 yaw 0.2105 boost
+  seg 94t throttle 1 boost aim ball gain 3
+end
+
+# left flip. RocketSim: 1872.6 ms to 200 uu from the ball, touch on tick 227.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 54, jump_hold: 8, jump_yaw: -0.40, preaim: 0, dodge_delay: 12, dodge_angle_deg: -30.0, cancel_delay: 1, cancel_pitch: 0.80, cancel_hold: 126, cancel_release: 1, cancel_x: 0.50, roll_dir: 1, roll_start: -17, roll_ticks: 107, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_opt_diag_left_left
+  kickoff diag_left
+  seg 49t throttle 1 boost
+  seg 5t throttle 1 roll -1 boost
+  seg 8t throttle 1 steer 0.3684 yaw 0.3684 roll -1 boost jump
+  seg 4t throttle 1 steer 0.3684 yaw 0.3684 roll -1 boost
+  seg 1t throttle 1 steer 0.4737 pitch -0.859 yaw 0.4737 roll -1 boost jump
+  seg 2t throttle 1 steer -0.4737 pitch 0.7895 yaw -0.4737 roll -1 boost jump
+  seg 87t throttle 1 steer -0.4737 pitch 0.7895 yaw -0.4737 roll -1 boost
+  seg 37t throttle 1 steer -0.4737 pitch 0.7895 yaw -0.4737 boost
+  seg 1t throttle 1 steer -0.2105 pitch 0.3684 yaw -0.2105 boost
+  seg 94t throttle 1 boost aim ball gain 3
+end
+
+# left flip. RocketSim: 2122.9 ms to 200 uu from the ball, touch on tick 257.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 53, jump_hold: 11, jump_yaw: -0.08, preaim: 12, dodge_delay: 12, dodge_angle_deg: -27.5, cancel_delay: 1, cancel_pitch: 0.80, cancel_hold: 129, cancel_release: 2, cancel_x: 0.30, roll_dir: 1, roll_start: -17, roll_ticks: 104, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_opt_offcenter_right_left
+  kickoff offcenter_right
+  seg 48t throttle 1 boost
+  seg 5t throttle 1 roll -1 boost
+  seg 11t throttle 1 steer 0.4334 pitch -0.8811 yaw 0.4334 roll -1 boost jump
+  seg 1t throttle 1 steer 0.4334 pitch -0.8811 yaw 0.4334 roll -1 boost
+  seg 1t throttle 1 steer 0.4334 pitch -0.8811 yaw 0.4334 roll -1 boost jump
+  seg 2t throttle 1 steer -0.2632 pitch 0.7895 yaw -0.2632 roll -1 boost jump
+  seg 84t throttle 1 steer -0.2632 pitch 0.7895 yaw -0.2632 roll -1 boost
+  seg 43t throttle 1 steer -0.2632 pitch 0.7895 yaw -0.2632 boost
+  seg 123t throttle 1 boost aim ball gain 3
+end
+
+# right flip. RocketSim: 2123.2 ms to 200 uu from the ball, touch on tick 257.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 53, jump_hold: 11, jump_yaw: -0.08, preaim: 12, dodge_delay: 12, dodge_angle_deg: -27.5, cancel_delay: 1, cancel_pitch: 0.80, cancel_hold: 129, cancel_release: 2, cancel_x: 0.30, roll_dir: 1, roll_start: -17, roll_ticks: 104, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_opt_offcenter_left_right
+  kickoff offcenter_left
+  seg 48t throttle 1 boost
+  seg 5t throttle 1 roll 1 boost
+  seg 11t throttle 1 steer -0.4334 pitch -0.8811 yaw -0.4334 roll 1 boost jump
+  seg 1t throttle 1 steer -0.4334 pitch -0.8811 yaw -0.4334 roll 1 boost
+  seg 1t throttle 1 steer -0.4334 pitch -0.8811 yaw -0.4334 roll 1 boost jump
+  seg 2t throttle 1 steer 0.2632 pitch 0.7895 yaw 0.2632 roll 1 boost jump
+  seg 84t throttle 1 steer 0.2632 pitch 0.7895 yaw 0.2632 roll 1 boost
+  seg 43t throttle 1 steer 0.2632 pitch 0.7895 yaw 0.2632 boost
+  seg 123t throttle 1 boost aim ball gain 3
 end

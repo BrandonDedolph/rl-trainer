@@ -68,7 +68,8 @@ pub fn kickoff_attempt(
 
     // The app's reset (sim::Sim::reset_kickoff).
     arena.pin_mut().reset_to_random_kickoff(Some(seed));
-    resim::settle_after_reset(arena.pin_mut(), id);
+    resim::snap(arena.pin_mut(), id);
+    arena.pin_mut().reset_tick_count();
     let first = resim::capture(arena.pin_mut(), id, CarControls::default(), Default::default(), Default::default());
     let pads = resim::pads(&arena);
     recorder.begin_attempt(Start::Kickoff, pads, first);

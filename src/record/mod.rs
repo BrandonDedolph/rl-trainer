@@ -12,7 +12,8 @@
 //! Files: `data/recordings/*.rlrec` (gitignored, never commit them), written
 //! as the [`MAGIC`] bytes, a little-endian `u32` format version, then the
 //! [`Recording`] in `postcard`. Postcard isn't self-describing: any change to
-//! these types must bump [`FORMAT_VERSION`].
+//! these types must bump [`FORMAT_VERSION`] (and keep a reader for the old
+//! layout, as [`v1`] does).
 
 pub mod events;
 pub mod recorder;
@@ -41,7 +42,8 @@ use crate::{
 };
 
 pub const MAGIC: &[u8; 8] = b"RLTRREC\0";
-pub const FORMAT_VERSION: u32 = 1;
+/// 2: [`Car::wheels_have_world_contact`]. Version 1 files still load.
+pub const FORMAT_VERSION: u32 = 2;
 pub const RECORDINGS_DIR: &str = "data/recordings";
 pub const EXTENSION: &str = "rlrec";
 
@@ -181,6 +183,11 @@ pub struct Car {
     pub ball_hit: BallHit,
     pub last_controls: Controls,
     pub ground_normal: V3,
+    /// Whether a wheel touched the world (not a car or the ball) on this
+    /// tick. `set_car` takes it, with `wheels_with_contact`, as the last
+    /// tick's contact (RLCAL patch #8's gates), so a frame put back steps
+    /// exactly as it did when recorded.
+    pub wheels_have_world_contact: bool,
 }
 
 impl From<&CarState> for Car {
@@ -230,6 +237,7 @@ impl From<&CarState> for Car {
             },
             last_controls: c.last_controls.into(),
             ground_normal: v3(c.ground_normal),
+            wheels_have_world_contact: c.wheels_have_world_contact,
         }
     }
 }
@@ -279,6 +287,7 @@ impl From<&Car> for CarState {
             },
             last_controls: c.last_controls.into(),
             ground_normal: vec3(c.ground_normal),
+            wheels_have_world_contact: c.wheels_have_world_contact,
         }
     }
 }
@@ -568,10 +577,12 @@ impl Recording {
         let rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or("not an rl-trainer recording")?;
         let (version, body) = rest.split_at_checked(4).ok_or("truncated recording")?;
         let version = u32::from_le_bytes(version.try_into().expect("4 bytes"));
-        if version != FORMAT_VERSION {
-            return Err(format!("recording format v{version}; this build reads v{FORMAT_VERSION}"));
-        }
-        postcard::from_bytes(body).map_err(|e| format!("decoding recording: {e}"))
+        let decoded = match version {
+            FORMAT_VERSION => postcard::from_bytes(body),
+            1 => postcard::from_bytes::<v1::Recording>(body).map(Self::from),
+            _ => return Err(format!("recording format v{version}; this build reads v1-v{FORMAT_VERSION}")),
+        };
+        decoded.map_err(|e| format!("decoding recording: {e}"))
     }
 
     /// Write atomically (temp file, then rename).
@@ -642,6 +653,176 @@ pub fn utc_stamp(unix_ms: u64) -> String {
     format!("{y:04}{m:02}{d:02}T{:02}{:02}{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
+/// Format version 1: [`Car`] without `wheels_have_world_contact`.
+pub mod v1 {
+    use serde::{Deserialize, Serialize};
+
+    use super::{Ball, BallHit, Controls, Header, Input, RawPad, V3};
+
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+    pub struct Car {
+        pub pos: V3,
+        pub rot: [V3; 3],
+        pub vel: V3,
+        pub ang_vel: V3,
+        pub tick_count_since_update: u64,
+        pub is_on_ground: bool,
+        pub wheels_with_contact: [bool; 4],
+        pub has_jumped: bool,
+        pub has_double_jumped: bool,
+        pub has_flipped: bool,
+        pub flip_rel_torque: V3,
+        pub jump_time: f32,
+        pub flip_time: f32,
+        pub is_flipping: bool,
+        pub is_jumping: bool,
+        pub air_time: f32,
+        pub air_time_since_jump: f32,
+        pub boost: f32,
+        pub time_since_boosted: f32,
+        pub is_boosting: bool,
+        pub boosting_time: f32,
+        pub is_supersonic: bool,
+        pub supersonic_time: f32,
+        pub handbrake_val: f32,
+        pub is_auto_flipping: bool,
+        pub auto_flip_timer: f32,
+        pub auto_flip_torque_scale: f32,
+        pub world_contact: bool,
+        pub world_contact_normal: V3,
+        pub car_contact_id: u32,
+        pub car_contact_cooldown: f32,
+        pub is_demoed: bool,
+        pub demo_respawn_timer: f32,
+        pub ball_hit: BallHit,
+        pub last_controls: Controls,
+        pub ground_normal: V3,
+    }
+
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+    pub struct Frame {
+        pub tick: u32,
+        pub arena_tick: u64,
+        pub controls: Controls,
+        pub input: Input,
+        pub raw: RawPad,
+        pub car: Car,
+        pub ball: Ball,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct Recording {
+        pub header: Header,
+        pub frames: Vec<Frame>,
+    }
+
+    /// v1 didn't store whether the wheels touched the world rather than only
+    /// a car or the ball: any wheel contact is taken as world contact. That
+    /// is exact except on frames whose wheels touched only the ball or a
+    /// car, where re-simulating from that frame can differ on its first tick.
+    impl From<Car> for super::Car {
+        fn from(c: Car) -> Self {
+            let Car {
+                pos,
+                rot,
+                vel,
+                ang_vel,
+                tick_count_since_update,
+                is_on_ground,
+                wheels_with_contact,
+                has_jumped,
+                has_double_jumped,
+                has_flipped,
+                flip_rel_torque,
+                jump_time,
+                flip_time,
+                is_flipping,
+                is_jumping,
+                air_time,
+                air_time_since_jump,
+                boost,
+                time_since_boosted,
+                is_boosting,
+                boosting_time,
+                is_supersonic,
+                supersonic_time,
+                handbrake_val,
+                is_auto_flipping,
+                auto_flip_timer,
+                auto_flip_torque_scale,
+                world_contact,
+                world_contact_normal,
+                car_contact_id,
+                car_contact_cooldown,
+                is_demoed,
+                demo_respawn_timer,
+                ball_hit,
+                last_controls,
+                ground_normal,
+            } = c;
+            Self {
+                pos,
+                rot,
+                vel,
+                ang_vel,
+                tick_count_since_update,
+                is_on_ground,
+                wheels_with_contact,
+                has_jumped,
+                has_double_jumped,
+                has_flipped,
+                flip_rel_torque,
+                jump_time,
+                flip_time,
+                is_flipping,
+                is_jumping,
+                air_time,
+                air_time_since_jump,
+                boost,
+                time_since_boosted,
+                is_boosting,
+                boosting_time,
+                is_supersonic,
+                supersonic_time,
+                handbrake_val,
+                is_auto_flipping,
+                auto_flip_timer,
+                auto_flip_torque_scale,
+                world_contact,
+                world_contact_normal,
+                car_contact_id,
+                car_contact_cooldown,
+                is_demoed,
+                demo_respawn_timer,
+                ball_hit,
+                last_controls,
+                ground_normal,
+                wheels_have_world_contact: wheels_with_contact.iter().any(|w| *w),
+            }
+        }
+    }
+
+    impl From<Recording> for super::Recording {
+        /// The header keeps `format_version` 1, where the data came from.
+        fn from(r: Recording) -> Self {
+            let frames = r
+                .frames
+                .into_iter()
+                .map(|f| super::Frame {
+                    tick: f.tick,
+                    arena_tick: f.arena_tick,
+                    controls: f.controls,
+                    input: f.input,
+                    raw: f.raw,
+                    car: f.car.into(),
+                    ball: f.ball,
+                })
+                .collect();
+            Self { header: r.header, frames }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -690,12 +871,35 @@ mod tests {
     }
 
     #[test]
+    fn reads_version_1() {
+        let mut f = v1::Frame { tick: 3, arena_tick: 9, ..Default::default() };
+        f.car.pos = [1.0, 2.0, 17.0];
+        f.car.wheels_with_contact = [true, true, false, true];
+        f.car.boost = 33.0;
+        f.ball.pos = [0.0, 0.0, 93.15];
+        let air = v1::Frame { tick: 4, ..Default::default() };
+        let old = v1::Recording { header: Header { format_version: 1, ..header() }, frames: vec![f, air] };
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&postcard::to_allocvec(&old).unwrap());
+        let rec = Recording::from_bytes(&bytes).unwrap();
+        assert_eq!(rec.header, old.header);
+        let (a, b) = (&rec.frames[0], &rec.frames[1]);
+        assert_eq!((a.tick, a.arena_tick, a.car.pos, a.car.boost, a.ball.pos), (3, 9, f.car.pos, 33.0, f.ball.pos));
+        assert_eq!(a.car.wheels_with_contact, f.car.wheels_with_contact);
+        assert!(a.car.wheels_have_world_contact);
+        assert!(!b.car.wheels_have_world_contact);
+    }
+
+    #[test]
     fn car_state_round_trip() {
         let mut st = CarState { pos: Vec3::new(1.0, 2.0, 3.0), boost: 33.3, ..Default::default() };
         st.ball_hit_info.tick_count_when_hit = 12;
         st.last_controls.steer = -0.5;
         st.wheels_with_contact = [true, false, true, false];
+        st.wheels_have_world_contact = false;
         let rec = Car::from(&st);
+        assert!(!rec.wheels_have_world_contact);
         let back = Car::from(&CarState::from(&rec));
         assert_eq!(back, rec);
     }
