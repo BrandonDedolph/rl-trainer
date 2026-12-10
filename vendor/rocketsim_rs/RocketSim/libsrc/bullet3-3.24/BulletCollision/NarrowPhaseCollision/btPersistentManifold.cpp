@@ -15,6 +15,7 @@ subject to the following restrictions:
 
 #include "btPersistentManifold.h"
 #include "../../LinearMath/btTransform.h"
+#include "../CollisionDispatch/btCollisionObject.h"  // RLCAL PATCH (#12)
 
 #ifdef BT_USE_DOUBLE_PRECISION
 #define btCollisionObjectData btCollisionObjectDoubleData
@@ -192,7 +193,16 @@ int btPersistentManifold::getCacheEntry(const btManifoldPoint& newPoint) const
 {
 	// ROCKETSIM CHANGE: Don't overwrite old manifolds with new manifolds
 	// Disabling this return makes ball-arena collisions far less accurate to the game
-	return -1;
+	//
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #12): car-world contacts
+	// match new points to existing ones as stock Bullet does. Without it every
+	// tick's points are added next to last tick's (refreshed, possibly stale)
+	// ones, and the car body gets impulses from points it no longer touches.
+	// User indices: 1 = car, 2 = ball (RocketSim's BT_USERINFO_TYPE_*).
+	int user0 = m_body0->getUserIndex(), user1 = m_body1->getUserIndex();
+	bool carWorld = (user0 == 1) != (user1 == 1) && user0 != 2 && user1 != 2;
+	if (!carWorld)
+		return -1;
 
 	btScalar shortestDist = getContactBreakingThreshold() * getContactBreakingThreshold();
 	int size = getNumContacts();

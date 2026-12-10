@@ -375,3 +375,32 @@ open-loop (283/268 → 112/100 uu). Still worse open-loop: wall_to_ceiling
 (107 → 128), ground_parallel_into_wall (349 → 405), wall_to_wall_corner
 (10 → 17); their divergence starts at single ticks where the car body hits a
 ramp (open question under #11).
+
+## #12 Car-world contact points are matched across ticks
+
+**Files:** `RocketSim/libsrc/bullet3-3.24/BulletCollision/NarrowPhaseCollision/btPersistentManifold.cpp`
+(`getCacheEntry`).
+
+**Change:** RocketSim made `getCacheEntry` always return -1 (a ROCKETSIM
+CHANGE for ball-arena bounces), so a new contact point never replaces the
+manifold's matching point from the previous tick. Manifolds between a car and
+the world now match points as stock Bullet does; ball, car-car and everything
+else keep RocketSim's behaviour.
+
+**Why:** without matching, each tick's car body points are added next to the
+previous ticks' points, which Bullet only drops once they drift past the
+breaking threshold. When the body rotates into a surface, these stale points
+(old positions and normals) push the car too. `half_flip` lands nose first in
+the curve at the back wall (no input, ticks 612-618): one-step velocity error
+at tick 613 is 251 uu/s (the game takes out 133 uu/s, RocketSim 376), 616-617
+36-38 uu/s. With matching: 23.6, 0.3 and 0.7. Warm starting, which matching also
+turns on, makes no difference here (the same numbers with the warm-start
+impulse zeroed for car contacts); the gain comes from not keeping stale points.
+
+Whole suite (207 tests, run 20261209-204625): only `half_flip` changes,
+one-step velocity error 8.28 → 2.75 uu/s, final position error 84.7 → 53.6 uu.
+Suite one-step velocity error 0.996 → 0.604 uu/s, angular 0.0191 → 0.0185 rad/s,
+final position error median/mean 0.40/7.7 → 0.40/7.6 uu.
+
+`tests/rocketsim_patches.rs`: `body_contact_points_are_matched` (half flip
+landing, ticks 608-613; stock 251 uu/s off, patched 23.6).

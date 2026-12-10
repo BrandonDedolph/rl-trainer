@@ -256,3 +256,31 @@ fn no_stale_wheel_pushback() {
         assert!((after - rest).abs() < 1.0, "compressed from z {z}: vz {after}, fresh {rest}");
     }
 }
+
+/// #12: the half flip's landing, nose first into the curve at the back wall,
+/// no input (recorded: half_flip, ticks 608-612 -> 613, game velocity
+/// (-273.0, -637.5, 547.2)). Stock RocketSim keeps every tick's body contact
+/// points next to the older ones and takes out 376 uu/s instead of the game's
+/// 133 (251 uu/s off).
+#[test]
+fn body_contact_points_are_matched() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [Row; 5] = [
+        ([-862.40, -5024.51, 18.07], [0.0162141, 0.0018531, 0.8099136, -0.5863222], [-698.151, -2150.321, 110.261], [-3.10361, 3.01031, -0.33981]),
+        ([-867.30, -5038.02, 22.26], [0.1032272, 0.0377449, 0.8197636, -0.5620564], [-605.551, -1677.751, 430.971], [-4.52381, 2.78121, -1.43151]),
+        ([-871.05, -5047.15, 26.91], [0.1742283, 0.0798244, 0.8197929, -0.5396408], [-454.361, -1109.211, 546.221], [-4.93721, 2.16961, -1.08001]),
+        ([-874.84, -5056.37, 31.39], [0.1929915, 0.0908298, 0.8184798, -0.5334746], [-454.311, -1106.491, 537.301], [-4.87841, 2.20271, -0.94181]),
+        ([-877.22, -5062.14, 36.24], [0.2451540, 0.1250060, 0.8075160, -0.5217193], [-315.981, -764.481, 553.721], [-5.04501, 2.18331, -0.17451]),
+    ];
+    for r in &rows {
+        step_from_row(&mut arena, id, r, CarControls::default());
+    }
+    let st = arena.pin_mut().get_car(id);
+    let err = dist(st.vel, [-273.041, -637.521, 547.221]);
+    eprintln!("half flip landing: {:?} ({err} uu/s off)", st.vel);
+    assert!(err < 40.0, "{:?} ({err} uu/s off)", st.vel);
+}
