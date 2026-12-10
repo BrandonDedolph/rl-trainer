@@ -151,13 +151,13 @@ float btVehicleRL::rayCast(btWheelInfoRL& wheel) {
 		float wheelTraceLenSq = (wheel.m_raycastInfo.m_hardPointWS - wheel.m_raycastInfo.m_contactPointWS).dot(getUpVector());
 		wheel.m_raycastInfo.m_suspensionLength = wheelTraceLenSq - wheel.m_wheelsRadius;
 
-		//clamp on max suspension travel
-		float minSuspensionLen = wheel.getSuspensionRestLength() - suspensionTravel;
-		float maxSuspensionLen = wheel.getSuspensionRestLength() + suspensionTravel;
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #11): Rocket League's
+		// suspension compresses past MAX_SUSPENSION_TRAVEL (recorded down to
+		// 14.5 uu below rest), so only the extension is clamped. Was: clamped
+		// to rest +/- travel on both sides.
 		wheel.m_raycastInfo.m_suspensionLength =
-			std::clamp(
+			RS_MIN(
 				wheel.m_raycastInfo.m_suspensionLength,
-				wheel.getSuspensionRestLength() - suspensionTravel,
 				wheel.getSuspensionRestLength() + suspensionTravel
 			);
 

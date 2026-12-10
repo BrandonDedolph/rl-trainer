@@ -212,3 +212,44 @@ Whole suite after #9: one-step velocity error 1.229 → 1.208 uu/s, angular
 0.0202 → 0.0200 rad/s; 3 tests change (`wall_side_45deg` 0.62 → 0.32 uu/s,
 `half_flip` 8.62 → 8.34, `wall_back_perp` 0.42 → 0.41), none get worse.
 Final position error: `half_flip` 93 → 55 uu.
+
+## #11 Suspension compresses past max travel
+
+**Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`rayCast`).
+
+**Change:** the suspension length from the wheel ray is clamped only at full
+extension (rest + MAX_SUSPENSION_TRAVEL). It was also clamped at full
+compression (rest − 12 uu), so the spring force stopped growing there.
+
+**Why:** RLCal records each wheel's suspension offset from rest (`w{i}_susp`;
+it equals RocketSim's suspension length − rest length to 0.01 uu tick for tick
+on the ramps). In game it goes past −12: 228 wheel-ticks of the run, down to
+−14.47 (`wall_side_perp_fast` tick 545, rear wheels on the ramp at
+2300 uu/s). On those ticks (with #9 and #10) RocketSim's one-step error was
+4–7 uu/s and up to 0.14 rad/s per tick, now 0.1–2 uu/s and under 0.005 rad/s
+(`sweep_wall_stiffness_0` ticks 537–545, `wall_to_ceiling` 511–519). Any lower limit at or below −14.5 uu fits the same (2 uu below is
+already identical); the run doesn't show where the game stops, if it does.
+
+| | after #10 | after #11 |
+|---|---|---|
+| one-step error, 84 ticks where the game is past −12 uu | 8.23 uu/s, 0.251 rad/s | 7.06, 0.242 |
+| one-step error on the ramps, sum of squares (11 wall tests) | 8.7k | 7.2k |
+| whole suite, one-step velocity error | 1.208 uu/s | 1.207 |
+
+The 4 tests that change all improve one step (`wall_side_perp_fast`,
+`sweep_wall_stiffness_0/1`, `wall_to_ceiling`: 2.47/2.54/2.45/1.46 →
+2.33/2.40/2.30/1.33 uu/s) and none get worse. **Open loop it is mixed:** final
+position error `wall_side_perp_fast` 168 → 121 uu, but
+`sweep_wall_stiffness_0/1` 146/130 → 180/164 and `wall_to_ceiling` 25 → 135.
+The open-loop runs split on the ramp at the ticks where the car body itself
+hits the ramp mesh (one-step errors of 15–35 uu/s and ~0.9 rad/s that no
+patch here touches: `sweep_wall_stiffness_0` tick 533, `wall_side_perp_fast`
+528 and 534, `wall_to_ceiling` 499); without this patch the clamp happened to
+offset some of that. The body-ramp contact is the next thing to fix on the
+ramps, and this patch should be re-checked once it is.
+
+New in-game tests in `calibration/tests/tests.rlcal`: `drop_max_compression`
+and `_slow` land the car flat at 2000 and 1200 uu/s, deep enough to show a
+lower limit if the game has one before the body touches the floor;
+`wall_side_perp_1500` enters the ramp between the slow and fast tests, for
+the body-ramp contact.

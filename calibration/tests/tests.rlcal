@@ -190,6 +190,26 @@ test ground_parallel_into_wall
   seg 4.0 throttle 1 boost aim 4096 1500 800
 end
 
+# Suspension compression past MAX_SUSPENSION_TRAVEL (vendor/PATCHES.md #11):
+# the ramps reach 14.5 uu below rest; a flat landing this fast shows whether
+# the game has a lower limit before the car body touches the floor.
+test drop_max_compression
+  car 0 0 200 rot 0 90 0 vel 0 0 -2000
+  seg 1.5
+end
+
+test drop_max_compression_slow
+  car 0 0 200 rot 0 90 0 vel 0 0 -1200
+  seg 1.5
+end
+
+# Between wall_side_perp_slow and _fast: where the car body starts hitting
+# the ramp (the open question after #9-#11).
+test wall_side_perp_1500
+  car 1000 0 17 rot 0 0 0 vel 1500 0 0
+  seg 3.0 throttle 1 aim 4096 0 1800
+end
+
 # ---------------------------------------------------------------- flips and air roll
 # Flip = jump (held 0.1 s), release 0.1 s, second jump with the stick held.
 # Stick: pitch -1 = forward, pitch +1 = back, yaw +1 = right, yaw -1 = left.
