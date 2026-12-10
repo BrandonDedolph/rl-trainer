@@ -105,7 +105,7 @@ fn main() {
     .add_plugins(EguiPlugin::default())
     .insert_resource(settings)
     .add_plugins((view::ViewPlugin, pacing::PacingPlugin, pad::PadPlugin, sim::SimPlugin, render::RenderPlugin))
-    .add_plugins((replay::ReplayPlugin, ui::HudPlugin, ui::ReplayUiPlugin));
+    .add_plugins((replay::ReplayPlugin, ui::HudPlugin, ui::ReplayUiPlugin, ui::SpeedoPlugin, ui::UiScalePlugin));
     if let Some(path) = startup_replay {
         app.insert_resource(StartupReplay(path)).add_systems(Startup, open_startup_replay);
     }
