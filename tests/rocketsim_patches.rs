@@ -482,3 +482,164 @@ fn slow_ball_still_bounces() {
     let b = arena.pin_mut().get_ball();
     assert!(dist(b.vel, [506.691, 0.0, 3.441]) < 0.05, "{:?}", b.vel);
 }
+
+/// #40: side friction solved after the suspension. Driving onto the side
+/// wall's ramp at 2300 uu/s, steering, the left wheels reach a steeper facet
+/// than the right ones and the uneven pushback rolls the car 1.6 rad/s in one
+/// tick (recorded: wall_to_ceiling, ticks 494-496 -> 497, game velocity
+/// (2208.46, 98.44, 409.32)). With the side friction from the velocity before
+/// the suspension, RocketSim missed the sideways reaction to that roll
+/// (vy 94.51, 3.9 uu/s off).
+#[test]
+fn side_friction_after_suspension() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [Row; 3] = [
+        ([3849.25, 1.22, 18.39], [-0.0000620, -0.0199527, 0.0141749, 0.9997004], [2297.941, 49.921, 83.281], [0.01031, -2.91391, 1.03211]),
+        ([3868.15, 1.75, 20.07], [-0.0000620, -0.0493059, 0.0190896, 0.9986013], [2268.561, 63.161, 201.441], [0.05871, -5.42371, 0.91061]),
+        ([3886.94, 2.40, 22.25], [0.0000459, -0.0822413, 0.0235727, 0.9963337], [2255.241, 78.261, 261.661], [0.08531, -5.44821, 0.74781]),
+    ];
+    for r in &rows {
+        step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: 1.0, boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    let err = dist(st.vel, [2208.461, 98.441, 409.321]);
+    assert!(err < 1.0, "{:?} ({err} uu/s off)", st.vel);
+}
+
+/// #41: a body contact with a gap (within Bullet's breaking threshold) doesn't
+/// count as world contact for auto-roll. Climbing the side wall's ramp, the
+/// body's front edge passes ~2 uu from the ramp with all four wheels down
+/// (recorded: wall_to_ceiling, ticks 499-502 -> 503, game velocity (1604.94,
+/// 111.21, 1225.99)). RocketSim applied auto-roll's 100 uu/s² pull toward the
+/// ramp after such ticks (physcmp one step, tick 503: 1.19 uu/s off, 0.46
+/// without it).
+#[test]
+fn auto_roll_needs_touching_body_contact() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [(Row, f32); 4] = [
+        (([3939.8298, 5.24, 36.56], [-0.0121572, -0.2008625, 0.0299277, 0.9790867], [1987.241, 126.851, 777.551], [-0.28651, -5.49041, 0.15211]), 1.0),
+        (([3955.70, 6.41, 44.07], [-0.0121788, -0.237666, 0.0322475, 0.9707351], [1904.4309, 140.521, 901.4009], [0.07461, -5.48251, 0.43121]), -1.0),
+        (([3971.17, 7.50, 52.12], [-0.0114019, -0.2728672, 0.0323176, 0.9614412], [1856.4409, 130.231, 965.601], [0.26591, -5.49151, 0.14821]), -1.0),
+        (([3985.3098, 8.50, 61.54], [-0.0138889, -0.3105661, 0.0289728, 0.9500086], [1697.121, 120.371, 1130.1709], [-0.05441, -5.48281, -0.43021]), -1.0),
+    ];
+    for (r, steer) in &rows {
+        step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: *steer, boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    let err = dist(st.vel, [1604.9409, 111.211, 1225.991]);
+    assert!(err < 1.0, "{:?} ({err} uu/s off)", st.vel);
+}
+
+/// #42: boost accelerates at the ground rate (2975/3 uu/s²) when any wheel
+/// touched last tick. Driving along the ceiling's edge on two wheels while
+/// boosting (recorded: ground_parallel_into_wall, ticks 768-769 -> 770, game
+/// velocity (850.28, -1607.76, -91.57)). RocketSim used the air rate
+/// (3175/3) for fewer than three wheels: 0.56 uu/s too fast along the car.
+#[test]
+fn boost_rate_from_last_ticks_wheel_contact() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [Row; 2] = [
+        ([3656.49, -377.90, 2008.4299], [0.99213, 0.1136337, 0.0501313, -0.0158850], [879.7809, -1666.4409, -47.201], [-0.34641, 0.67061, 5.44791]),
+        ([3663.73, -391.54, 2007.8999], [0.989083, 0.1395396, 0.0444128, -0.0164623], [868.7709, -1637.3109, -63.221], [-0.27391, 1.06601, 5.38871]),
+    ];
+    for r in &rows {
+        step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: -1.0, boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    assert_eq!(st.wheels_with_contact.iter().filter(|w| **w).count(), 2);
+    let err = dist(st.vel, [850.2809, -1607.761, -91.571]);
+    assert!(err < 0.3, "{:?} ({err} uu/s off)", st.vel);
+}
+
+/// #43: boost stands in for full throttle only if a wheel touched last tick.
+/// Landing flat while boosting with no throttle at 2064 uu/s (recorded:
+/// aerial_boost, ticks 443-444 -> 445, game velocity (0, 2068.64, -449.63)):
+/// the game gains only 4.44 uu/s along the car, the boost's 8.82 minus the
+/// coasting brake on four wheels (4.37). RocketSim counted the boost as
+/// throttle, so no brake (4.38 uu/s off).
+#[test]
+fn boost_throttle_on_landing_tick() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [Row; 2] = [
+        ([0.0, -807.37, 32.08], [-0.0032504, 0.0032558, 0.7071027, 0.707096], [0.0, 2055.3909, -509.161], [0.00041, 0.0, 0.0]),
+        ([0.0, -790.17, 27.79], [-0.0032504, 0.0032558, 0.7071027, 0.707096], [0.0, 2064.201, -514.6509], [0.00041, 0.0, 0.0]),
+    ];
+    for r in &rows {
+        step_from_row(&mut arena, id, r, CarControls { boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    assert_eq!(st.wheels_with_contact.iter().filter(|w| **w).count(), 4);
+    let err = dist(st.vel, [0.0, 2068.6409, -449.631]);
+    assert!(err < 0.3, "{:?} ({err} uu/s off)", st.vel);
+}
+
+/// #8 amendment: `set_car` sets the previous-tick contact gates from the new
+/// state, so a car put into a state steps the same as a fresh car put into
+/// it, whatever it did before (here: airborne, which left the gates at zero
+/// wheels and turned off the first tick's sticky force).
+#[test]
+fn set_car_resets_previous_tick_contact() {
+    if !meshes() {
+        return;
+    }
+    let one_tick = |airborne_first: bool, state: Option<rocketsim_rs::sim::CarState>, kickoff: bool| {
+        let mut arena = Arena::default_standard();
+        let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+        if airborne_first {
+            let mut st = arena.pin_mut().get_car(id);
+            st.pos = Vec3::new(0.0, 0.0, 800.0);
+            st.is_on_ground = false;
+            st.wheels_with_contact = [false; 4];
+            arena.pin_mut().set_car(id, st).unwrap();
+            arena.pin_mut().step(20);
+        }
+        if kickoff {
+            arena.pin_mut().reset_to_random_kickoff(Some(3));
+        }
+        if let Some(st) = state {
+            arena.pin_mut().set_car(id, st).unwrap();
+        }
+        let before = arena.pin_mut().get_car(id);
+        arena.pin_mut().step(1);
+        (before, arena.pin_mut().get_car(id))
+    };
+
+    // A mid-drive state, four wheels down (sticky force on).
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    arena.pin_mut().set_car_controls(id, CarControls { throttle: 1.0, ..Default::default() }).unwrap();
+    arena.pin_mut().step(60);
+    let mid = arena.pin_mut().get_car(id);
+    assert!(mid.wheels_with_contact.iter().all(|w| *w));
+    assert!(mid.wheels_have_world_contact);
+    // The new field survives a round trip (C++ and Rust layouts agree).
+    let mut st = mid;
+    st.wheels_have_world_contact = false;
+    arena.pin_mut().set_car(id, st).unwrap();
+    assert!(!arena.pin_mut().get_car(id).wheels_have_world_contact);
+
+    let (_, fresh) = one_tick(false, Some(mid), false);
+    let (_, reset) = one_tick(true, Some(mid), false);
+    assert_eq!((fresh.pos, fresh.vel, fresh.ang_vel), (reset.pos, reset.vel, reset.ang_vel));
+
+    // Kickoff after flying: same first tick as a kickoff in a fresh arena.
+    let (_, fresh) = one_tick(false, None, true);
+    let (_, reset) = one_tick(true, None, true);
+    assert_eq!((fresh.pos, fresh.vel, fresh.ang_vel), (reset.pos, reset.vel, reset.ang_vel));
+}

@@ -21,6 +21,10 @@ struct btWheelInfoRL : public btWheelInfo {
 	// Extra force applied when compressed significantly
 	float m_extraPushback = 0;
 
+	// RLCAL PATCH (#40): rolling friction (engine/brake) of this tick, kept
+	// while the side friction is solved again after the suspension impulses
+	float m_rollingFriction = 0;
+
 	btWheelInfoRL() {}
 
 	btWheelInfoRL(btWheelInfoConstructionInfo& constructionInfo) : btWheelInfo(constructionInfo) {}
@@ -128,7 +132,9 @@ public:
 
 	void updateSuspension(float deltaTime);
 
-	virtual void calcFrictionImpulses(float timeStep);
+	// RLCAL PATCH (#40): sideOnly keeps each wheel's rolling friction from
+	// the last full call and solves only the side friction again
+	virtual void calcFrictionImpulses(float timeStep, bool sideOnly = false);
 	void applyFrictionImpulses(float timeStep);
 
 	inline btRigidBody* getRigidBody() {
