@@ -373,4 +373,47 @@ mod tests {
         let cfg = Config::load(concat!(env!("CARGO_MANIFEST_DIR"), "/config/controls.toml")).unwrap();
         InputMap::from_config(&cfg).unwrap();
     }
+
+    /// The trainer's settings are the user's in-game ones, which the RLCal
+    /// recordings physcmp checks against were made with.
+    #[test]
+    fn user_config_matches_game_settings() {
+        let cfg = Config::load(concat!(env!("CARGO_MANIFEST_DIR"), "/config/controls.toml")).unwrap();
+        let c = &cfg.controls;
+        assert_eq!(c.controller_deadzone, 0.05);
+        assert_eq!(c.dodge_deadzone, 0.40);
+        assert_eq!(c.steering_sensitivity, 1.35);
+        assert_eq!(c.aerial_sensitivity, 1.35);
+    }
+
+    /// Stick deadzone, quantization and sensitivity, end to end through
+    /// [`InputMap::read`], as physcmp applies them to recorded input.
+    #[test]
+    fn read_applies_game_input_rules() {
+        struct P(std::collections::HashMap<PadAxis, f32>, Vec<PadButton>);
+        impl Pad for P {
+            fn button(&self, b: PadButton) -> f32 {
+                if self.1.contains(&b) { 1.0 } else { 0.0 }
+            }
+            fn axis(&self, a: PadAxis) -> f32 {
+                self.0.get(&a).copied().unwrap_or(0.0)
+            }
+        }
+        let cfg = Config::load(concat!(env!("CARGO_MANIFEST_DIR"), "/config/controls.toml")).unwrap();
+        let map = InputMap::from_config(&cfg).unwrap();
+        let pad = P(
+            [(PadAxis::LeftStickX, 0.3), (PadAxis::LeftStickY, -0.6)].into(),
+            vec![PadButton::South, PadButton::RightTrigger, PadButton::West, PadButton::RightTrigger2],
+        );
+        let t = map.read(&pad);
+        let x = quantize(deadzone(0.3, 0.05));
+        let y = quantize(deadzone(-0.6, 0.05));
+        assert_eq!(t.controls.steer, sens(x, 1.35));
+        assert_eq!(t.controls.yaw, sens(x, 1.35));
+        // Stick down is pitch up.
+        assert_eq!(t.controls.pitch, sens(quantize(-deadzone(-0.6, 0.05)), 1.35));
+        assert_eq!(t.controls.throttle, quantize(deadzone(1.0, TRIGGER_DEADZONE)));
+        assert!(t.controls.jump && t.controls.boost && t.controls.handbrake);
+        assert_eq!(t.dodge, DodgeInput { forward: y, right: x, roll: 0.0 });
+    }
 }
