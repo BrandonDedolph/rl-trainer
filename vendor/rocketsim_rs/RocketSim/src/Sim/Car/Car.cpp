@@ -139,16 +139,20 @@ void Car::_PreTickUpdate(GameMode gameMode, float tickTime, const MutatorConfig&
 	// this tick's. Recompute them now that _UpdateWheels has set them.
 	_bulletVehicle.calcFrictionImpulses(tickTime);
 
+	_UpdateJump(tickTime, mutatorConfig, jumpPressed);
+	_UpdateAutoFlip(tickTime, mutatorConfig, jumpPressed);
+
+	_UpdateDoubleJumpOrFlip(tickTime, mutatorConfig, jumpPressed, forwardSpeed_UU);
+
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #3): air torque runs after the
+	// flip starts, so a dodge torques on its jump-press tick as in Rocket League
+	// (was: from the next tick).
 	if (numWheelsInContact < 3) {
 		_UpdateAirTorque(tickTime, mutatorConfig, numWheelsInContact == 0);
 	} else {
 		_internalState.isFlipping = false;
 	}
-
-	_UpdateJump(tickTime, mutatorConfig, jumpPressed);
-	_UpdateAutoFlip(tickTime, mutatorConfig, jumpPressed);
-
-	_UpdateDoubleJumpOrFlip(tickTime, mutatorConfig, jumpPressed, forwardSpeed_UU);
+	_UpdateFlipTime(tickTime);
 
 	if (controls.throttle && ((numWheelsInContact > 0 && numWheelsInContact < 4) || _internalState.worldContact.hasContact))
 		_UpdateAutoRoll(tickTime, mutatorConfig, numWheelsInContact);
@@ -666,6 +670,11 @@ void Car::_UpdateAirTorque(float tickTime, const MutatorConfig& mutatorConfig, b
 		doAirControl = true;
 	}
 
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #5): Rocket League keeps air
+	// control during a dodge: yaw and roll torque and all damping apply (pitch
+	// torque is still locked by pitchTorqueScale below). Was: none while flipping.
+	if (_internalState.isFlipping)
+		doAirControl = true;
 	doAirControl &= !_internalState.isAutoFlipping;
 	doAirControl &= updateAirControl;
 	if (doAirControl) {
@@ -706,7 +715,13 @@ void Car::_UpdateAirTorque(float tickTime, const MutatorConfig& mutatorConfig, b
 		_rigidBody.applyTorque(_rigidBody.m_invInertiaTensorWorld.inverse() * (torque - damping) * CAR_TORQUE_SCALE);
 	}
 
-	if (controls.throttle != 0)
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #4): BOOST_ACCEL_AIR (3175/3)
+	// already includes the air throttle (200/3); Rocket League doesn't add the
+	// throttle again while boosting. Same boosting decision as _UpdateBoost,
+	// which runs later this tick.
+	bool boostingThisTick = _internalState.boost > 0 &&
+		(controls.boost || (_internalState.isBoosting && _internalState.boostingTime < BOOST_MIN_TIME));
+	if (controls.throttle != 0 && !boostingThisTick)
 		_rigidBody.applyCentralForce(GetForwardDir() * controls.throttle * THROTTLE_AIR_ACCEL * UU_TO_BT * CAR_MASS_BT);
 }
 
@@ -810,13 +825,25 @@ void Car::_UpdateDoubleJumpOrFlip(float tickTime, const MutatorConfig& mutatorCo
 		}
 	}
 
+	// RLCAL PATCH (#3): flip time and Z damping moved to _UpdateFlipTime.
+}
+
+// RLCAL PATCH (#3): from the end of _UpdateDoubleJumpOrFlip, run after the air
+// torque. Z damping is checked against the flip time before this tick's
+// increment: in Rocket League it starts 18 ticks after the dodge (0.15 s), one
+// tick later than when checked after the increment.
+void Car::_UpdateFlipTime(float tickTime) {
+	using namespace RLConst;
+
+	float tickTimeScale = tickTime / (1 / 120.f);
+
 	if (_internalState.isFlipping) {
-		_internalState.flipTime += tickTime;
-		if (_internalState.flipTime <= FLIP_TORQUE_TIME) {
+		if (_internalState.flipTime < FLIP_TORQUE_TIME) {
 			if (_internalState.flipTime >= FLIP_Z_DAMP_START && (_rigidBody.m_linearVelocity.z() < 0 || _internalState.flipTime < FLIP_Z_DAMP_END)) {
 				_rigidBody.m_linearVelocity.z() *= powf(1 - FLIP_Z_DAMP_120, tickTimeScale);
 			}
 		}
+		_internalState.flipTime += tickTime;
 	} else if (_internalState.hasFlipped) {
 		// Increment flip time even after we are done flipping
 		// We need to count the time after for FLIP_PITCHLOCK_EXTRA_TIME to work
