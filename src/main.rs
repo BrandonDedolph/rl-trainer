@@ -20,7 +20,7 @@ use bevy::{
 };
 use bevy_egui::EguiPlugin;
 use rl_trainer::{
-    config::{ArenaSettings, AssetSettings, CameraSettings, Config, DisplaySettings},
+    config::{ArenaSettings, AssetSettings, CameraSettings, Config, DisplaySettings, EffectsSettings},
     input::InputMap,
     record::InputSettings,
 };
@@ -35,6 +35,7 @@ pub struct Settings {
     pub arena: ArenaSettings,
     pub assets: AssetSettings,
     pub display: DisplaySettings,
+    pub effects: EffectsSettings,
     pub dodge_deadzone: f32,
     /// The input settings as recordings store them.
     pub input_settings: InputSettings,
@@ -64,6 +65,7 @@ fn main() {
         arena: cfg.arena.clone(),
         assets: cfg.assets.clone(),
         display: cfg.display.clone(),
+        effects: cfg.effects.clone(),
         dodge_deadzone: cfg.controls.dodge_deadzone,
         input_settings: InputSettings::from_config(&cfg),
     };
@@ -103,7 +105,7 @@ fn main() {
     .add_plugins(EguiPlugin::default())
     .insert_resource(settings)
     .add_plugins((view::ViewPlugin, pacing::PacingPlugin, pad::PadPlugin, sim::SimPlugin, render::RenderPlugin))
-    .add_plugins((replay::ReplayPlugin, ui::HudPlugin, ui::ReplayUiPlugin));
+    .add_plugins((replay::ReplayPlugin, ui::HudPlugin, ui::ReplayUiPlugin, ui::SpeedoPlugin, ui::UiScalePlugin));
     if let Some(path) = startup_replay {
         app.insert_resource(StartupReplay(path)).add_systems(Startup, open_startup_replay);
     }

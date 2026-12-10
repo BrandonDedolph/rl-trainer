@@ -4230,3 +4230,1139 @@ test speedflip_opt_offcenter_left_right
   seg 43t throttle 1 steer 0.2632 pitch 0.7895 yaw 0.2632 boost
   seg 123t throttle 1 boost aim ball gain 3
 end
+
+# ================================================================ ball contact: flip resets, pushes, shots
+# Added for "how the real game handles ball contact" (none of it verified
+# in game yet). Each comment says what the test isolates and what RocketSim
+# (this repo's patched vendor/) predicts, from
+# `cargo run --release --bin rlcal_sim -- <test>`, which plays the script in
+# RocketSim the way the plugin does. Tick N is the Nth scripted tick after go
+# (go = tick 0): in phys.csv the state after tick N is the (N+1)th row after
+# the go row, and a touch during tick N shows in that row's hit_n/touch_n.
+# Wheel names are the game's (FL FR BL BR); in phys.csv `wball_mask` bit i is
+# wheel i (w<i>_* columns), `wball_n` the count.
+#
+# ---------------------------------------------------------------- reset_: getting a flip back from the ball
+# The car has no flip left (carflags jumped doublejumped) and is free-falling
+# at z 1000 (upside down: rot 0 90 180, wheels up), so car and ball fall
+# together and only their relative velocity matters. The ball passes ACROSS
+# the wheels at a fixed height (hz above the car's origin) instead of
+# dropping onto them: in RocketSim a dropped ball always reaches the hitbox,
+# because the suspension gives no force until it is compressed past its rest
+# length (the first 12 uu of travel), while a pass gives a wheel-only
+# contact whose wheel count is set by hz and the offset. Then a forward
+# dodge after the contact: `dodging`/`double_jumped` and the rotation show
+# whether the flip came back. RocketSim resets on any tick with 3+ wheels
+# touching (isOnGround); "you need all 4" says only the 4-wheel tests reset.
+# The decisive pair is reset_3w_long (3 wheels for 18 ticks, never 4) and
+# reset_4w_long. The ball's velocity change from wheel contact is 0 in
+# RocketSim (the rays push only the car), so every test here also measures
+# whether the game's wheels push the ball (Ball_TA.OnCarTouch without
+# Car_TA.OnHitBall in ballhit_jump).
+
+# 4 wheels on the ball for several ticks, slow pass (300) along the car.
+# RocketSim: wheels on ball 33-70 BR+BL, 71-81 FR+FL+BR+BL, 82-121 FR+FL;
+#   hitbox 116-120 (extra impulse on 116-120/2); flip restored on tick 71; air
+#   jump 111 flip; ball dv on the 84 wheel-only ticks 0.00 uu/s at most; ball
+#   dv on tick 116 (0.58, 215.72, 382.86) |439|
+test reset_4w_long
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball 0 -167.5 1100 vel 0 300 0
+  seg 110t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# 4 wheels for a few ticks, pass at 1000 along the car.
+# RocketSim: wheels on ball 21-30 BR+BL, 31-33 FR+FL+BR+BL, 34-43 FR+FL;
+#   hitbox none; flip restored on tick 31; air jump 71 flip; ball dv on the 23
+#   wheel-only ticks 0.00 uu/s at most
+test reset_4w_1000
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball 0 -255 1100 vel 0 1000 0
+  seg 70t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# 4 wheels for 1-2 ticks, pass at 2000 along the car.
+# RocketSim: wheels on ball 18-22 BR+BL, 23-24 FR+FL+BR+BL, 25-29 FR+FL;
+#   hitbox none; flip restored on tick 23; air jump 56 flip; ball dv on the 12
+#   wheel-only ticks 0.00 uu/s at most
+test reset_4w_fast
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball 0 -380 1100 vel 0 2000 0
+  seg 55t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# 4 wheels on exactly one tick: pass at 2000 across the car (left to right).
+# RocketSim: wheels on ball 20-22 FL+BL, 23 FR+FL+BR+BL, 24-26 FR+BR; hitbox
+#   none; flip restored on tick 23; air jump 56 flip; ball dv on the 7
+#   wheel-only ticks 0.00 uu/s at most
+test reset_4w_1t
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball -380 8.75 1105 vel 2000 0 0
+  seg 55t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# 3 wheels for many ticks and never 4: pass at 300 along the car, 18 uu left
+#   of centre (the 3-vs-4 test).
+# RocketSim: wheels on ball 29-36 BL, 37-65 BR+BL, 66-76 FL+BR+BL, 77-88
+#   FR+FL+BL, 89-107 FR+FL, ..+1; hitbox 120-123 (extra impulse on 120 122);
+#   flip restored on tick 66; air jump 116 flip; ball dv on the 94 wheel-only
+#   ticks 0.00 uu/s at most; ball dv on tick 120 (-11.15, 239.87, 334.63)
+#   |412|
+test reset_3w_long
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball -18 -167.5 1096 vel 0 300 0
+  seg 115t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# 3 wheels for many ticks, never 4, other wheel sets: pass at 300 across the
+#   car, 25 uu ahead of the origin.
+# RocketSim: wheels on ball 34-45 FL, 46-54 FL+BL, 55-66 FR+FL+BL, 67-70
+#   FR+FL, 71-81 FR+FL+BR, ..+2; hitbox none; flip restored on tick 55; air
+#   jump 116 flip; ball dv on the 71 wheel-only ticks 0.00 uu/s at most
+test reset_3w_long_x
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball -167.5 25 1096 vel 300 0 0
+  seg 115t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# 3 wheels on exactly one tick, never 4: pass at 2000 across the car, 25 uu
+#   ahead.
+# RocketSim: wheels on ball 19-20 FL, 21 FL+BL, 22-23 FR+FL, 24 FR+FL+BR, 25
+#   FR+BR, ..+1; hitbox none; flip restored on tick 24; air jump 56 flip; ball
+#   dv on the 9 wheel-only ticks 0.00 uu/s at most
+test reset_3w_1t
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball -380 25 1100 vel 2000 0 0
+  seg 55t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# 3 wheels on exactly one tick, never 4: pass at 2000 along the car, 24 uu
+#   left.
+# RocketSim: wheels on ball 18 BL, 19-22 BR+BL, 23 FL+BL, 24 FR+FL+BL, 25-28
+#   FR+FL, ..+1; hitbox none; flip restored on tick 24; air jump 56 flip; ball
+#   dv on the 12 wheel-only ticks 0.00 uu/s at most
+test reset_3w_1t_y
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball -24 -380 1098 vel 0 2000 0
+  seg 55t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# 2 wheels at a time (back pair, then front pair), never 3: pass at 300 higher
+#   up.
+# RocketSim: wheels on ball 40-71 BR+BL, 78-106 FR+FL; hitbox none; no reset;
+#   air jump 131 nothing; ball dv on the 61 wheel-only ticks 0.00 uu/s at most
+test reset_2w_axles
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball 0 -167.5 1110 vel 0 300 0
+  seg 130t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# 2 wheels at a time at 2000 (reset_4w_fast 5 uu higher): no reset in
+#   RocketSim.
+# RocketSim: wheels on ball 19-23 BR+BL, 24-28 FR+FL; hitbox none; no reset;
+#   air jump 56 nothing; ball dv on the 10 wheel-only ticks 0.00 uu/s at most
+test reset_2w_fast
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball 0 -380 1105 vel 0 2000 0
+  seg 55t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# left wheels only (BL, then FL+BL): pass at 300, 30 uu left.
+# RocketSim: wheels on ball 32-69 BL, 70-82 FL+BL, 83-116 FL; hitbox none; no
+#   reset; air jump 141 nothing; ball dv on the 85 wheel-only ticks 0.00 uu/s
+#   at most
+test reset_2w_side
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball -30 -167.5 1104 vel 0 300 0
+  seg 140t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# one wheel at a time (BL, then FL), never 2: pass at 300, 48 uu left.
+# RocketSim: wheels on ball 39-72 BL, 80-102 FL; hitbox none; no reset; air
+#   jump 131 nothing; ball dv on the 57 wheel-only ticks 0.00 uu/s at most
+test reset_1w
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball -48 -167.5 1112 vel 0 300 0
+  seg 130t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# reset_4w_long, then a plain jump (no stick) instead of the dodge: a double
+#   jump if the reset gave the jump back too.
+# RocketSim: wheels on ball 33-70 BR+BL, 71-81 FR+FL+BR+BL, 82-113 FR+FL;
+#   hitbox none; flip restored on tick 71; air jump 111 double jump; ball dv
+#   on the 81 wheel-only ticks 0.00 uu/s at most
+test reset_dj_4w
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball 0 -167.5 1100 vel 0 300 0
+  seg 110t
+  seg 3t jump
+  seg 40t
+end
+
+# jump pressed while 4 wheels touch the ball (reset_4w_long's ticks 71-81):
+#   RocketSim counts the car as on the ground and does a first jump off the
+#   ball; the game may double-jump, dodge or do nothing.
+# RocketSim: wheels on ball 33-70 BR+BL, 71-77 FR+FL+BR+BL, 78 FR+FL; hitbox
+#   none; flip restored on tick 71; flags jumped -71 +75; ball dv on the 46
+#   wheel-only ticks 0.00 uu/s at most
+test reset_jump_on_contact
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  carflags jumped doublejumped
+  ball 0 -167.5 1100 vel 0 300 0
+  seg 74t
+  seg 10t jump
+  seg 50t
+end
+
+# an upright car (rot 0 90 0) with the ball passing under its wheels at 1000:
+#   the same contact the other way up (RocketSim scales wheel friction by the
+#   contact normal's world z, so upright and upside down differ).
+# RocketSim: wheels on ball 21-30 BR+BL, 31 FR+FL+BR+BL, 32-42 FR+FL; hitbox
+#   none; flip restored on tick 31; air jump 71 flip; ball dv on the 22
+#   wheel-only ticks 0.00 uu/s at most
+test reset_upright_4w
+  car 0 0 1000 rot 0 90 0 vel 0 0 0
+  carflags jumped doublejumped
+  ball 0 -255 900 vel 0 1000 0
+  seg 70t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# reset_4w_1000's relative motion with car and ball falling at 700:
+#   RocketSim's suspension damping uses the car's absolute velocity, not the
+#   velocity relative to the ball, so this resets...
+# RocketSim: wheels on ball 21-30 BR+BL, 31-33 FR+FL+BR+BL, 34-43 FR+FL;
+#   hitbox none; flip restored on tick 31; air jump 81 flip; ball dv on the 23
+#   wheel-only ticks 0.00 uu/s at most
+test reset_falling_4w
+  car 0 0 1200 rot 0 90 180 vel 0 0 -700
+  carflags jumped doublejumped
+  ball 0 -255 1300 vel 0 1000 -700
+  seg 80t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# ...and the same pass rising at 700 is thrown off after 2 wheels (no reset).
+#   The game resets in both if its suspension works on the relative velocity.
+# RocketSim: wheels on ball 21-28 BR+BL, 31-38 FR+FL; hitbox none; no reset;
+#   air jump 81 nothing; ball dv on the 16 wheel-only ticks 0.00 uu/s at most
+test reset_rising_4w
+  car 0 0 1200 rot 0 90 180 vel 0 0 700
+  carflags jumped doublejumped
+  ball 0 -255 1300 vel 0 1000 700
+  seg 80t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# ---------------------------------------------------------------- push_: does wheel-only contact push the ball?
+# The ball dropped onto the 4-wheel cradle of an upside-down car (centred on
+# the wheelbase, 8.75 uu behind the origin) at 100/200/400 relative, against
+# the same drops onto an upright car's roof (hitbox only). In RocketSim the
+# wheels never touch the ball's velocity, and every drop goes on to hit the
+# hitbox (see reset_); if the game's suspension pushes the ball, the slow
+# drops bounce off the wheels with no Car_TA.OnHitBall. Compare the ball's
+# vz change per tick while only wheels touch (wball_n > 0, hit_n 0).
+
+# ball onto the upside-down car's wheels at 100 relative.
+# RocketSim: wheels on ball 20-46 BR+BL, 47-52 FR+FL+BR+BL, 53-104 BR+BL;
+#   hitbox 49-50 (extra impulse on 49); ball dv on the 83 wheel-only ticks
+#   0.00 uu/s at most; ball dv on tick 49 (-0.02, -10.82, 130.77) |131|
+test push_drop_wheels_100
+  car 0 0 1000 rot 0 90 180
+  ball 0 -8.75 1130.5 vel 0 0 -100
+  seg 170t
+end
+
+# ball onto the upside-down car's wheels at 200 relative.
+# RocketSim: wheels on ball 18-29 BR+BL, 30-35 FR+FL+BR+BL, 36-48 BR+BL;
+#   hitbox 32-34 (extra impulse on 32 34); ball dv on the 28 wheel-only ticks
+#   0.00 uu/s at most; ball dv on tick 32 (0.00, -21.07, 281.09) |282|
+test push_drop_wheels_200
+  car 0 0 1000 rot 0 90 180
+  ball 0 -8.75 1143 vel 0 0 -200
+  seg 110t
+end
+
+# ball onto the upside-down car's wheels at 400 relative.
+# RocketSim: wheels on ball 17-22 BR+BL, 23-25 FR+FL+BR+BL, 26-34 BR+BL;
+#   hitbox 23-24 (extra impulse on 23); ball dv on the 16 wheel-only ticks
+#   0.00 uu/s at most; ball dv on tick 23 (-0.01, -44.25, 583.61) |585|
+test push_drop_wheels_400
+  car 0 0 1000 rot 0 90 180
+  ball 0 -8.75 1168 vel 0 0 -400
+  seg 80t
+end
+
+# ball onto an upright car's roof at 100 relative (hitbox only): the hit to
+#   compare push_drop_wheels_100 with.
+# RocketSim: no wheel on the ball; hitbox 16-18 (extra impulse on 16 18); ball
+#   dv on tick 16 (0.00, 13.84, 146.99) |148|
+test push_drop_roof_100
+  car 0 0 1000 rot 0 90 0
+  ball 0 13.88 1145.84 vel 0 0 -100
+  seg 90t
+end
+
+# ball onto an upright car's roof at 200 relative (hitbox only): the hit to
+#   compare push_drop_wheels_200 with.
+# RocketSim: no wheel on the ball; hitbox 16-18 (extra impulse on 16 18); ball
+#   dv on tick 16 (0.00, 27.85, 294.22) |296|
+test push_drop_roof_200
+  car 0 0 1000 rot 0 90 0
+  ball 0 13.88 1158.34 vel 0 0 -200
+  seg 90t
+end
+
+# ball onto an upright car's roof at 400 relative (hitbox only): the hit to
+#   compare push_drop_wheels_400 with.
+# RocketSim: no wheel on the ball; hitbox 16-17 (extra impulse on 16); ball dv
+#   on tick 16 (0.01, 56.31, 588.58) |591|
+test push_drop_roof_400
+  car 0 0 1000 rot 0 90 0
+  ball 0 13.88 1183.34 vel 0 0 -400
+  seg 90t
+end
+
+# reset_4w_long's pass with throttle 1 held: the wheels drive against the ball
+#   (RocketSim: engine force on the car only, 1/4 of it under 3 wheels).
+# RocketSim: wheels on ball 34-61 BR+BL, 62-72 FR+FL+BR+BL, 73-104 FR+FL;
+#   hitbox 70-71 86-87 (extra impulse on 70 86); ball dv on the 67 wheel-only
+#   ticks 0.00 uu/s at most; ball dv on tick 70 (-1.61, -110.63, 202.33) |231|
+test push_pass_throttle
+  car 0 0 1000 rot 0 90 180 vel 0 0 0
+  ball 0 -167.5 1100 vel 0 300 0
+  seg 130t throttle 1
+end
+
+# reset_upright_4w without the dodge: the ball's velocity change under an
+#   upright car's wheels (full friction) vs reset_4w_1000 upside down.
+# RocketSim: wheels on ball 21-30 BR+BL, 31 FR+FL+BR+BL, 32-42 FR+FL; hitbox
+#   none; ball dv on the 22 wheel-only ticks 0.00 uu/s at most
+test push_pass_upright
+  car 0 0 1000 rot 0 90 0 vel 0 0 0
+  ball 0 -255 900 vel 0 1000 0
+  seg 90t
+end
+
+# ---------------------------------------------------------------- resetwin_: does a reset flip expire?
+# A normal jump's flip lasts 1.25 s after the jump ends (flipwindow_*). An
+# upright car launched up at 1100 from z 250 with a 4-wheel pass under it at
+# 1000 (RocketSim resets on tick 32), then a dodge 0.5, 1.5 and 3.0 s after
+# the reset; the car stays airborne to ~3.5 s. In RocketSim a reset clears
+# hasJumped, so the double-jump timer never starts: the flip never expires.
+# Controls: the same launch with no ball (no reset), a car that never jumped
+# (no carflags: the ceiling-shot case), and `carflags jumped` alone.
+
+# dodge 0.5 s after the reset.
+# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-44 FR+FL;
+#   hitbox none; flip restored on tick 32; air jump 93 flip; ball dv on the 24
+#   wheel-only ticks 0.00 uu/s at most
+test resetwin_0p5
+  car 0 0 250 rot 0 90 0 vel 0 0 1100
+  carflags jumped doublejumped
+  ball 0 -255 150 vel 0 1000 1100
+  seg 92t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# dodge 1.5 s after the reset.
+# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-44 FR+FL;
+#   hitbox none; flip restored on tick 32; air jump 213 flip; ball dv on the
+#   24 wheel-only ticks 0.00 uu/s at most
+test resetwin_1p5
+  car 0 0 250 rot 0 90 0 vel 0 0 1100
+  carflags jumped doublejumped
+  ball 0 -255 150 vel 0 1000 1100
+  seg 212t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# dodge 3.0 s after the reset.
+# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-44 FR+FL;
+#   hitbox none; flip restored on tick 32; air jump 393 flip; ball dv on the
+#   24 wheel-only ticks 0.00 uu/s at most
+test resetwin_3p0
+  car 0 0 250 rot 0 90 0 vel 0 0 1100
+  carflags jumped doublejumped
+  ball 0 -255 150 vel 0 1000 1100
+  seg 392t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# a plain jump 3.0 s after the reset: double jump?
+# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-44 FR+FL;
+#   hitbox none; flip restored on tick 32; air jump 393 double jump; ball dv
+#   on the 24 wheel-only ticks 0.00 uu/s at most
+test resetwin_dj_3p0
+  car 0 0 250 rot 0 90 0 vel 0 0 1100
+  carflags jumped doublejumped
+  ball 0 -255 150 vel 0 1000 1100
+  seg 392t
+  seg 3t jump
+  seg 40t
+end
+
+# control: the launch with no ball and no flip (carflags); dodge at
+#   resetwin_1p5's tick must do nothing.
+# RocketSim: no wheel on the ball; hitbox none; no reset; air jump 213 nothing
+test resetwin_noball_1p5
+  car 0 0 250 rot 0 90 0 vel 0 0 1100
+  carflags jumped doublejumped
+  ball 3000 0 93
+  seg 212t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# control: the launch with no carflags (the car never jumped, like driving off
+#   the ceiling); dodge at resetwin_3p0's tick.
+# RocketSim: no wheel on the ball; hitbox none; no reset; air jump 393 flip
+test resetwin_nojump_3p0
+  car 0 0 250 rot 0 90 0 vel 0 0 1100
+  ball 3000 0 93
+  seg 392t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# control: `carflags jumped` only (no double jump used), falling from z 1000,
+#   dodge on tick 144: is the 1.25 s window timed from go (RocketSim: from the
+#   set flag, last flip on tick 149)?
+# RocketSim: no wheel on the ball; hitbox none; no reset; air jump 145 flip
+test resetwin_jumped_144t
+  car 0 0 1000 rot 0 90 0
+  carflags jumped
+  ball 3000 0 93
+  seg 144t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# control: `carflags jumped` only (no double jump used), falling from z 1000,
+#   dodge on tick 156: is the 1.25 s window timed from go (RocketSim: from the
+#   set flag, last flip on tick 149)?
+# RocketSim: no wheel on the ball; hitbox none; no reset; air jump 157 nothing
+test resetwin_jumped_156t
+  car 0 0 1000 rot 0 90 0
+  carflags jumped
+  ball 3000 0 93
+  seg 156t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# ---------------------------------------------------------------- dribble_: the extra hit impulse in continuous contact
+# RocketSim adds Psyonix's extra hit impulse on a contact tick only if the
+# last one was at least 2 ticks earlier (Ball.cpp _OnHit), so a ball held
+# against the car gets it every other tick. These keep the ball in contact
+# for many ticks: the per-tick ball dv (and hit_n) says whether the game
+# does the same, every tick, or once per touch.
+
+# ball resting on the roof of a car driving at 400; the car jumps (held 24
+#   ticks) into it: continuous contact while the car accelerates up.
+# RocketSim: hitbox 9-10 18-21 26-27 32-33 39-40 48-51 57-58 63-64 69-70
+#   (extra impulse on 9 18 20 26 32 39 48 50 57 63 69); ball dv on tick 9
+#   (-0.00, 11.47, 76.84) |78|; 22 contact ticks, 11 with the extra impulse;
+#   ball at the end vel (0.0, 432.8, -166.4) |464| spin (0.62, 0.00, -0.00)
+test dribble_roof_jump
+  car 0 -3000 17 rot 0 90 0 vel 0 400 0
+  ball 0 -2986 152 vel 0 400 0
+  seg 48t throttle 0.2
+  seg 24t throttle 0.2 jump
+  seg 100t
+end
+
+# ball on the roof, short jump, then a forward dodge into it 8 ticks later
+#   (the flick).
+# RocketSim: hitbox 9-10 18-21 26-27 32-33 39-40 48-51 57-58 69-70 (extra
+#   impulse on 9 18 20 26 32 39 48 50 57 69); no reset; air jump 65 flip; ball
+#   dv on tick 9 (-0.00, 11.47, 76.84) |78|; 20 contact ticks, 10 with the
+#   extra impulse; ball at the end vel (0.0, 559.9, 269.5) |621| spin (5.32,
+#   0.00, -0.00)
+test dribble_roof_flick
+  car 0 -3000 17 rot 0 90 0 vel 0 400 0
+  ball 0 -2986 152 vel 0 400 0
+  seg 48t throttle 0.2
+  seg 8t throttle 0.2 jump
+  seg 8t throttle 0.2
+  seg 1t jump pitch -1
+  seg 100t pitch -1
+end
+
+# ball resting toward the back of the roof (24 uu behind the hitbox centre),
+#   jump, then a backflip (stick back) so the nose comes over into the ball.
+# RocketSim: hitbox 0-19 26-27 37-38 50-52 (extra impulse on 0-18/2 26 37 50
+#   52); no reset; air jump 65 flip; ball dv on tick 0 (-0.00, -0.65, 5.17)
+#   |5|; 27 contact ticks, 14 with the extra impulse; ball at the end vel
+#   (-0.0, 243.5, -57.9) |250| spin (0.54, 0.00, 0.00)
+test dribble_musty
+  car 0 -3000 17 rot 0 90 0 vel 0 400 0
+  ball 0 -3010 150 vel 0 400 0
+  seg 48t throttle 0.2
+  seg 8t jump
+  seg 8t
+  seg 1t jump pitch 1
+  seg 100t pitch 1
+end
+
+# air dribble: car pitched 50 deg up flying at 500, ball 0.5 uu off the centre
+#   of its nose, same velocity, boost held: the car pushes the ball for many
+#   ticks.
+# RocketSim: hitbox 0-55 87-88 (extra impulse on 0-54/2 87); ball dv on tick 0
+#   (-0.00, 0.06, 0.08) |0|; 58 contact ticks, 29 with the extra impulse; ball
+#   at the end vel (-0.0, 960.2, -28.5) |961| spin (-2.01, -0.00, 0.00)
+test dribble_air_nose
+  car 0 -1500 500 rot 50 90 0 vel 0 321.39 383.02
+  ball 0 -1409.27 640.41 vel 0 321.39 383.02
+  seg 150t boost
+end
+
+# dribble_air_nose without boost: car and ball fall together 0.5 uu apart,
+#   inside the contact threshold (1.9 uu in RocketSim), with no relative
+#   speed; does the game report a touch (and an extra impulse) every tick?
+# RocketSim: hitbox 0-90 (extra impulse on 0-90/2); ball dv on tick 0 (-0.00,
+#   0.06, 0.08) |0|; 91 contact ticks, 46 with the extra impulse; ball at the
+#   end vel (0.0, 348.1, -99.9) |362| spin (0.00, -0.00, 0.00)
+test dribble_air_nose_coast
+  car 0 -1500 500 rot 50 90 0 vel 0 321.39 383.02
+  ball 0 -1409.27 640.41 vel 0 321.39 383.02
+  seg 90t
+end
+
+# ---------------------------------------------------------------- shotpower_: shot power against relative speed
+# A level car in the air (z 800, no wheel contact, no ground friction) flies
+# +y into a ball at its hitbox-centre height; relative speed = car speed
+# (at most 2300) + the ball's speed toward it. Both fall together. Offsets:
+# the ball's centre is moved sideways by (60.25 + 91.25) * sin(angle), the
+# hitbox half-length plus the radius, so 30/60 deg hit the nose corner and
+# side. RocketSim's extra impulse grows with relative speed up to 4600 by the
+# curve 0.65 (to 500) 0.55 (2300) 0.30 (4600); the comment gives its ball dv
+# on the touch tick.
+
+# relative 250 (car 250, ball 0), head on.
+# RocketSim: hitbox 17-18 (extra impulse on 17); ball dv on tick 17 (0.00,
+#   368.39, 19.97) |369|, spin change (-0.248, 0.000, 0.000); ball at the end
+#   vel (0.0, 364.4, -308.2) |477| spin (-0.25, 0.00, 0.00)
+test shotpower_250
+  car 0 -1000 800 rot 0 90 0 vel 0 250 0
+  ball 0 -798.37 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 500 (car 500, ball 0), head on.
+# RocketSim: hitbox 16-17 (extra impulse on 16); ball dv on tick 16 (-1.82,
+#   736.79, 39.83) |738|, spin change (-0.492, -0.000, -0.049); ball at the
+#   end vel (-1.8, 728.6, -288.5) |784| spin (-0.49, -0.00, -0.05)
+test shotpower_500
+  car 0 -1000 800 rot 0 90 0 vel 0 500 0
+  ball 0 -767.12 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 1000 (car 1000, ball 0), head on.
+# RocketSim: hitbox 16-17 (extra impulse on 16); ball dv on tick 16 (-5.93,
+#   1445.70, 78.30) |1448|, spin change (-0.969, -0.000, -0.161); ball at the
+#   end vel (-5.9, 1429.6, -250.5) |1451| spin (-0.97, -0.00, -0.16)
+test shotpower_1000
+  car 0 -1000 800 rot 0 90 0 vel 0 1000 0
+  ball 0 -704.62 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 1500 (car 1500, ball 0), head on.
+# RocketSim: hitbox 16-17 (extra impulse on 16); ball dv on tick 16 (-0.01,
+#   2127.02, 117.61) |2130|, spin change (-1.496, -0.000, -0.000); ball at the
+#   end vel (-0.0, 2103.4, -211.6) |2114| spin (-1.50, -0.00, -0.00)
+test shotpower_1500
+  car 0 -1000 800 rot 0 90 0 vel 0 1500 0
+  ball 0 -642.12 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 2000 (car 2000, ball 0), head on.
+# RocketSim: hitbox 16-17 (extra impulse on 16); ball dv on tick 16 (-17.12,
+#   2779.90, 150.98) |2784|, spin change (-1.877, -0.000, -0.467); ball at the
+#   end vel (-16.9, 2749.0, -178.6) |2755| spin (-1.88, -0.00, -0.47)
+test shotpower_2000
+  car 0 -1000 800 rot 0 90 0 vel 0 2000 0
+  ball 0 -579.62 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 2300 (car 2300, ball 0), head on.
+# RocketSim: hitbox 16-17 (extra impulse on 16); ball dv on tick 16 (-21.91,
+#   3156.32, 170.95) |3161|, spin change (-2.124, -0.000, -0.598); ball at the
+#   end vel (-21.7, 3121.3, -158.9) |3125| spin (-2.12, -0.00, -0.60)
+test shotpower_2300
+  car 0 -1000 800 rot 0 90 0 vel 0 2300 0
+  ball 0 -542.12 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 2800 (car 2300, ball 500), head on.
+# RocketSim: hitbox 16-17 (extra impulse on 16); ball dv on tick 16 (-28.41,
+#   3688.99, 198.54) |3694|, spin change (-2.553, -0.000, -0.775); ball at the
+#   end vel (-28.1, 3155.7, -131.6) |3159| spin (-2.55, -0.00, -0.77)
+test shotpower_2800
+  car 0 -1000 800 rot 0 90 0 vel 0 2300 0
+  ball 0 -479.62 820.76 vel 0 -500 0
+  seg 60t
+end
+
+# relative 3400 (car 2300, ball 1100), head on.
+# RocketSim: hitbox 16-17 (extra impulse on 16); ball dv on tick 16 (0.02,
+#   4258.57, 238.13) |4265|, spin change (-3.387, 0.000, 0.001); ball at the
+#   end vel (0.0, 3128.2, -92.4) |3130| spin (-3.39, 0.00, 0.00)
+test shotpower_3400
+  car 0 -1000 800 rot 0 90 0 vel 0 2300 0
+  ball 0 -404.62 820.76 vel 0 -1100 0
+  seg 60t
+end
+
+# relative 4000 (car 2300, ball 1700), head on.
+# RocketSim: hitbox 16-17 (extra impulse on 16); ball dv on tick 16 (-44.51,
+#   4747.37, 249.10) |4754|, spin change (-3.568, -0.000, -1.214); ball at the
+#   end vel (-44.0, 3020.8, -81.6) |3022| spin (-3.57, -0.00, -1.21)
+test shotpower_4000
+  car 0 -1000 800 rot 0 90 0 vel 0 2300 0
+  ball 0 -329.62 820.76 vel 0 -1700 0
+  seg 60t
+end
+
+# relative 4600 (car 2300, ball 2300), head on.
+# RocketSim: hitbox 16-17 (extra impulse on 16); ball dv on tick 16 (-52.72,
+#   5160.43, 265.13) |5168|, spin change (-4.069, -0.000, -1.437); ball at the
+#   end vel (-52.1, 2838.5, -65.7) |2840| spin (-4.07, -0.00, -1.44)
+test shotpower_4600
+  car 0 -1000 800 rot 0 90 0 vel 0 2300 0
+  ball 0 -254.62 820.76 vel 0 -2300 0
+  seg 60t
+end
+
+# relative 500 (car 500, ball 0), 30 deg offset (75.75 uu).
+# RocketSim: hitbox 15-16 (extra impulse on 15); ball dv on tick 15 (297.52,
+#   620.58, 18.44) |688|, spin change (0.001, -0.000, -0.980); ball at the end
+#   vel (294.1, 613.5, -309.7) |748| spin (0.00, -0.00, -0.98)
+test shotpower_500_off30
+  car 0 -1000 800 rot 0 90 0 vel 0 500 0
+  ball 75.75 -779.35 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 1000 (car 1000, ball 0), 30 deg offset (75.75 uu).
+# RocketSim: hitbox 15-16 (extra impulse on 15); ball dv on tick 15 (578.57,
+#   1218.85, 35.33) |1350|, spin change (0.001, -0.000, -1.960); ball at the
+#   end vel (572.0, 1205.0, -293.0) |1366| spin (0.00, -0.00, -1.96)
+test shotpower_1000_off30
+  car 0 -1000 800 rot 0 90 0 vel 0 1000 0
+  ball 75.75 -716.85 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 2000 (car 2000, ball 0), 30 deg offset (75.75 uu).
+# RocketSim: hitbox 15-16 (extra impulse on 15); ball dv on tick 15 (1091.32,
+#   2348.41, 64.37) |2590|, spin change (0.001, -0.000, -3.921); ball at the
+#   end vel (1078.9, 2321.7, -264.3) |2574| spin (0.00, -0.00, -3.92)
+test shotpower_2000_off30
+  car 0 -1000 800 rot 0 90 0 vel 0 2000 0
+  ball 75.75 -591.85 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 3000 (car 2300, ball 700), 30 deg offset (75.75 uu).
+# RocketSim: hitbox 15-16 (extra impulse on 15); ball dv on tick 15 (1469.15,
+#   3296.77, 80.65) |3610|, spin change (0.001, -0.000, -5.849); ball at the
+#   end vel (1452.5, 2570.1, -248.2) |2962| spin (0.00, -0.00, -5.85)
+test shotpower_3000_off30
+  car 0 -1000 800 rot 0 90 0 vel 0 2300 0
+  ball 75.75 -466.85 820.76 vel 0 -700 0
+  seg 60t
+end
+
+# relative 4600 (car 2300, ball 2300), 30 deg offset (75.75 uu).
+# RocketSim: hitbox 15-16 (extra impulse on 15); ball dv on tick 15 (1776.26,
+#   4414.07, 78.30) |4759|, spin change (0.000, -0.000, -6.000); ball at the
+#   end vel (1756.1, 2099.3, -250.5) |2748| spin (0.00, -0.00, -6.00)
+test shotpower_4600_off30
+  car 0 -1000 800 rot 0 90 0 vel 0 2300 0
+  ball 75.75 -266.85 820.76 vel 0 -2300 0
+  seg 60t
+end
+
+# relative 1000 (car 1000, ball 0), 60 deg offset (131.2 uu).
+# RocketSim: hitbox 18-19 (extra impulse on 18); ball dv on tick 18 (715.73,
+#   590.00, 30.81) |928|, spin change (0.000, -0.001, -6.000); ball at the end
+#   vel (708.1, 583.7, -297.4) |965| spin (0.00, -0.00, -6.00)
+test shotpower_1000_off60
+  car 0 -1000 800 rot 0 90 0 vel 0 1000 0
+  ball 131.2 -750.25 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 2300 (car 2300, ball 0), 60 deg offset (131.2 uu).
+# RocketSim: hitbox 17-18 (extra impulse on 17); ball dv on tick 17 (1400.68,
+#   1139.73, 64.25) |1807|, spin change (0.000, -0.000, -6.000); ball at the
+#   end vel (1385.5, 1127.4, -264.4) |1806| spin (0.00, -0.00, -6.00)
+test shotpower_2300_off60
+  car 0 -1000 800 rot 0 90 0 vel 0 2300 0
+  ball 131.2 -587.75 820.76 vel 0 0 0
+  seg 60t
+end
+
+# relative 4600 (car 2300, ball 2300), 60 deg offset (131.2 uu).
+# RocketSim: hitbox 16 (extra impulse on 16); ball dv on tick 16 (1759.55,
+#   1836.07, 70.17) |2544|, spin change (0.000, -0.000, -6.000); ball at the
+#   end vel (1740.0, -449.0, -258.5) |1816| spin (0.00, -0.00, -6.00)
+test shotpower_4600_off60
+  car 0 -1000 800 rot 0 90 0 vel 0 2300 0
+  ball 131.2 -300.25 820.76 vel 0 -2300 0
+  seg 60t
+end
+
+# power shot: driving at 1400 on the ground, jump and front flip into a
+#   resting ball (ballhit_dodge_front's timing, start scaled by speed): the
+#   hit comes during the flip's rotation.
+# RocketSim: hitbox 84-85 (extra impulse on 84); no reset; air jump 55 flip;
+#   ball dv on tick 84 (0.01, 2716.77, -62.83) |2717|, spin change (1.690,
+#   0.000, 0.000); ball at the end vel (0.0, 2433.1, 0.0) |2433| spin (-4.26,
+#   0.00, 0.00)
+test shotpower_dodge_1400
+  car 0 -2741.6 17 rot 0 90 0 vel 0 1400 0
+  ball 0 -1500 93
+  seg 36t throttle 1
+  seg 12t throttle 1 jump
+  seg 6t throttle 1
+  seg 12t throttle 1 jump pitch -1
+  seg 120t throttle 1
+end
+
+# power shot: driving at 2000 on the ground, jump and front flip into a
+#   resting ball (ballhit_dodge_front's timing, start scaled by speed): the
+#   hit comes during the flip's rotation.
+# RocketSim: hitbox 87-88 (extra impulse on 87); no reset; air jump 55 flip;
+#   ball dv on tick 87 (0.01, 3068.76, -108.66) |3071|, spin change (-3.664,
+#   -0.000, -0.000); ball at the end vel (0.0, 2768.3, 0.0) |2768| spin
+#   (-6.00, 0.00, -0.00)
+test shotpower_dodge_2000
+  car 0 -3242 17 rot 0 90 0 vel 0 2000 0
+  ball 0 -1500 93
+  seg 36t throttle 1 boost
+  seg 12t throttle 1 jump boost
+  seg 6t throttle 1 boost
+  seg 12t throttle 1 jump pitch -1 boost
+  seg 120t throttle 1
+end
+
+# power shot: driving at 2300 on the ground, jump and front flip into a
+#   resting ball (ballhit_dodge_front's timing, start scaled by speed): the
+#   hit comes during the flip's rotation.
+# RocketSim: hitbox 96-97 (extra impulse on 96); no reset; air jump 55 flip;
+#   ball dv on tick 96 (0.02, 3206.04, -248.47) |3216|, spin change (2.789,
+#   0.000, 0.000); ball at the end vel (0.0, 2904.0, -74.2) |2905| spin
+#   (-3.61, 0.00, 0.00)
+test shotpower_dodge_2300
+  car 0 -3492.2 17 rot 0 90 0 vel 0 2300 0
+  ball 0 -1500 93
+  seg 36t throttle 1 boost
+  seg 12t throttle 1 jump boost
+  seg 6t throttle 1 boost
+  seg 12t throttle 1 jump pitch -1 boost
+  seg 120t throttle 1
+end
+
+# ---------------------------------------------------------------- spin_: off-centre hits, then the spinning ball's bounce
+# A car in the air hits the ball 45 uu above / below / beside its centre at
+# 1500, then the ball's first bounce (floor, or the side wall) shows how the
+# game turns spin into bounce direction (car-ball friction 2.0, ball-world
+# friction in RocketSim). The spin_set_* tests skip the car: a ball given
+# spin lands on the floor or the wall at 45 deg.
+
+# the ball's centre 45 uu above the hitbox centre (hit below the centre:
+#   backspin), car at 1500, z 300; the ball's first floor bounce.
+# RocketSim: hitbox 2-3 (extra impulse on 2); ball dv on tick 2 (-0.00,
+#   2019.41, 507.94) |2082|, spin change (1.864, 0.000, 0.000); ball at the
+#   end vel (-0.0, 1450.6, 105.9) |1454| spin (-6.00, -0.00, 0.00); ball-world
+#   tick 236 at (0 3001 90) dv (0 -429 1225) spin (1.86 0.00 0.00) -> (-6.00
+#   -0.00 0.00)
+test spin_hit_low
+  car 0 -1000 300 rot 0 90 0 vel 0 1500 0
+  ball 0 -819.62 365.75
+  seg 300t
+end
+
+# the ball's centre 45 uu below the hitbox centre (hit above the centre:
+#   topspin, driven down), car at 1500, z 300.
+# RocketSim: hitbox 2-3 (extra impulse on 2); ball dv on tick 2 (-0.00,
+#   2052.57, -279.50) |2072|, spin change (-4.720, 0.000, 0.000); ball at the
+#   end vel (-0.0, 1244.8, 51.5) |1246| spin (-6.00, -0.00, 0.00); ball-world
+#   tick 53 at (-0 44 93) dv (0 -316 903) spin (-4.72 0.00 0.00) -> (-6.00
+#   -0.00 0.00); tick 178 at (-0 1798 92) dv (0 -190 541) spin (-6.00 -0.00
+#   0.00) -> (-6.00 -0.00 0.00); tick 253 at (-0 2706 92) dv (0 -114 325) spin
+#   (-6.00 -0.00 0.00) -> (-6.00 -0.00 0.00)
+test spin_hit_high
+  car 0 -1000 300 rot 0 90 0 vel 0 1500 0
+  ball 0 -819.62 275.75
+  seg 300t
+end
+
+# the ball's centre 40 uu right of the nose's centre (sidespin about z), car
+#   at 1500 toward the side wall; the wall bounce.
+# RocketSim: hitbox 2-3 (extra impulse on 2); ball dv on tick 2 (1939.40,
+#   397.84, 59.48) |1981|, spin change (0.000, 0.000, -1.924); ball at the end
+#   vel (-1013.8, 313.5, -389.9) |1130| spin (-0.52, 1.69, -3.59); ball-world
+#   tick 78 at (3998 287 219) dv (-2959 -64 855) spin (0.00 0.00 -1.92) ->
+#   (-0.52 1.69 -3.59)
+test spin_hit_side
+  car 2600 0 300 rot 0 0 0 vel 1500 0 0
+  ball 2780.38 40 320.75
+  seg 240t
+end
+
+# spin_hit_side mirrored: 40 uu left (opposite spin, same wall).
+# RocketSim: hitbox 2-3 (extra impulse on 2); ball dv on tick 2 (1939.40,
+#   -397.84, 59.48) |1981|, spin change (0.000, 0.000, 1.924); ball at the end
+#   vel (-1013.8, -313.5, -389.9) |1130| spin (0.52, 1.69, 3.59); ball-world
+#   tick 78 at (3998 -287 219) dv (-2959 64 855) spin (0.00 0.00 1.92) ->
+#   (0.52 1.69 3.59)
+test spin_hit_side_left
+  car 2600 0 300 rot 0 0 0 vel 1500 0 0
+  ball 2780.38 -40 320.75
+  seg 240t
+end
+
+# no car: ball landing at 45 deg (1000 forward, 1000 down) with 6 rad/s
+#   backspin.
+# RocketSim: hitbox none; ball at the end vel (0.0, 535.5, 65.0) |540| spin
+#   (-6.00, 0.00, 0.00); ball-world tick 34 at (0 282 91) dv (0 -440 1885)
+#   spin (6.00 0.00 0.00) -> (-6.00 0.00 0.00)
+test spin_set_floor_back
+  car 0 -4500 17 rot 0 90 0
+  ball 0 0 400 vel 0 1000 -1000 angvel 6 0 0
+  seg 150t
+end
+
+# the same landing with 6 rad/s topspin.
+# RocketSim: hitbox none; ball at the end vel (0.0, 839.3, 65.0) |842| spin
+#   (-6.00, 0.00, 0.00); ball-world tick 34 at (0 282 91) dv (0 -127 1885)
+#   spin (-6.00 0.00 0.00) -> (-6.00 0.00 0.00)
+test spin_set_floor_top
+  car 0 -4500 17 rot 0 90 0
+  ball 0 0 400 vel 0 1000 -1000 angvel -6 0 0
+  seg 150t
+end
+
+# no car: ball into the side wall at 45 deg (1000 in, 1000 along) with 6 rad/s
+#   spin about z.
+# RocketSim: hitbox none; ball at the end vel (-577.4, 535.0, -727.6) |1072|
+#   spin (0.00, -1.98, -5.66); ball-world tick 49 at (4006 406 745) dv (-1580
+#   -439 77) spin (0.00 0.00 6.00) -> (0.00 -1.98 -5.66)
+test spin_set_wall_z
+  car 0 -4500 17 rot 0 90 0
+  ball 3600 0 800 vel 1000 1000 0 angvel 0 0 6
+  seg 150t
+end
+
+# the same with -6 rad/s about z.
+# RocketSim: hitbox none; ball at the end vel (-577.4, 839.9, -727.6) |1252|
+#   spin (0.00, -1.31, -5.86); ball-world tick 49 at (4006 406 745) dv (-1580
+#   -126 77) spin (0.00 0.00 -6.00) -> (0.00 -1.31 -5.86)
+test spin_set_wall_z_rev
+  car 0 -4500 17 rot 0 90 0
+  ball 3600 0 800 vel 1000 1000 0 angvel 0 0 -6
+  seg 150t
+end
+
+# ---------------------------------------------------------------- post_: goalposts, crossbar, ceiling
+# The ball alone (car parked) fired +y from y 4400 at the orange goal's post
+# (the mouth's edge at x 892.755), crossbar (z 642.775) or their corner, at
+# 2000 or 3500, aimed to cross y 5120 at the target point (start vz makes up
+# for gravity), on and either side of the edge lines; then the ceiling at
+# speed. In RocketSim the mesh's rounded edge starts inside the nominal
+# lines (a ball centred on them, or outside, meets the flat back wall). These are ball-world contacts on the goal mesh's edges, where the
+# body tests (goalpost_corner_*) found the mesh may differ.
+
+# ball centre on the post's edge line (x 892.755, z 300) at 2000.
+# RocketSim: hitbox none; ball at the end vel (-314.3, -1124.4, -505.3) |1272|
+#   spin (0.73, -0.09, -1.93); ball-world tick 38 at (893 5030 304) dv (-321
+#   -3128 27) spin (0.00 0.00 0.00) -> (0.73 -0.09 -1.93)
+test post_edge_2000
+  car 0 -4500 17 rot 0 90 0
+  ball 892.75 4400 300 vel 0 2000 117
+  seg 120t
+end
+
+# ball centre 60 uu inside the edge line (x 832.755).
+# RocketSim: hitbox none; ball at the end vel (-1274.5, 117.4, -502.5) |1375|
+#   spin (0.32, -0.32, -5.98); ball-world tick 40 at (833 5063 302) dv (-1301
+#   -1859 30) spin (0.00 0.00 0.00) -> (0.32 -0.32 -5.98)
+test post_inside_2000
+  car 0 -4500 17 rot 0 90 0
+  ball 832.75 4400 300 vel 0 2000 117
+  seg 120t
+end
+
+# 30 uu inside the edge line (x 862.755).
+# RocketSim: hitbox none; ball at the end vel (-1229.1, -231.2, -504.2) |1348|
+#   spin (0.40, -0.30, -5.98); ball-world tick 39 at (863 5047 303) dv (-1255
+#   -2216 29) spin (0.00 0.00 0.00) -> (0.40 -0.30 -5.98)
+test post_inside30_2000
+  car 0 -4500 17 rot 0 90 0
+  ball 862.75 4400 300 vel 0 2000 117
+  seg 120t
+end
+
+# 120 uu inside the edge line (x 772.755).
+# RocketSim: hitbox none; ball at the end vel (0.0, -898.4, 640.6) |1103| spin
+#   (-3.41, 0.00, 0.00); ball-world tick 91 at (773 5899 200) dv (0 -2859
+#   1181) spin (0.00 0.00 0.00) -> (-3.41 0.00 0.00)
+test post_inside120_2000
+  car 0 -4500 17 rot 0 90 0
+  ball 772.75 4400 300 vel 0 2000 117
+  seg 120t
+end
+
+# 60 uu outside the edge line (x 952.755).
+# RocketSim: hitbox none; ball at the end vel (1.0, -1163.7, -505.6) |1269|
+#   spin (0.74, 0.00, 0.01); ball-world tick 38 at (953 5030 304) dv (1 -3168
+#   27) spin (0.00 0.00 0.00) -> (0.74 0.00 0.01)
+test post_outside_2000
+  car 0 -4500 17 rot 0 90 0
+  ball 952.75 4400 300 vel 0 2000 117
+  seg 120t
+end
+
+# post_edge_2000 at 3500.
+# RocketSim: hitbox none; ball at the end vel (-1551.7, -1057.2, 260.4) |1896|
+#   spin (2.76, -3.97, -3.55); ball-world tick 22 at (893 5040 301) dv (-1838
+#   -4730 12) spin (0.00 0.00 0.00) -> (0.22 -0.10 -6.00); tick 111 at (-456
+#   4115 92) dv (241 162 831) spin (0.22 -0.10 -6.00) -> (2.76 -3.97 -3.55)
+test post_edge_3500
+  car 0 -4500 17 rot 0 90 0
+  ball 892.75 4400 300 vel 0 3500 66.86
+  seg 120t
+end
+
+# crossbar, ball centre on its edge line (x 0, z 642.775) at 2000.
+# RocketSim: hitbox none; ball at the end vel (-0.0, -681.5, 627.4) |926| spin
+#   (6.00, -0.00, -0.00); ball-world tick 38 at (0 5030 646) dv (-0 -2883
+#   -795) spin (0.00 0.00 0.00) -> (1.93 -0.00 -0.00); tick 102 at (-0 4552
+#   85) dv (0 203 1947) spin (1.93 -0.00 -0.00) -> (6.00 -0.00 -0.00)
+test post_bar_2000
+  car 0 -4500 17 rot 0 90 0
+  ball 0 4400 642.77 vel 0 2000 117
+  seg 120t
+end
+
+# 45 uu below the crossbar's edge line (z 597.775).
+# RocketSim: hitbox none; ball at the end vel (-0.0, -108.3, 693.3) |702| spin
+#   (1.20, -0.00, -0.00); ball-world tick 39 at (0 5047 601) dv (-0 -1913
+#   -1185) spin (0.00 0.00 0.00) -> (6.00 -0.00 -0.00); tick 83 at (-0 5068
+#   88) dv (0 -175 2409) spin (6.00 -0.00 -0.00) -> (1.20 -0.00 -0.00)
+test post_bar_low_2000
+  car 0 -4500 17 rot 0 90 0
+  ball 0 4400 597.77 vel 0 2000 117
+  seg 120t
+end
+
+# 45 uu above it (z 687.775).
+# RocketSim: hitbox none; ball at the end vel (0.0, -1163.7, -505.6) |1269|
+#   spin (0.74, 0.00, 0.00); ball-world tick 38 at (0 5030 691) dv (0 -3168
+#   27) spin (0.00 0.00 0.00) -> (0.74 0.00 0.00)
+test post_bar_high_2000
+  car 0 -4500 17 rot 0 90 0
+  ball 0 4400 687.77 vel 0 2000 117
+  seg 120t
+end
+
+# post_bar_2000 at 3500.
+# RocketSim: hitbox none; ball at the end vel (-0.0, -1208.2, 603.1) |1350|
+#   spin (6.00, -0.00, 0.00); ball-world tick 22 at (0 5040 644) dv (-0 -5339
+#   -1133) spin (0.00 0.00 0.00) -> (-3.38 0.00 0.00); tick 73 at (-0 4246 84)
+#   dv (0 612 2316) spin (-3.38 0.00 0.00) -> (6.00 -0.00 0.00)
+test post_bar_3500
+  car 0 -4500 17 rot 0 90 0
+  ball 0 4400 642.77 vel 0 3500 66.86
+  seg 120t
+end
+
+# the post-crossbar corner, 45 uu inside both edge lines (x 847.755, z
+#   597.775), at 2000.
+# RocketSim: hitbox none; ball at the end vel (-686.9, -453.7, 564.9) |998|
+#   spin (2.94, -4.45, -2.75); ball-world tick 39 at (848 5047 601) dv (-973
+#   -2506 -556) spin (0.00 0.00 0.00) -> (3.27 -0.24 -4.67); tick 111 at (267
+#   4725 93) dv (267 62 1646) spin (3.27 -0.24 -4.67) -> (2.94 -4.45 -2.75)
+test post_corner_2000
+  car 0 -4500 17 rot 0 90 0
+  ball 847.75 4400 597.77 vel 0 2000 117
+  seg 120t
+end
+
+# no car: ball up into the ceiling at 2500 with 800 sideways.
+# RocketSim: hitbox none; ball at the end vel (554.1, 0.0, -1901.0) |1980|
+#   spin (0.00, -6.00, 0.00); ball-world tick 23 at (153 0 1965) dv (-227 0
+#   -3772) spin (0.00 0.00 0.00) -> (0.00 -6.00 0.00)
+test post_ceiling_fast
+  car 0 -4500 17 rot 0 90 0
+  ball 0 0 1500 vel 800 0 2500
+  seg 120t
+end
+
+# post_ceiling_fast with 6 rad/s spin about y.
+# RocketSim: hitbox none; ball at the end vel (401.5, 0.0, -1901.0) |1943|
+#   spin (0.00, -4.51, 0.00); ball-world tick 23 at (153 0 1965) dv (-384 0
+#   -3772) spin (0.00 6.00 0.00) -> (0.00 -4.51 0.00)
+test post_ceiling_fast_spin
+  car 0 -4500 17 rot 0 90 0
+  ball 0 0 1500 vel 800 0 2500 angvel 0 6 0
+  seg 120t
+end
+
+# ---------------------------------------------------------------- fifty_: 50/50s with the second car
+# car2 is the plugin's bot Octane (car2 / car2input: constant throttle, steer,
+# boost, handbrake; it can't jump). Both cars drive at the ball at rest on
+# the centre spot from 1000 uu either side, at 1400 with throttle: the hits
+# land on the same tick, or car2 1 or 2 ticks early or late (moved by
+# 1400/120 = 11.67 uu per tick). The comments give each car's touch tick;
+# phys.csv's hit_n counts only our car's Car_TA.OnHitBall, touch_n every
+# Ball_TA.OnCarTouch (2 on a same-tick 50/50).
+
+# mirror-image approach: both hit on the same tick.
+# RocketSim: hitbox 72-73 (extra impulse on 72); car2 hitbox 72-73 (extra on
+#   72); ball dv on tick 72 (0.00, 10.45, 1575.40) |1575|; ball at the end vel
+#   (0.0, 10.2, 1120.8) |1121| spin (0.01, 0.00, 0.00)
+test fifty_same_tick
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 1000 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# car2 one tick early.
+# RocketSim: hitbox 72-73 (extra impulse on 72); car2 hitbox 71-74 (extra on
+#   71 73); ball dv on tick 71 (0.00, -1856.59, 572.24) |1943|; ball at the
+#   end vel (0.0, -890.8, 1479.4) |1727| spin (-6.00, 0.00, 0.00)
+test fifty_car2_early_1t
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 988.33 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# car2 one tick late.
+# RocketSim: hitbox 72-75 (extra impulse on 72 74); car2 hitbox 73-74 (extra
+#   on 73); ball dv on tick 72 (0.00, 1857.50, 571.07) |1943|; ball at the end
+#   vel (0.0, 889.5, 1480.2) |1727| spin (6.00, 0.00, -0.00)
+test fifty_car2_late_1t
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 1011.67 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# car2 two ticks early.
+# RocketSim: hitbox 71-72 (extra impulse on 71); car2 hitbox 70-73 (extra on
+#   70 72); ball dv on tick 70 (0.00, -1856.83, 571.93) |1943|; ball at the
+#   end vel (0.0, -950.3, 1458.1) |1740| spin (-6.00, 0.00, 0.00)
+test fifty_car2_early_2t
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 976.67 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# same tick, car2 40 uu off to the side (an off-centre 50/50).
+# RocketSim: hitbox 72-77 (extra impulse on 72-76/2); car2 hitbox 72-76 (extra
+#   on 72-76/2); ball dv on tick 72 (-303.13, 323.97, 1302.29) |1376|; ball at
+#   the end vel (-740.4, 56.9, 888.9) |1158| spin (-0.46, -0.21, -2.77)
+test fifty_offset_40
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 40 1000 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# our car boosting from 2000 against car2 at 1400 (they meet within a tick of
+#   each other).
+# RocketSim: hitbox 70-73 (extra impulse on 70 72); car2 hitbox 71-72 (extra
+#   on 71); ball dv on tick 70 (0.01, 2850.60, 980.07) |3014|; ball at the end
+#   vel (0.0, 1346.3, 1765.6) |2220| spin (6.00, 0.00, -0.00)
+test fifty_boost_vs_drive
+  car 0 -1437 17 rot 0 90 0 vel 0 2000 0
+  car2 0 1000 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1 boost
+end
+
+# our car front-flips into the 50/50 (jump on tick 30, dodge on 42) against
+#   car2 driving.
+# RocketSim: hitbox 72-88 (extra impulse on 72-88/2); car2 hitbox 72-81 85-86
+#   91-92 (extra on 72-80/2 85 91); no reset; air jump 43 flip; ball dv on
+#   tick 72 (0.00, 598.01, 978.44) |1147|; ball at the end vel (-0.3, 170.4,
+#   297.2) |342| spin (-1.90, 0.01, 0.01)
+test fifty_dodge_vs_drive
+  car 0 -1100 17 rot 0 90 0 vel 0 1400 0
+  car2 0 1000 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 30t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t throttle 1
+  seg 12t throttle 1 jump pitch -1
+  seg 100t throttle 1
+end

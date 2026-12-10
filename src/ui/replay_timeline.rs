@@ -30,7 +30,7 @@ impl Plugin for ReplayUiPlugin {
 
 /// Recordings on disk, newest first (refreshed when the replay opens).
 #[derive(Resource, Default)]
-struct FileList(Vec<PathBuf>);
+pub(super) struct FileList(Vec<PathBuf>);
 
 fn refresh_files(mut files: ResMut<FileList>) {
     files.0 = record::list(std::path::Path::new(record::RECORDINGS_DIR));
@@ -82,7 +82,7 @@ const HELP: &[(&str, &str, &str)] = &[
 ];
 
 #[allow(clippy::too_many_arguments)]
-fn replay_ui(
+pub(super) fn replay_ui(
     mut contexts: EguiContexts,
     mut pb: ResMut<Playback>,
     attempts: Res<Attempts>,
