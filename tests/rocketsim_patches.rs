@@ -311,11 +311,14 @@ fn body_contact_points_are_matched() {
     assert!(err < 40.0, "{:?} ({err} uu/s off)", st.vel);
 }
 
-/// #13: the car body's front edge 2.1 uu from the side wall's ramp at
-/// 2300 uu/s (recorded: wall_side_perp_fast, ticks 530-533 -> 534). The game
-/// counts it as a contact: 32 uu/s along the ramp normal and a 0.85 rad/s
-/// yaw kick. With Bullet's 2.03 uu threshold RocketSim has no contact there
-/// (33.7 uu/s, 0.90 rad/s off).
+/// #31 for the car body against the world (and #13 withdrawn): the car
+/// body's front edge skims the side wall's ramp at 2300 uu/s (recorded:
+/// wall_side_perp_fast, ticks 530-533 -> 534). The game counts the facet on
+/// one side as a contact (32 uu/s along the ramp normal, a 0.85 rad/s yaw
+/// kick) and not the one on the other side. The full-size box with Bullet's
+/// own breaking threshold gets exactly that (0.03 uu/s off). On the shrunk box
+/// RocketSim had no contact (33.7 uu/s, 0.90 rad/s off); a threshold 1.05x or
+/// more on the full box takes in the other side too (15.7 uu/s, 0.90 rad/s).
 #[test]
 fn body_contact_breaking_threshold() {
     if !meshes() {
@@ -337,6 +340,34 @@ fn body_contact_breaking_threshold() {
     let ang_err = dist(st.ang_vel, [0.31121, -5.42451, 0.85291]);
     eprintln!("ramp body contact: {:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
     assert!(err < 3.0 && ang_err < 0.1, "{:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
+}
+
+/// #13 withdrawn: Bullet's own car-world breaking threshold (Octane 2.03 uu),
+/// not a larger one. Recorded: aerial_pitch_yaw, the car coming down tilted
+/// onto the floor with no input (ticks 618-621 -> 622). The game has no body
+/// contact on 622; a threshold 1.01x or more makes one (4.85 uu/s, 0.37 rad/s
+/// off; 1.075x as #13 had it, the same).
+#[test]
+fn body_contact_stock_threshold() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [Row; 4] = [
+        ([-908.80, -290.31, 56.40], [-0.2071907, -0.2733042, 0.8077515, -0.4794941], [-332.611, 744.291, -177.981], [-2.44071, 0.99841, 1.19361]),
+        ([-911.50, -284.15, 54.83], [-0.1978253, -0.2677475, 0.8084902, -0.4853043], [-324.611, 739.571, -188.411], [-2.49251, 0.83111, 1.37951]),
+        ([-914.14, -278.03, 53.17], [-0.1886702, -0.2618078, 0.8086395, -0.4918967], [-316.611, 734.9109, -198.771], [-2.54101, 0.66791, 1.56811]),
+        ([-916.71, -271.94, 51.44], [-0.1796771, -0.2553286, 0.8082398, -0.4992714], [-308.641, 730.3409, -207.531], [-2.62821, 0.49901, 1.75051]),
+    ];
+    for r in &rows {
+        step_from_row(&mut arena, id, r, CarControls::default());
+    }
+    let st = arena.pin_mut().get_car(id);
+    let err = dist(st.vel, [-300.731, 725.8909, -214.881]);
+    let ang_err = dist(st.ang_vel, [-2.75251, 0.32501, 1.92641]);
+    eprintln!("tilted landing, no body contact: {:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
+    assert!(err < 1.0 && ang_err < 0.05, "{:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
 }
 
 /// #30: the car-ball extra hit impulse comes from the car and ball as they

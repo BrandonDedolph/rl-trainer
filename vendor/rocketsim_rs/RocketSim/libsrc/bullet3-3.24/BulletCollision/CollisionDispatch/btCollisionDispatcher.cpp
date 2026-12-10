@@ -79,16 +79,6 @@ btPersistentManifold* btCollisionDispatcher::getNewManifold(const btCollisionObj
 	btScalar contactBreakingThreshold = (m_dispatcherFlags & btCollisionDispatcher::CD_USE_RELATIVE_CONTACT_BREAKING_THRESHOLD) ? btMin(body0_contactBreakingThrehold, body1_contactBreakingThrehold)
 																																: gContactBreakingThreshold;
 
-	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #13): Rocket League keeps
-	// car body contacts with the world up to ~7.5% further away than Bullet's
-	// relative threshold gives (Octane: 2.18 uu instead of 2.03). User indices:
-	// 1 = car, 2 = ball (RocketSim's BT_USERINFO_TYPE_*).
-	{
-		int user0 = body0->getUserIndex(), user1 = body1->getUserIndex();
-		if ((user0 == 1) != (user1 == 1) && user0 != 2 && user1 != 2)
-			contactBreakingThreshold *= btScalar(1.075);
-	}
-
 	btScalar contactProcessingThreshold = btMin(body0->getContactProcessingThreshold(), body1->getContactProcessingThreshold());
 
 	void* mem = m_persistentManifoldPoolAllocator->allocate(sizeof(btPersistentManifold));
