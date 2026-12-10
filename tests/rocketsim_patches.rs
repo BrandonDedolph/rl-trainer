@@ -256,3 +256,26 @@ fn no_stale_wheel_pushback() {
         assert!((after - rest).abs() < 1.0, "compressed from z {z}: vz {after}, fresh {rest}");
     }
 }
+
+/// #20: side friction along the wheel's axle. A side flip lands rolled ~27°
+/// on its two left wheels, sliding sideways at 687 uu/s (recorded: flip_left,
+/// tick 466 -> 467, game velocity (667.27, 1123.17, -314.64)). With the
+/// friction along the axle projected onto the floor, RocketSim was 11.4 uu/s
+/// off (vx 662.0, vz -304.5: all the side impulse horizontal). The first
+/// step only sets last tick's wheel contact (patch #8's gates).
+#[test]
+fn side_friction_along_tilted_axle() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let row: Row = ([787.19, -1473.55, 36.53], [-0.1768178, -0.1566682, 0.6798630, 0.6942456], [686.931, 1122.451, -313.211], [-0.01721, 0.74651, 0.01361]);
+    let c = CarControls { throttle: 1.0, ..Default::default() };
+    step_from_row(&mut arena, id, &row, c);
+    step_from_row(&mut arena, id, &row, c);
+    let st = arena.pin_mut().get_car(id);
+    assert_eq!(st.wheels_with_contact.iter().filter(|w| **w).count(), 2);
+    let err = dist(st.vel, [667.271, 1123.171, -314.641]);
+    assert!(err < 1.0, "{:?} ({err} uu/s off)", st.vel);
+}
