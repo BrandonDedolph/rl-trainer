@@ -63,6 +63,11 @@ pub fn frame_car(s: &CarState) -> FrameCar {
 /// Play `script` (one pad state per tick from go; neutral pad after it) into
 /// `arena` through the user's input rules, as the app's sim does, until the
 /// car touches the ball or `max_ticks` pass.
+///
+/// Once the car is back on the ground after its jump (3+ wheels), the stick
+/// is taken over by [`chase_steer`] (stick y centred, no jump or air roll;
+/// throttle and boost stay the script's): every flip, scripted or the
+/// user's own, gets the same drive to the ball after landing.
 pub fn run_script(
     arena: &mut UniquePtr<Arena>,
     car: u32,
@@ -75,14 +80,29 @@ pub fn run_script(
     let mut state = arena.pin_mut().get_car(car);
     let mut prev_jump = false;
     let mut last_hit = state.ball_hit_info.is_valid.then_some(state.ball_hit_info.tick_count_when_hit);
+    let (mut airborne, mut landed) = (false, false);
     for t in 0..max_ticks as usize {
-        let pad = script.get(t).copied().unwrap_or_default();
+        let mut pad = script.get(t).copied().unwrap_or_default();
+        if landed {
+            let ball = arena.pin_mut().get_ball().pos;
+            pad = ScriptPad {
+                stick_x: chase_steer(&state, [ball.x, ball.y]),
+                stick_y: 0.0,
+                jump: false,
+                roll_left: false,
+                roll_right: false,
+                ..pad
+            };
+        }
         let input = map.read(&pad);
         let c = rl_dodge_controls(&input, prev_jump, state.is_on_ground, dz);
         prev_jump = c.jump;
         arena.pin_mut().set_car_controls(car, c).expect("car exists");
         arena.pin_mut().step(1);
         state = arena.pin_mut().get_car(car);
+        let wheels = state.wheels_with_contact.iter().filter(|w| **w).count();
+        airborne |= wheels == 0;
+        landed |= airborne && wheels >= 3;
         let hit = state.ball_hit_info.is_valid.then_some(state.ball_hit_info.tick_count_when_hit);
         let touch = hit.is_some() && hit != last_hit;
         last_hit = hit;
@@ -110,23 +130,56 @@ pub fn run_script(
     frames
 }
 
+/// Stick x that turns the car toward `target` (proportional on the heading
+/// error, full lock past ~20°).
+pub fn chase_steer(s: &CarState, target: [f32; 2]) -> f32 {
+    let (dx, dy) = (target[0] - s.pos.x, target[1] - s.pos.y);
+    let (f, r) = (s.rot_mat.forward, s.rot_mat.right);
+    let err = (dx * r.x + dy * r.y).atan2(dx * f.x + dy * f.y);
+    (err * 3.0).clamp(-1.0, 1.0)
+}
+
+/// Distance from the ball's centre at which [`approach_ticks`] stops the
+/// clock: about the Octane's nose (73 uu ahead of its centre) plus the ball's
+/// radius (91.25) plus a margin, so it's crossed before any touch.
+pub const APPROACH_DIST: f32 = 200.0;
+
+/// Time to ball with sub-tick resolution: ticks from go until the car's
+/// centre is [`APPROACH_DIST`] from the resting ball's centre, interpolated
+/// between the two ticks either side (a whole tick is 8.3 ms, too coarse to
+/// compare techniques). `None` if it never gets there.
+pub fn approach_ticks(frames: &[Frame]) -> Option<f32> {
+    let b = [0.0, 0.0, crate::kickoff::BALL_REST_Z];
+    let d = |f: &Frame| ((f.car.pos[0] - b[0]).powi(2) + (f.car.pos[1] - b[1]).powi(2) + (f.car.pos[2] - b[2]).powi(2)).sqrt();
+    let i = frames.iter().position(|f| d(f) <= APPROACH_DIST)?;
+    if i == 0 {
+        return Some(1.0);
+    }
+    let (d0, d1) = (d(&frames[i - 1]), d(&frames[i]));
+    Some(i as f32 + (d0 - APPROACH_DIST) / (d0 - d1).max(1e-6) + 0.0)
+}
+
 /// One attempt from a ready kickoff arena (cloned, so `base` is reusable).
 pub fn attempt(base: &Arena, car: u32, params: &SpeedflipParams, map: &InputMap) -> Vec<Frame> {
     let mut arena = base.clone(false);
     run_script(&mut arena, car, &params.script(TIMEOUT_TICKS), map, TIMEOUT_TICKS)
 }
 
-/// Search objective, lower is better: time to ball in ticks, minus a little
-/// for speed at contact (1 tick per 1000 uu/s, a tie-breaker).
+/// Search objective, lower is better: time to ball in ticks
+/// ([`approach_ticks`], fractional).
 ///
 /// Degenerate attempts are rejected (+1000) with a graded penalty on top, so
 /// the search can climb back: no dodge or cancel; the nose past
-/// `flat_pitch_deg` (a front flip); rolling more than [`MAX_ROLL_TRAVEL_DEG`]
+/// [`MAX_PITCH_DEG`] (a front flip); rolling more than [`MAX_ROLL_TRAVEL_DEG`]
 /// (a wasted barrel roll); not landed before the touch; landing more than
 /// [`MAX_LANDING_ANGLE_DEG`] off flat; all four wheels down more than
 /// [`MAX_WHEELS_SPREAD`] ticks after the first; airborne longer than
 /// [`MAX_AIRBORNE_TICKS`]. No contact at all scores by the distance left.
-pub fn score(frames: &[Frame], m: &SpeedflipMetrics, cfg: &MetricsConfig) -> f32 {
+/// The limits sit just outside the envelope of the user's own recorded
+/// flips (landing angle p90 36°, wheel spread p90 16, nose p90 33°, airborne
+/// p90 147): they reject broken flips; how flat a landing is otherwise
+/// costs what it costs in time to ball.
+pub fn score(frames: &[Frame], m: &SpeedflipMetrics, _cfg: &MetricsConfig) -> f32 {
     let Some(contact) = m.contact else {
         let p = frames.last().map_or([0.0; 3], |f| f.car.pos);
         let dist = (p[0] * p[0] + p[1] * p[1] + (p[2] - 93.0).powi(2)).sqrt();
@@ -137,7 +190,7 @@ pub fn score(frames: &[Frame], m: &SpeedflipMetrics, cfg: &MetricsConfig) -> f32
         penalty += 100.0;
     }
     if let Some(o) = m.cancel_outcome {
-        penalty += (o.max_pitch_deg - cfg.flat_pitch_deg).max(0.0);
+        penalty += (o.max_pitch_deg - MAX_PITCH_DEG).max(0.0);
         penalty += (o.roll_travel_deg - MAX_ROLL_TRAVEL_DEG).max(0.0);
     }
     match &m.landing {
@@ -149,15 +202,17 @@ pub fn score(frames: &[Frame], m: &SpeedflipMetrics, cfg: &MetricsConfig) -> f32
         }
         _ => penalty += 300.0,
     }
-    let s = contact.ticks as f32 - contact.speed / 1000.0;
+    let s = approach_ticks(frames).unwrap_or(contact.ticks as f32);
     if penalty > 0.0 { s + 1000.0 + 20.0 * penalty } else { s }
 }
 
 /// Rejection limits for [`score`].
 pub const MAX_ROLL_TRAVEL_DEG: f32 = 420.0;
-pub const MAX_LANDING_ANGLE_DEG: f32 = 10.0;
-pub const MAX_WHEELS_SPREAD: u32 = 6;
-pub const MAX_AIRBORNE_TICKS: u32 = 150;
+pub const MAX_LANDING_ANGLE_DEG: f32 = 40.0;
+pub const MAX_WHEELS_SPREAD: u32 = 16;
+pub const MAX_AIRBORNE_TICKS: u32 = 160;
+/// The nose past this either way after the cancel is a front (or back) flip.
+pub const MAX_PITCH_DEG: f32 = 40.0;
 
 /// A proper speedflip by [`score`]'s checks.
 pub fn is_proper(frames: &[Frame], m: &SpeedflipMetrics, cfg: &MetricsConfig) -> bool {
@@ -172,12 +227,59 @@ pub fn evaluate(base: &Arena, car: u32, params: &SpeedflipParams, map: &InputMap
     score(&frames, &analyze(&frames, cfg), cfg)
 }
 
-/// Deterministic coordinate search from `start`: each round tries every value
-/// of each parameter's grid (inside the speedflip [`LIMITS`]) with the others
-/// fixed and keeps the best, until a round improves nothing (or `rounds` run
-/// out). Returns the best and its score.
+/// One searchable parameter: its name, grid, and how to read and set it.
+pub struct Dim {
+    pub name: &'static str,
+    pub grid: Vec<f32>,
+    pub get: fn(&SpeedflipParams) -> f32,
+    pub set: fn(&mut SpeedflipParams, f32),
+}
+
+/// Every parameter of the speedflip, each with its grid inside the
+/// speedflip [`LIMITS`] (the post-landing stick is [`chase_steer`]'s).
 ///
 /// [`LIMITS`]: super::script::LIMITS
+pub fn dims() -> Vec<Dim> {
+    let ticks = |lo: i32, hi: i32| (lo..=hi).map(|v| v as f32).collect::<Vec<f32>>();
+    let steps = |lo: f32, hi: f32, step: f32| {
+        let n = ((hi - lo) / step).round() as i32;
+        (0..=n).map(|i| lo + i as f32 * step).collect::<Vec<f32>>()
+    };
+    let l = &super::script::LIMITS;
+    macro_rules! dim {
+        ($name:literal, $grid:expr, $f:ident, u32) => {
+            Dim { name: $name, grid: $grid, get: |p| p.$f as f32, set: |p, v| p.$f = v.round() as u32 }
+        };
+        ($name:literal, $grid:expr, $f:ident, i32) => {
+            Dim { name: $name, grid: $grid, get: |p| p.$f as f32, set: |p, v| p.$f = v.round() as i32 }
+        };
+        ($name:literal, $grid:expr, $f:ident) => {
+            Dim { name: $name, grid: $grid, get: |p| p.$f, set: |p, v| p.$f = v }
+        };
+    }
+    vec![
+        dim!("go->jump ticks", ticks(0, 100), jump_tick, u32),
+        dim!("pre-steer", steps(-l.max_pre_steer, l.max_pre_steer, 0.05), steer),
+        dim!("pre-steer ticks", ticks(0, 100), steer_ticks, u32),
+        dim!("jump hold ticks", ticks(1, l.max_jump_hold as i32), jump_hold, u32),
+        dim!("jump->dodge ticks", ticks(2, l.max_dodge_delay as i32), dodge_delay, u32),
+        dim!("stick during jump", steps(-1.0, 1.0, 0.1), jump_yaw),
+        dim!("pre-aim ticks", ticks(0, 20), preaim, u32),
+        dim!("stick angle deg", steps(l.dodge_angle_deg.0, l.dodge_angle_deg.1, 2.5), dodge_angle_deg),
+        dim!("air roll press (rel dodge)", ticks(-20, 30), roll_start, i32),
+        dim!("air roll ticks", ticks(0, 160), roll_ticks, u32),
+        dim!("cancel ticks", ticks(1, l.max_cancel_delay as i32), cancel_delay, u32),
+        dim!("cancel strength", steps(0.3, 1.0, 0.05), cancel_pitch),
+        dim!("cancel hold ticks", ticks(l.min_cancel_hold as i32, 160), cancel_hold, u32),
+        dim!("cancel release ticks", ticks(0, 40), cancel_release, u32),
+        dim!("cancel stick x", steps(-0.5, 0.5, 0.1), cancel_x),
+    ]
+}
+
+/// Deterministic coordinate search from `start` over `dims`: each round
+/// tries every grid value of each parameter with the others fixed and keeps
+/// the best, until a round improves nothing (or `rounds` run out). Only
+/// parameter sets `allowed` accepts are tried. Returns the best and its score.
 pub fn optimize(
     base: &Arena,
     car: u32,
@@ -185,41 +287,18 @@ pub fn optimize(
     map: &InputMap,
     cfg: &MetricsConfig,
     rounds: u32,
+    dims: &[Dim],
+    allowed: &dyn Fn(&SpeedflipParams) -> bool,
 ) -> (SpeedflipParams, f32) {
-    type Setter = fn(&mut SpeedflipParams, f32);
-    let ticks = |lo: u32, hi: u32| (lo..=hi).map(|v| v as f32).collect::<Vec<f32>>();
-    let steps = |lo: f32, hi: f32, step: f32| {
-        let n = ((hi - lo) / step).round() as i32;
-        (0..=n).map(|i| lo + i as f32 * step).collect::<Vec<f32>>()
-    };
-    let l = &super::script::LIMITS;
-    let dims: Vec<(Vec<f32>, Setter)> = vec![
-        (ticks(0, 100), |p, v| p.jump_tick = v as u32),
-        (ticks(1, l.max_jump_hold), |p, v| p.jump_hold = v as u32),
-        (steps(-1.0, 1.0, 0.1), |p, v| p.jump_yaw = v),
-        (ticks(2, l.max_dodge_delay), |p, v| p.dodge_delay = v as u32),
-        (steps(l.dodge_angle_deg.0, l.dodge_angle_deg.1, 2.5), |p, v| p.dodge_angle_deg = v),
-        (ticks(0, 6), |p, v| p.preaim = v as u32),
-        (ticks(1, l.max_cancel_delay), |p, v| p.cancel_delay = v as u32),
-        (ticks(l.min_cancel_hold, 140), |p, v| p.cancel_hold = v as u32),
-        (steps(-0.5, 0.5, 0.1), |p, v| p.cancel_x = v),
-        (ticks(0, 40), |p, v| p.roll_start = v as u32),
-        (ticks(0, 140), |p, v| p.roll_ticks = v as u32),
-        (steps(-l.max_pre_steer, l.max_pre_steer, 0.05), |p, v| p.steer = v),
-        (ticks(0, 100), |p, v| p.steer_ticks = v as u32),
-        (steps(-1.0, 1.0, 0.05), |p, v| p.land_steer = v),
-        (ticks(40, 200), |p, v| p.land_steer_start = v as u32),
-        (ticks(0, 60), |p, v| p.land_steer_ticks = v as u32),
-    ];
     let mut best = start;
     let mut best_score = evaluate(base, car, &best, map, cfg);
     for _ in 0..rounds {
         let before = best_score;
-        for (grid, set) in &dims {
-            for &v in grid {
+        for d in dims {
+            for &v in &d.grid {
                 let mut p = best;
-                set(&mut p, v);
-                if p == best {
+                (d.set)(&mut p, v);
+                if p == best || !allowed(&p) {
                     continue;
                 }
                 let s = evaluate(base, car, &p, map, cfg);
@@ -228,11 +307,25 @@ pub fn optimize(
                 }
             }
         }
-        if best_score >= before {
+        if best_score >= before - 1e-4 {
             break;
         }
     }
     (best, best_score)
+}
+
+/// Score of `p` with `dim` set to each grid value (others as in `p`;
+/// invalid values skipped).
+pub fn sweep(base: &Arena, car: u32, p: &SpeedflipParams, dim: &Dim, map: &InputMap, cfg: &MetricsConfig) -> Vec<(f32, f32)> {
+    dim.grid
+        .iter()
+        .filter_map(|&v| {
+            let mut q = *p;
+            (dim.set)(&mut q, v);
+            let s = evaluate(base, car, &q, map, cfg);
+            s.is_finite().then_some(((dim.get)(&q), s))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -380,6 +473,37 @@ mod tests {
         assert!(r > 10.0, "air roll right: {r}");
         let r = air(ScriptPad { stick_x: 1.0, ..Default::default() }, true);
         assert!(r > 10.0, "dodge right: {r}");
+    }
+
+    /// The user's style: stick up and 15° right with air roll left held from
+    /// the jump. The metrics report the stick, the air roll and RL's combined
+    /// direction (left) separately, and the air roll's press and release.
+    #[test]
+    fn air_roll_changes_dodge_direction() {
+        let Some((map, cfg)) = setup() else { return };
+        let p = SpeedflipParams {
+            dodge_angle_deg: -15.0,
+            dodge_delay: 14,
+            jump_hold: 7,
+            preaim: 7,
+            cancel_delay: 8,
+            roll_start: -14,
+            roll_ticks: 116,
+            ..ideal(Spawn::Center, Side::Left)
+        };
+        assert!(p.valid() && p.roll_at_dodge());
+        assert!((p.dodge_direction_deg() - 37.2).abs() < 0.5, "{}", p.dodge_direction_deg());
+        let (arena, car) = kickoff_arena(Spawn::Center, &user_controls());
+        let m = analyze(&attempt(&arena, car, &p, &map), &cfg);
+        let d = m.dodge.expect("dodge");
+        assert!(d.stick_angle_deg > 10.0 && d.stick_angle_deg < 20.0, "stick {d:?}");
+        assert_eq!(d.roll, -1.0);
+        assert!(d.angle_deg < -30.0 && d.angle_deg > -45.0, "direction {d:?}");
+        let r = m.air_roll.expect("air roll");
+        assert_eq!((r.dir, r.press, r.release), (-1, -14, 102));
+        let c = m.cancel.expect("cancel");
+        assert_eq!(c.ticks, 8);
+        assert!(c.hold >= 90 && c.strength == 1.0, "{c:?}");
     }
 
     /// The same attempt twice gives the same frames.

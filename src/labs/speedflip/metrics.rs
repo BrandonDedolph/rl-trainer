@@ -27,13 +27,25 @@
 //! - **Dodge**: the next jump press in the air whose dodge stick passes the
 //!   dodge deadzone (|forward| + |right| + |roll| ≥ deadzone, RL's rule). A press under
 //!   it is a double jump and is reported as such. **Dodge delay** = dodge tick −
-//!   first jump tick. **Dodge angle** = atan2(right + roll, forward) of the
-//!   dodge stick (RL's dodge direction), 0° = straight forward, + = right; as a clock face, 12 is forward,
-//!   1 o'clock is 30° right, 11 o'clock 30° left.
+//!   first jump tick. Three numbers, because the air-roll button is part of
+//!   RL's dodge input (`DodgeInput`: right + roll): the **stick angle** =
+//!   atan2(right, forward) of the stick alone; the **air roll** at the press
+//!   (-1 left, +1 right, 0 none); and the **dodge direction** =
+//!   atan2(right + roll, forward), where the car actually dodges. 0° =
+//!   straight forward, + = right; as a clock face, 12 is forward, 1 o'clock
+//!   is 30° right, 11 o'clock 30° left. A stick 15° right with air roll left
+//!   held is a dodge 37° left.
+//! - **Air roll**: the roll input around the dodge: its sign, the tick it was
+//!   pressed and the tick it was released, relative to the dodge (negative =
+//!   before), held without a gap of more than 2 ticks.
 //! - **Cancel**: the first tick after the dodge whose pitch control opposes the
 //!   dodge's pitch rotation by at least `cancel_min_pitch` (forward dodge:
 //!   pitch > 0, stick back; RL and RocketSim then scale the dodge's pitch torque
 //!   by 1 − |pitch|). **Cancel ticks** = cancel tick − dodge tick.
+//!   **Cancel hold** = ticks from the cancel until the pitch drops under
+//!   `cancel_min_pitch`; **cancel release** = ticks from then until it's
+//!   back under 0.1 (0 = let go at once). **Cancel strength** = the mean
+//!   |pitch| over the hold.
 //! - **Did the cancel work**: the car's pitch (nose angle above the horizon)
 //!   from the cancel to the landing. The cancel worked if the nose never went
 //!   past `flat_pitch_deg` either way, i.e. the car stayed flat instead of
@@ -137,10 +149,24 @@ pub struct Dodge {
     pub tick: u32,
     /// Ticks from the first jump to the dodge.
     pub delay: u32,
-    /// Stick direction, degrees off forward (+ = right).
+    /// RL's dodge direction (stick plus air roll), degrees off forward (+ = right).
     pub angle_deg: f32,
+    /// The stick alone, degrees off forward (+ = right).
+    pub stick_angle_deg: f32,
+    /// The air-roll input in the dodge (-1 left .. +1 right).
+    pub roll: f32,
     /// The same as a clock face: 12 = forward, 3 = right (fractional hours).
     pub clock: f32,
+}
+
+/// The air roll around the dodge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AirRoll {
+    /// -1 left, +1 right.
+    pub dir: i8,
+    /// Ticks relative to the dodge (negative = before it).
+    pub press: i32,
+    pub release: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -150,6 +176,12 @@ pub struct Cancel {
     pub ticks: u32,
     /// |pitch| on the cancel tick: 1 cancels the dodge's pitch rotation fully.
     pub strength: f32,
+    /// Mean |pitch| over the hold.
+    pub mean_strength: f32,
+    /// Ticks the pitch stays at `cancel_min_pitch` or more.
+    pub hold: u32,
+    /// Ticks from the end of the hold until the pitch is under 0.1.
+    pub release: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -205,6 +237,7 @@ pub struct SpeedflipMetrics {
     /// The second jump was under the dodge deadzone: a double jump, no dodge.
     pub double_jumped: bool,
     pub cancel: Option<Cancel>,
+    pub air_roll: Option<AirRoll>,
     pub cancel_outcome: Option<CancelOutcome>,
     pub landing: Option<Landing>,
     pub boost_released: u32,
@@ -281,17 +314,55 @@ pub fn analyze(frames: &[Frame], cfg: &MetricsConfig) -> SpeedflipMetrics {
         }
         // RL aims the dodge at (forward, right + roll).
         let angle = (inp.dodge_right + inp.dodge_roll).atan2(inp.dodge_forward).to_degrees();
-        Some(Dodge { tick: d as u32, delay: (d - j) as u32, angle_deg: angle, clock: clock_face(angle) })
+        Some(Dodge {
+            tick: d as u32,
+            delay: (d - j) as u32,
+            angle_deg: angle,
+            stick_angle_deg: inp.dodge_right.atan2(inp.dodge_forward).to_degrees(),
+            roll: inp.dodge_roll,
+            clock: clock_face(angle),
+        })
+    });
+
+    // Air roll: the stretch of roll input held at the dodge, or else the
+    // first one after it (gaps up to 2 ticks bridged).
+    let air_roll = dodge.and_then(|d| {
+        let dt = d.tick as usize;
+        let roll = |i: usize| {
+            let f = &frames[i].input;
+            if f.dodge_roll != 0.0 { f.dodge_roll } else if i > dt && !frames[i].car.on_ground { f.roll } else { 0.0 }
+        };
+        let start = if roll(dt) != 0.0 { dt } else { (dt..frames.len()).find(|&i| roll(i) != 0.0)? };
+        let sign = roll(start).signum();
+        let same = |i: usize| roll(i) * sign > 0.0;
+        let mut a = start;
+        while let Some(k) = (1..=3).find(|&k| a >= k && same(a - k)) {
+            a -= k;
+        }
+        let mut b = start;
+        while let Some(k) = (1..=3).find(|&k| b + k < frames.len() && same(b + k)) {
+            b += k;
+        }
+        Some(AirRoll { dir: sign as i8, press: a as i32 - dt as i32, release: b as i32 + 1 - dt as i32 })
     });
 
     let cancel = dodge.and_then(|d| {
         let fwd = frames[d.tick as usize].input.dodge_forward;
         (d.tick as usize + 1..frames.len()).find_map(|i| {
             let p = frames[i].input.pitch;
-            (p * fwd.signum() >= cfg.cancel_min_pitch && fwd != 0.0).then_some(Cancel {
-                tick: i as u32,
-                ticks: i as u32 - d.tick,
-                strength: p.abs().min(1.0),
+            (p * fwd.signum() >= cfg.cancel_min_pitch && fwd != 0.0).then(|| {
+                let back = |k: usize| frames[k].input.pitch * fwd.signum();
+                let hold = (i..frames.len()).take_while(|&k| back(k) >= cfg.cancel_min_pitch).count();
+                let release = (i + hold..frames.len()).take_while(|&k| back(k) >= 0.1).count();
+                let mean = (i..i + hold).map(|k| back(k).min(1.0)).sum::<f32>() / hold.max(1) as f32;
+                Cancel {
+                    tick: i as u32,
+                    ticks: i as u32 - d.tick,
+                    strength: p.abs().min(1.0),
+                    mean_strength: mean,
+                    hold: hold as u32,
+                    release: release as u32,
+                }
             })
         })
     });
@@ -353,6 +424,7 @@ pub fn analyze(frames: &[Frame], cfg: &MetricsConfig) -> SpeedflipMetrics {
         dodge,
         double_jumped,
         cancel,
+        air_roll,
         cancel_outcome,
         landing,
         boost_released,

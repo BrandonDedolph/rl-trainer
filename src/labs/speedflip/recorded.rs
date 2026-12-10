@@ -89,13 +89,17 @@ pub fn seed_params(frames: &[Frame], m: &SpeedflipMetrics, controller_deadzone: 
     let held: Vec<f32> = frames[ct.min(frames.len())..].iter().take(cancel_hold as usize).map(stick_x).collect();
     let cancel_x = (held.iter().sum::<f32>() / held.len().max(1) as f32 * s).clamp(-0.5, 0.5);
 
-    // Air roll: the first roll press after the dodge.
-    let (roll_dir, roll_start, roll_ticks) = match (dt..frames.len()).find(|&i| frames[i].input.roll != 0.0) {
-        Some(i) => (
-            if frames[i].input.roll * s > 0.0 { 1 } else { -1 },
-            (i - dt) as u32,
-            run(i, &|f| f.input.roll != 0.0),
-        ),
+    // Air roll: held at the dodge (back to its press), else the first press after it.
+    let held_at = |i: usize| frames.get(i).is_some_and(|f| f.input.dodge_roll != 0.0 || f.input.roll != 0.0 && i > dt);
+    let (roll_dir, roll_start, roll_ticks) = match (dt..frames.len()).find(|&i| held_at(i)) {
+        Some(mut i) => {
+            let sign = if frames[i].input.dodge_roll != 0.0 { frames[i].input.dodge_roll } else { frames[i].input.roll };
+            while i > j && frames[i - 1].input.dodge_roll != 0.0 {
+                i -= 1;
+            }
+            let n = run(i, &|f| f.input.dodge_roll != 0.0 || f.input.roll != 0.0);
+            (if sign * s > 0.0 { 1 } else { -1 }, i as i32 - dt as i32, n)
+        }
         None => (0, 0, 0),
     };
 
@@ -129,9 +133,11 @@ pub fn seed_params(frames: &[Frame], m: &SpeedflipMetrics, controller_deadzone: 
         jump_yaw,
         preaim: preaim.min(dodge_delay - jump_hold),
         dodge_delay,
-        dodge_angle_deg: d.angle_deg.abs().clamp(LIMITS.dodge_angle_deg.0, LIMITS.dodge_angle_deg.1),
+        dodge_angle_deg: (d.stick_angle_deg * s).clamp(LIMITS.dodge_angle_deg.0, LIMITS.dodge_angle_deg.1),
         cancel_delay,
+        cancel_pitch: 1.0,
         cancel_hold,
+        cancel_release: 0,
         cancel_x,
         roll_dir,
         roll_start,

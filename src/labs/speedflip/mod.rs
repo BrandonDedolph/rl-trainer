@@ -11,5 +11,6 @@
 pub mod ideal;
 pub mod metrics;
 pub mod recorded;
+pub mod rlrec;
 pub mod script;
 pub mod sim;

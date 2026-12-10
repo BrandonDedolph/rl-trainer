@@ -11,15 +11,24 @@
 //!    push points the car at the ball).
 //! 3. First jump at `jump_tick`, held `jump_hold` ticks, with the stick at
 //!    `jump_yaw` sideways until the pre-aim (players keep turning in the air).
-//! 4. `preaim` ticks before the dodge, the stick goes to the dodge direction:
-//!    full deflection at `dodge_angle_deg` off forward toward `side`.
+//! 4. `preaim` ticks before the dodge, the stick goes to the dodge stick
+//!    angle: full deflection at `dodge_angle_deg` off forward, positive
+//!    toward `side`, negative away from it.
 //! 5. Dodge: jump pressed again `dodge_delay` ticks after the first jump.
-//! 6. Cancel: `cancel_delay` ticks after the dodge the stick goes straight
-//!    back (plus `cancel_x` sideways) and stays there `cancel_hold` ticks.
-//! 7. Air roll (`roll_dir`: +1 toward `side`, -1 away) from `roll_start` ticks
-//!    after the dodge, for `roll_ticks`, so the car lands on its wheels.
+//!    Rocket League's dodge direction is the stick plus the air-roll button
+//!    (`input::DodgeInput`: right + roll), so with air roll toward `side`
+//!    held at the press, a stick slightly *away* from `side` still dodges
+//!    toward it: the user's style is stick up-right (about +15° right) with
+//!    air roll left, a dodge about 37° left.
+//! 6. Cancel: `cancel_delay` ticks after the dodge the stick goes back to
+//!    `cancel_pitch` (plus `cancel_x` sideways), held `cancel_hold` ticks,
+//!    then eased back to centre over `cancel_release` ticks.
+//! 7. Air roll (`roll_dir`: +1 toward `side`, 0 none) from `roll_start`
+//!    ticks after the dodge (negative: before it, so it adds to the dodge
+//!    direction) for `roll_ticks`, so the car lands flat.
 //! 8. After landing, steer `land_steer` from `land_steer_start` for
-//!    `land_steer_ticks` to line up the ball, then straight on.
+//!    `land_steer_ticks` (the simulation's ball chase takes over at landing,
+//!    see `sim::run_script`, so this is normally off).
 
 use crate::input::{ScriptPad, TRIGGER_DEADZONE, deadzone};
 
@@ -68,15 +77,20 @@ pub struct SpeedflipParams {
     pub preaim: u32,
     /// Ticks from the first jump press to the dodge press.
     pub dodge_delay: u32,
+    /// The stick's angle off forward at the dodge, positive toward `side`.
     pub dodge_angle_deg: f32,
     /// Ticks from the dodge to stick back.
     pub cancel_delay: u32,
+    /// How far back the stick goes (0..1).
+    pub cancel_pitch: f32,
     pub cancel_hold: u32,
+    /// Ticks to ease the stick from `cancel_pitch` back to centre after the hold.
+    pub cancel_release: u32,
     pub cancel_x: f32,
     /// +1: air roll toward `side`; -1: away; 0: none.
     pub roll_dir: i8,
-    /// Ticks after the dodge the air roll starts.
-    pub roll_start: u32,
+    /// Ticks after the dodge the air roll starts (negative: before it).
+    pub roll_start: i32,
     pub roll_ticks: u32,
     pub land_steer: f32,
     pub land_steer_start: u32,
@@ -93,7 +107,10 @@ pub struct Limits {
     pub max_jump_hold: u32,
     /// Ticks from the first jump to the dodge.
     pub max_dodge_delay: u32,
+    /// The stick angle (negative: away from the dodge side).
     pub dodge_angle_deg: (f32, f32),
+    /// Rocket League's dodge direction (stick plus air roll): a diagonal.
+    pub dodge_direction_deg: (f32, f32),
     /// Ticks from the dodge to stick back ("immediate").
     pub max_cancel_delay: u32,
     /// The stick stays back at least this long (the dodge's pitch torque
@@ -106,13 +123,16 @@ pub struct Limits {
 pub const LIMITS: Limits = Limits {
     // SpeedFlipTrainer's human recording holds 5, its bot 11.
     max_jump_hold: 12,
-    // Recording 11, PhantomTouch recording 14, FancyDuck "<= 115 ms" (14).
-    max_dodge_delay: 14,
+    // Recording 11, FancyDuck "<= 115 ms" (14); the user 12-16 (median 14).
+    max_dodge_delay: 20,
+    // The user's stick is +3..+30° away from the dodge side (air roll makes
+    // the dodge diagonal); stick-only styles put it 15-30° toward it.
+    dodge_angle_deg: (-45.0, 45.0),
     // Tutorials: 15-30 (SpookyLuke), 20 (Helical), ~30 (MizuRL, SpeedFlipTrainer
-    // target); SpeedFlipTrainer's red zone starts 15 off its 30 target.
-    dodge_angle_deg: (15.0, 45.0),
-    // SpeedFlipTrainer: green <= 6, yellow <= 9 ticks.
-    max_cancel_delay: 8,
+    // target); the user's combined direction 26-44° (median 37).
+    dodge_direction_deg: (10.0, 60.0),
+    // SpeedFlipTrainer: green <= 6, yellow <= 9 ticks; the user 6-10.
+    max_cancel_delay: 14,
     // Held "until almost touching the ground" (Kingpin); recording ~1 s.
     min_cancel_hold: 40,
     max_pre_steer: 0.5,
@@ -121,6 +141,19 @@ pub const LIMITS: Limits = Limits {
 impl SpeedflipParams {
     pub fn dodge_tick(&self) -> u32 {
         self.jump_tick + self.dodge_delay
+    }
+
+    /// Whether the air-roll button is held on the dodge's tick.
+    pub fn roll_at_dodge(&self) -> bool {
+        self.roll_dir != 0 && self.roll_start <= 0 && self.roll_start + self.roll_ticks as i32 > 0
+    }
+
+    /// Rocket League's dodge direction in degrees off forward (positive
+    /// toward `side`): the stick plus the air roll held at the press.
+    pub fn dodge_direction_deg(&self) -> f32 {
+        let a = self.dodge_angle_deg.to_radians();
+        let roll = if self.roll_at_dodge() { f32::from(self.roll_dir) } else { 0.0 };
+        (a.sin() + roll).atan2(a.cos()).to_degrees()
     }
 
     /// The same flip to the other side.
@@ -138,15 +171,18 @@ impl SpeedflipParams {
         (1..=l.max_jump_hold).contains(&self.jump_hold)
             && self.dodge_delay > self.jump_hold
             && self.dodge_delay <= l.max_dodge_delay
-            && self.preaim <= self.dodge_delay - self.jump_hold
+            && self.preaim <= self.dodge_delay
             && (l.dodge_angle_deg.0..=l.dodge_angle_deg.1).contains(&self.dodge_angle_deg)
+            && (l.dodge_direction_deg.0..=l.dodge_direction_deg.1).contains(&self.dodge_direction_deg())
             && (1..=l.max_cancel_delay).contains(&self.cancel_delay)
+            && (0.3..=1.0).contains(&self.cancel_pitch)
+            && self.roll_start >= -(self.dodge_delay as i32) - 5
             && self.cancel_hold >= l.min_cancel_hold
             && self.steer.abs() <= l.max_pre_steer
             && self.steer_ticks <= self.jump_tick
             && self.cancel_x.abs() <= 0.5
             && self.jump_yaw.abs() <= 1.0
-            && self.roll_dir == 1
+            && (self.roll_dir == 1 || self.roll_dir == 0)
     }
 
     /// Pad state on tick `t` after go.
@@ -166,15 +202,34 @@ impl SpeedflipParams {
             let a = self.dodge_angle_deg.to_radians();
             (p.stick_x, p.stick_y) = (a.sin() * s, a.cos());
         } else if in_(d + self.cancel_delay, self.cancel_hold) {
-            (p.stick_x, p.stick_y) = (self.cancel_x * s, -1.0);
+            (p.stick_x, p.stick_y) = (self.cancel_x * s, -self.cancel_pitch);
+        } else if in_(d + self.cancel_delay + self.cancel_hold, self.cancel_release) {
+            let k = t - (d + self.cancel_delay + self.cancel_hold) + 1;
+            let f = 1.0 - k as f32 / (self.cancel_release + 1) as f32;
+            (p.stick_x, p.stick_y) = (self.cancel_x * s * f, -self.cancel_pitch * f);
         } else if in_(self.land_steer_start, self.land_steer_ticks) {
             p.stick_x = self.land_steer * s;
         }
-        if self.roll_dir != 0 && in_(d + self.roll_start, self.roll_ticks) {
+        let r0 = d as i32 + self.roll_start;
+        if self.roll_dir != 0 && (t as i32) >= r0 && (t as i32) < r0 + self.roll_ticks as i32 {
             let right = f32::from(self.roll_dir) * s > 0.0;
             (p.roll_right, p.roll_left) = (right, !right);
         }
         p
+    }
+
+    /// The parameters as Rust source (for src/labs/speedflip/ideal.rs).
+    pub fn code(&self) -> String {
+        let p = self;
+        format!(
+            "SpeedflipParams {{ side, steer: {:.2}, steer_ticks: {}, jump_tick: {}, jump_hold: {}, jump_yaw: {:.2}, \
+             preaim: {}, dodge_delay: {}, dodge_angle_deg: {:.1}, cancel_delay: {}, cancel_pitch: {:.2}, \
+             cancel_hold: {}, cancel_release: {}, cancel_x: {:.2}, roll_dir: {}, roll_start: {}, roll_ticks: {}, \
+             land_steer: {:.2}, land_steer_start: {}, land_steer_ticks: {} }}",
+            p.steer, p.steer_ticks, p.jump_tick, p.jump_hold, p.jump_yaw, p.preaim, p.dodge_delay, p.dodge_angle_deg,
+            p.cancel_delay, p.cancel_pitch, p.cancel_hold, p.cancel_release, p.cancel_x, p.roll_dir, p.roll_start,
+            p.roll_ticks, p.land_steer, p.land_steer_start, p.land_steer_ticks
+        )
     }
 
     /// The first `ticks` pad states.
@@ -250,7 +305,9 @@ mod tests {
             dodge_delay: 8,
             dodge_angle_deg: 30.0,
             cancel_delay: 3,
+            cancel_pitch: 1.0,
             cancel_hold: 40,
+            cancel_release: 0,
             cancel_x: 0.0,
             roll_dir: 1,
             roll_start: 3,
