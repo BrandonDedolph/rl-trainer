@@ -105,6 +105,235 @@ pub fn axes_from_quat(x: f32, y: f32, z: f32, w: f32) -> [[f32; 3]; 3] {
     [rot([1.0, 0.0, 0.0]), rot([0.0, 1.0, 0.0]), rot([0.0, 0.0, 1.0])]
 }
 
+/// A test from an RLCal script (`calibration/tests/tests.rlcal`), parsed with
+/// the plugin's grammar (calibration/plugin/src/RLCal.cpp `parse_tests`), so
+/// a test can be run in RocketSim before it's recorded (`rlcal_sim`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScriptTest {
+    pub name: String,
+    pub car: ScriptBody,
+    pub ball: ScriptBody,
+    /// Seconds the plugin holds car and ball still before "go".
+    pub settle: f32,
+    pub segments: Vec<ScriptSeg>,
+    /// `input` overrides (steering_sensitivity, air_sensitivity, dodge_threshold, deadzone).
+    pub input: Vec<(String, f32)>,
+    /// `boost N`: tracked from N (0-100); `None`: refilled every tick.
+    pub boost: Option<f32>,
+    pub flag_jumped: bool,
+    pub flag_double_jumped: bool,
+    pub car2: Option<ScriptBody>,
+    /// `car2input`: only throttle, steer, boost and handbrake are used.
+    pub car2_input: ScriptSeg,
+}
+
+/// Start state: position (uu), rotation (pitch, yaw, roll in degrees, as the
+/// plugin's `rot`), velocity (uu/s) and angular velocity (rad/s).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ScriptBody {
+    pub pos: [f32; 3],
+    pub rot: [f32; 3],
+    pub vel: [f32; 3],
+    pub angvel: [f32; 3],
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ScriptSeg {
+    /// Seconds of game time (`seg 0.5`), or ticks (`seg 12t`).
+    pub duration: f32,
+    pub ticks: Option<u32>,
+    pub setboost: Option<f32>,
+    pub throttle: f32,
+    pub steer: f32,
+    pub pitch: f32,
+    pub yaw: f32,
+    pub roll: f32,
+    pub boost: bool,
+    pub jump: bool,
+    pub handbrake: bool,
+    /// `aim X Y Z` (a point) or `aim ball` (`aim_ball`), with `gain`.
+    pub aim: Option<[f32; 3]>,
+    pub aim_ball: bool,
+    pub aim_gain: f32,
+    pub manual: bool,
+}
+
+impl ScriptSeg {
+    /// Physics ticks the segment lasts at 120 Hz (a time-based one in game can
+    /// end a tick early or late; see the script header).
+    pub fn tick_count(&self) -> u32 {
+        self.ticks.unwrap_or_else(|| (self.duration * 120.0).round() as u32)
+    }
+}
+
+/// RL's soccar kickoff spawns for blue (x, y, yaw), as the plugin's table.
+const KICKOFF_SPAWNS: [(&str, f32, f32, f32); 5] = [
+    ("diag_right", -2048.0, -2560.0, 45.0),
+    ("diag_left", 2048.0, -2560.0, 135.0),
+    ("offcenter_right", -256.0, -3840.0, 90.0),
+    ("offcenter_left", 256.0, -3840.0, 90.0),
+    ("center", 0.0, -4608.0, 90.0),
+];
+
+/// Parse an RLCal script. Errors name the line, like the plugin's.
+pub fn parse_script(text: &str) -> Result<Vec<ScriptTest>, String> {
+    let mut tests: Vec<ScriptTest> = Vec::new();
+    let mut open = false;
+    for (i, raw) in text.lines().enumerate() {
+        let fail = |m: &str| format!("line {}: {m}", i + 1);
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut words = line.split_whitespace();
+        let kw = words.next().unwrap_or_default();
+        let rest: Vec<&str> = words.collect();
+        if kw == "test" {
+            let name = rest.first().ok_or_else(|| fail("test needs a name"))?;
+            tests.push(ScriptTest {
+                name: (*name).to_owned(),
+                car: ScriptBody { pos: [0.0, 0.0, 17.0], ..Default::default() },
+                ball: ScriptBody { pos: [3800.0, 4900.0, 93.0], ..Default::default() },
+                settle: 1.5,
+                segments: Vec::new(),
+                input: Vec::new(),
+                boost: None,
+                flag_jumped: false,
+                flag_double_jumped: false,
+                car2: None,
+                car2_input: ScriptSeg::default(),
+            });
+            open = true;
+            continue;
+        }
+        let Some(t) = tests.last_mut().filter(|_| open) else {
+            return Err(fail(&format!("'{kw}' outside a test")));
+        };
+        let num = |s: Option<&&str>| -> Result<f32, String> {
+            s.and_then(|v| v.parse::<f32>().ok()).ok_or_else(|| fail(&format!("bad number in '{line}'")))
+        };
+        match kw {
+            "end" => open = false,
+            "car" | "ball" | "car2" => {
+                let b = parse_body(&rest).ok_or_else(|| fail(&format!("bad {kw} line")))?;
+                match kw {
+                    "car" => t.car = b,
+                    "ball" => t.ball = b,
+                    _ => t.car2 = Some(b),
+                }
+            }
+            "settle" => t.settle = num(rest.first())?,
+            "ballcam" | "camera" | "repeat" => {}
+            "input" => {
+                for kv in rest.chunks(2) {
+                    t.input.push((kv[0].to_owned(), num(kv.get(1))?));
+                }
+            }
+            "kickoff" => {
+                let n = rest.first().copied().unwrap_or("");
+                let &(_, x, y, yaw) = KICKOFF_SPAWNS
+                    .iter()
+                    .find(|k| k.0 == n)
+                    .ok_or_else(|| fail(&format!("unknown kickoff spawn '{n}'")))?;
+                t.car = ScriptBody { pos: [x, y, 17.0], rot: [0.0, yaw, 0.0], ..Default::default() };
+                t.ball = ScriptBody { pos: [0.0, 0.0, 93.15], ..Default::default() };
+                t.boost = Some(100.0 / 3.0);
+                t.settle = 3.0;
+            }
+            "boost" => t.boost = Some(num(rest.first())?),
+            "carflags" => {
+                for f in &rest {
+                    match *f {
+                        "jumped" => t.flag_jumped = true,
+                        "doublejumped" => t.flag_double_jumped = true,
+                        _ => return Err(fail(&format!("unknown car flag '{f}'"))),
+                    }
+                }
+            }
+            "seg" | "car2input" => {
+                let mut s = ScriptSeg { aim_gain: 3.0, ..Default::default() };
+                let mut it = rest.iter().peekable();
+                if kw == "seg" {
+                    let d = it.next().ok_or_else(|| fail("seg needs a duration"))?;
+                    if let Some(n) = d.strip_suffix('t') {
+                        s.ticks = Some(n.parse().ok().filter(|n| *n >= 1).ok_or_else(|| fail("bad tick count"))?);
+                    } else {
+                        s.duration = d.parse().map_err(|_| fail(&format!("bad duration '{d}'")))?;
+                    }
+                }
+                while let Some(k) = it.next() {
+                    match *k {
+                        "throttle" => s.throttle = num(it.next())?,
+                        "steer" => s.steer = num(it.next())?,
+                        "pitch" => s.pitch = num(it.next())?,
+                        "yaw" => s.yaw = num(it.next())?,
+                        "roll" => s.roll = num(it.next())?,
+                        "gain" => s.aim_gain = num(it.next())?,
+                        "setboost" => s.setboost = Some(num(it.next())?),
+                        "boost" => s.boost = true,
+                        "jump" => s.jump = true,
+                        "handbrake" => s.handbrake = true,
+                        "manual" => s.manual = true,
+                        "ballcam" => {
+                            it.next();
+                        }
+                        "aim" => {
+                            if it.peek() == Some(&&"ball") {
+                                it.next();
+                                s.aim_ball = true;
+                            } else {
+                                s.aim = Some([num(it.next())?, num(it.next())?, num(it.next())?]);
+                            }
+                        }
+                        _ => return Err(fail(&format!("unknown seg key '{k}'"))),
+                    }
+                }
+                if kw == "seg" {
+                    t.segments.push(s);
+                } else {
+                    t.car2_input = s;
+                }
+            }
+            _ => return Err(fail(&format!("unknown keyword '{kw}'"))),
+        }
+    }
+    if open {
+        return Err(format!("missing 'end' for test {}", tests.last().map_or("", |t| t.name.as_str())));
+    }
+    Ok(tests)
+}
+
+fn parse_body(words: &[&str]) -> Option<ScriptBody> {
+    let mut it = words.iter();
+    let three = |it: &mut std::slice::Iter<&str>| -> Option<[f32; 3]> {
+        Some([it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?])
+    };
+    let mut b = ScriptBody { pos: three(&mut it)?, ..Default::default() };
+    while let Some(k) = it.next() {
+        match *k {
+            "rot" => b.rot = three(&mut it)?,
+            "vel" => b.vel = three(&mut it)?,
+            "angvel" => b.angvel = three(&mut it)?,
+            _ => return None,
+        }
+    }
+    Some(b)
+}
+
+/// The car's axes (forward, right, up) for a script rotation in degrees, as
+/// the plugin sets it: each angle rounded to Unreal units (65536 per turn),
+/// then Unreal's FRotationMatrix (the plugin's `rot_axes`).
+pub fn axes_from_rot_deg(rot: [f32; 3]) -> [[f32; 3]; 3] {
+    let unr = |d: f32| ((d * 65536.0 / 360.0).round() * 360.0 / 65536.0).to_radians();
+    let (p, y, r) = (unr(rot[0]), unr(rot[1]), unr(rot[2]));
+    let (sp, cp, sy, cy, sr, cr) = (p.sin(), p.cos(), y.sin(), y.cos(), r.sin(), r.cos());
+    [
+        [cp * cy, cp * sy, sp],
+        [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp],
+        [-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp],
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +370,46 @@ mod tests {
         assert_eq!(t.dodge.forward, 1.0);
         assert!(!rec.touched(0) && rec.touched(1));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn script_parses_like_the_plugin() {
+        let text = "# comment\ntest a\n  car 0 -8.75 400 rot 0 90 180 vel 0 0 700 # trailing\n  carflags jumped doublejumped\n  ball 0 0 700 vel 0 0 -300\n  boost 50\n  seg 50t\n  seg 0.5 jump pitch -1 setboost 20 aim ball gain 2\n  car2 0 -1000 17 rot 0 0 0\n  car2input throttle 1 boost\nend\ntest b\n  kickoff center\n  seg 1t\nend\n";
+        let t = parse_script(text).unwrap();
+        assert_eq!(t.len(), 2);
+        let a = &t[0];
+        assert_eq!(a.car.pos, [0.0, -8.75, 400.0]);
+        assert_eq!(a.car.rot, [0.0, 90.0, 180.0]);
+        assert_eq!(a.ball.vel, [0.0, 0.0, -300.0]);
+        assert!(a.flag_jumped && a.flag_double_jumped);
+        assert_eq!(a.boost, Some(50.0));
+        assert_eq!(a.segments[0].tick_count(), 50);
+        let s = &a.segments[1];
+        assert!(s.jump && s.aim_ball && s.pitch == -1.0 && s.aim_gain == 2.0 && s.setboost == Some(20.0));
+        assert_eq!(s.tick_count(), 60);
+        assert!(a.car2.is_some() && a.car2_input.boost && a.car2_input.throttle == 1.0);
+        assert_eq!((t[1].car.pos[1], t[1].settle, t[1].ball.pos[2]), (-4608.0, 3.0, 93.15));
+        assert!(parse_script("test x\n  seg 1 wobble\nend\n").unwrap_err().contains("line 2"));
+        assert!(parse_script("test x\n").is_err());
+    }
+
+    /// The whole checked-in script parses.
+    #[test]
+    fn tests_rlcal_parses() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/calibration/tests/tests.rlcal")).unwrap();
+        let tests = parse_script(&text).unwrap();
+        assert!(tests.len() > 100);
+    }
+
+    #[test]
+    fn script_rotation_axes() {
+        // Yaw 90 faces +y with its right at -x (as the quaternion convention
+        // above); roll 180 turns it upside down, right at +x.
+        let [f, r, u] = axes_from_rot_deg([0.0, 90.0, 180.0]);
+        assert!((f[1] - 1.0).abs() < 1e-6 && (r[0] - 1.0).abs() < 1e-6 && (u[2] + 1.0).abs() < 1e-6);
+        let [_, r, _] = axes_from_rot_deg([0.0, 90.0, 0.0]);
+        assert!((r[0] + 1.0).abs() < 1e-6);
+        let [f, _, _] = axes_from_rot_deg([30.0, 0.0, 0.0]);
+        assert!((f[2] - 0.5).abs() < 1e-4, "positive pitch is nose up");
     }
 }
