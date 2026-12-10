@@ -131,7 +131,26 @@ struct Test {
     // during the settle, with constant `car2input` for the whole run.
     std::optional<Body> car2;
     Segment car2_input;
+    // `repeat N`: run the test N times in a row, recorded as <name>_01.. .
+    int repeat = 1;
 };
+
+// Rocket League's soccar kickoff spawns for blue (RLBot wiki "Useful Game
+// Values"; the same table as RocketSim's CAR_SPAWN_LOCATIONS_SOCCAR and
+// rl_trainer::kickoff::Spawn): x, y, yaw in degrees. Blue faces +y, so its
+// right is -x.
+struct KickoffSpawn {
+    const char* name;
+    float x, y, yaw;
+};
+constexpr KickoffSpawn kKickoffSpawns[] = {
+    {"diag_right", -2048, -2560, 45},  {"diag_left", 2048, -2560, 135},
+    {"offcenter_right", -256, -3840, 90}, {"offcenter_left", 256, -3840, 90},
+    {"center", 0, -4608, 90},
+};
+constexpr float kKickoffBoost = 100.0f / 3.0f;  // RL and RocketSim: a third of a tank
+constexpr float kBallRestZ = 93.15f;             // RocketSim's BALL_REST_Z
+constexpr float kCountdown = 3.0f;               // RL's kickoff countdown, seconds
 
 std::string trim(const std::string& s) {
     const auto b = s.find_first_not_of(" \t\r\n");
@@ -207,6 +226,23 @@ std::vector<Test> parse_tests(std::istream& in, std::string& err) {
                 if (!(ss >> v)) return fail("bad value for input " + k);
                 cur->input[k] = v;
             }
+        }
+        else if (kw == "repeat") {
+            if (!(ss >> cur->repeat) || cur->repeat < 1 || cur->repeat > 999) return fail("repeat 1..999");
+        }
+        else if (kw == "kickoff") {
+            // A kickoff as RL sets one up: car at the spawn on its wheels, ball
+            // at rest on the centre spot, kickoff boost, and the 3 s countdown
+            // as the settle (car held in place, no input acting). The first
+            // scripted tick is "go". Later lines can override any of it.
+            std::string name; ss >> name;
+            auto it = std::find_if(std::begin(kKickoffSpawns), std::end(kKickoffSpawns),
+                                   [&](const KickoffSpawn& k) { return name == k.name; });
+            if (it == std::end(kKickoffSpawns)) return fail("unknown kickoff spawn '" + name + "'");
+            cur->car = Body{{it->x, it->y, 17}, {0, it->yaw, 0}, {}, {}};
+            cur->ball = Body{{0, 0, kBallRestZ}, {}, {}, {}};
+            cur->boost = kKickoffBoost;
+            cur->settle = kCountdown;
         }
         else if (kw == "boost") {
             float v;
@@ -480,6 +516,19 @@ private:
             }
         }
         if (queue_.empty()) { status("error: no tests"); return; }
+        // Expand `repeat`: one recording per run.
+        std::vector<Test> expanded;
+        for (const Test& t : queue_) {
+            if (t.repeat <= 1) { expanded.push_back(t); continue; }
+            for (int k = 1; k <= t.repeat; ++k) {
+                Test c = t;
+                char suffix[8];
+                std::snprintf(suffix, sizeof suffix, "_%02d", k);
+                c.name += suffix;
+                expanded.push_back(c);
+            }
+        }
+        queue_ = std::move(expanded);
         run_dir_ = data_dir() / "runs" / timestamp();
         fs::create_directories(run_dir_);
         queue_pos_ = 0;
@@ -1401,6 +1450,16 @@ private:
         canvas.SetPosition(Vector2F{40, 40});
         canvas.DrawString("RLCal " + std::string(phase_ == Phase::Settle ? "settle " : "REC ") +
                           test().name, 2.0f, 2.0f);
+        // A kickoff-style countdown, so a player driving a `manual` test can
+        // time "go" as in a real kickoff (3, 2, 1, then GO with the recording).
+        if (phase_ == Phase::Settle && phase_start_ >= 0) {
+            const float left = test().settle - (car.GetWorldInfo().GetTimeSeconds() - phase_start_);
+            canvas.SetPosition(Vector2F{40, 90});
+            canvas.DrawString(std::to_string(std::max(1, static_cast<int>(std::ceil(left)))), 6.0f, 6.0f);
+        } else if (phase_ == Phase::Run && car.GetWorldInfo().GetTimeSeconds() - phase_start_ < 0.5f) {
+            canvas.SetPosition(Vector2F{40, 90});
+            canvas.DrawString("GO", 6.0f, 6.0f);
+        }
 
         if (frames_ == 0) header(cam, canvas, car);
         ++frames_;

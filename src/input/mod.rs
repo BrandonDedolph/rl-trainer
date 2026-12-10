@@ -135,6 +135,33 @@ impl InputMap {
         })
     }
 
+    /// The bindings of `config/controls.toml` with the given settings: what a
+    /// [`ScriptPad`] is read through. Only `controls` (deadzone, sensitivities)
+    /// changes what reaches the car.
+    pub fn scripted(controls: Controls) -> Self {
+        use PadAxis as A;
+        use PadButton as B;
+        Self {
+            throttle: Binding::Button(B::RightTrigger2),
+            reverse: Binding::Button(B::LeftTrigger2),
+            steer: Binding::Axis(A::LeftStickX),
+            pitch: Binding::Axis(A::LeftStickY),
+            jump: Binding::Button(B::South),
+            boost: Binding::Button(B::RightTrigger),
+            powerslide: Binding::Button(B::West),
+            air_roll: Binding::None,
+            air_roll_right: Binding::Button(B::East),
+            air_roll_left: Binding::Button(B::LeftTrigger),
+            reset: Binding::None,
+            ball_cam: Binding::None,
+            rear_view: Binding::None,
+            swivel_x: Binding::None,
+            swivel_y: Binding::None,
+            replay: Binding::None,
+            controls,
+        }
+    }
+
     pub fn controls(&self) -> &Controls {
         &self.controls
     }
@@ -202,6 +229,48 @@ impl InputMap {
                 | bit(self.air_roll, R::AIR_ROLL)
                 | bit(self.air_roll_left, R::AIR_ROLL_LEFT)
                 | bit(self.air_roll_right, R::AIR_ROLL_RIGHT),
+        }
+    }
+}
+
+/// A scripted controller: what the player's hands do on one tick, as raw pad
+/// values (before deadzone, quantization and sensitivity). Read it through
+/// [`InputMap::scripted`] so scripts obey the same input rules as live play.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ScriptPad {
+    /// Left stick, -1..1: right and up (forward) positive.
+    pub stick_x: f32,
+    pub stick_y: f32,
+    /// Triggers, 0..1.
+    pub throttle: f32,
+    pub reverse: f32,
+    pub jump: bool,
+    pub boost: bool,
+    pub handbrake: bool,
+    pub roll_left: bool,
+    pub roll_right: bool,
+}
+
+impl Pad for ScriptPad {
+    fn button(&self, b: PadButton) -> f32 {
+        let on = |v: bool| f32::from(u8::from(v));
+        match b {
+            PadButton::RightTrigger2 => self.throttle,
+            PadButton::LeftTrigger2 => self.reverse,
+            PadButton::South => on(self.jump),
+            PadButton::RightTrigger => on(self.boost),
+            PadButton::West => on(self.handbrake),
+            PadButton::East => on(self.roll_right),
+            PadButton::LeftTrigger => on(self.roll_left),
+            _ => 0.0,
+        }
+    }
+
+    fn axis(&self, a: PadAxis) -> f32 {
+        match a {
+            PadAxis::LeftStickX => self.stick_x,
+            PadAxis::LeftStickY => self.stick_y,
+            _ => 0.0,
         }
     }
 }
@@ -407,6 +476,29 @@ mod tests {
         assert_eq!(c.dodge_deadzone, 0.40);
         assert_eq!(c.steering_sensitivity, 1.35);
         assert_eq!(c.aerial_sensitivity, 1.35);
+    }
+
+    /// A script read through `InputMap::scripted` gives what the user's own
+    /// bindings would give for the same hands.
+    #[test]
+    fn scripted_map_matches_user_bindings() {
+        let cfg = Config::load(concat!(env!("CARGO_MANIFEST_DIR"), "/config/controls.toml")).unwrap();
+        let user = InputMap::from_config(&cfg).unwrap();
+        let scripted = InputMap::scripted(cfg.controls.clone());
+        let pads = [
+            ScriptPad { stick_x: -0.5, stick_y: 0.866, throttle: 1.0, boost: true, jump: true, ..Default::default() },
+            ScriptPad { stick_x: 0.3, stick_y: -1.0, throttle: 0.4, roll_right: true, ..Default::default() },
+            ScriptPad { stick_x: 0.04, stick_y: 0.2, reverse: 1.0, roll_left: true, handbrake: true, ..Default::default() },
+        ];
+        for p in pads {
+            let (a, b) = (user.read(&p), scripted.read(&p));
+            assert_eq!(a.dodge, b.dodge);
+            let c = |t: TickInput| {
+                let c = t.controls;
+                (c.throttle, c.steer, c.pitch, c.yaw, c.roll, c.jump, c.boost, c.handbrake)
+            };
+            assert_eq!(c(a), c(b));
+        }
     }
 
     /// Stick deadzone, quantization and sensitivity, end to end through
