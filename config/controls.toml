@@ -55,3 +55,26 @@ edge_alpha = 0.5     # outline of the surfaces' edges and corners (0 = off)
 [training]
 # Practice at real speed. (In-game freeplay was set to 95%; the user wants 100%.)
 game_speed = 1.0
+
+[display]
+# Frame pacing and latency. Read at startup. The debug panel shows live frame
+# times and press-to-screen latency (set RLT_PERF_LOG=5 to also print them).
+#
+# Measured on DP-2 (3840x2160 @ 160 Hz, Hyprland, RTX 3070): uncapped
+# rendering makes ~10-30% of frames stall for two refreshes (~11-12 ms) in
+# the swapchain, whatever the present mode. Capped, it paces perfectly.
+#
+# "mailbox": no tearing and no vsync wait; the newest frame is shown at each
+# refresh. "fifo" (vsync) is smooth too but adds ~6 ms. "immediate" only
+# differs if Hyprland allows tearing. Also "fifo_relaxed", "auto_vsync",
+# "auto_no_vsync".
+present_mode = "mailbox"
+# Max frames per second; 0 = uncapped. A multiple of 120 (240, 360, 480)
+# starts a frame exactly when each sim tick falls due, so no tick waits.
+frame_cap = 360
+# Frames the GPU may queue ahead of the screen (1-3). 1 = least lag.
+max_frame_latency = 1
+# true: draw between the last two ticks (smooth). false: draw the newest
+# tick: changes show up to one tick (8.3 ms) sooner, but 120 Hz motion
+# judders on a 160 Hz screen.
+interpolate = true

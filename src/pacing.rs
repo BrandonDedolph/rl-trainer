@@ -19,9 +19,13 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use bevy::{prelude::*, time::TimeSystems};
+use bevy::{
+    prelude::*,
+    time::{TimeSystems, TimeUpdateStrategy},
+};
 
 use crate::{
+    Settings,
     sim::{Sim, TICK_RATE},
     view::ViewState,
 };
@@ -41,8 +45,11 @@ impl Plugin for PacingPlugin {
             .and_then(|s| s.parse::<f64>().ok())
             .filter(|&s| s > 0.0)
             .map(Duration::from_secs_f64);
-
-        app.insert_resource(Pacing { log_every, ..default() })
+        let cap = app.world().resource::<Settings>().display.frame_cap;
+        let frame_period = (cap > 0.0).then(|| Duration::from_secs_f64(1.0 / f64::from(cap)));
+        let per_tick = f64::from(cap) / TICK_RATE;
+        let lock_to_ticks = cap > 0.0 && (per_tick - per_tick.round()).abs() < 1e-3;
+        app.insert_resource(Pacing { log_every, frame_period, lock_to_ticks, ..default() })
             .add_systems(First, frame_boundary.before(TimeSystems))
             .add_systems(Last, frame_end_state);
     }
@@ -144,6 +151,11 @@ pub struct Pacing {
     hud_at: Option<Instant>,
     log_every: Option<Duration>,
     log_at: Option<Instant>,
+    /// Frame cap: the shortest time between frame starts.
+    frame_period: Option<Duration>,
+    /// The cap is a whole multiple of the tick rate: align frames to ticks.
+    lock_to_ticks: bool,
+    next_start: Option<Instant>,
 }
 
 impl Pacing {
@@ -215,7 +227,14 @@ fn pct(v: &mut [f32], p: f32) -> f32 {
 }
 
 /// Runs first thing in a frame: the previous frame has just presented.
-fn frame_boundary(mut pacing: ResMut<Pacing>) {
+/// With a frame cap it waits here, *before* the frame reads input and runs
+/// its ticks, so the wait never makes input older.
+fn frame_boundary(
+    mut pacing: ResMut<Pacing>,
+    mut strategy: ResMut<TimeUpdateStrategy>,
+    real: Res<Time<Real>>,
+    fixed: Res<Time<Fixed>>,
+) {
     let p = &mut *pacing;
     let end = Instant::now();
 
@@ -233,6 +252,27 @@ fn frame_boundary(mut pacing: ResMut<Pacing>) {
                 interp_ms: interp,
             });
         }
+    }
+
+    if let Some(period) = p.frame_period {
+        let mut next = p.next_start.unwrap_or(end);
+        // A cap that's a multiple of the tick rate (240, 360, ...) is
+        // phase-locked to the sim clock: one frame starts right when a tick
+        // falls due, so that tick (and the input it reads) never waits for
+        // the next frame.
+        if p.lock_to_ticks
+            && let Some(last) = real.last_update()
+        {
+            // (A hair after the due time, so the tick is surely due by then.)
+            let due = last + fixed.timestep().saturating_sub(fixed.overstep()) + Duration::from_micros(50);
+            next = snap_to_grid(next, due, period);
+        }
+        wait_until(next);
+        let now = Instant::now();
+        // Keep a steady cadence; start over after falling a whole frame behind.
+        p.next_start = Some(if now > next + period { now + period } else { next + period });
+        // Otherwise Bevy's clock reads the end of the previous frame, before the wait.
+        *strategy = TimeUpdateStrategy::ManualInstant(now);
     }
 
     // Open this frame.
@@ -275,6 +315,27 @@ fn frame_boundary(mut pacing: ResMut<Pacing>) {
     }
 }
 
+/// The first point of the grid `anchor + m * period` (any integer m) that is
+/// no earlier than half a period before `t`.
+fn snap_to_grid(t: Instant, anchor: Instant, period: Duration) -> Instant {
+    let p = period.as_secs_f64();
+    let d = if t >= anchor { (t - anchor).as_secs_f64() } else { -(anchor - t).as_secs_f64() };
+    let m = ((d - 0.5 * p) / p).ceil();
+    if m >= 0.0 { anchor + period.mul_f64(m) } else { anchor - period.mul_f64(-m) }
+}
+
+/// Sleep until about 1 ms before `t`, then spin: thread sleeps overshoot.
+fn wait_until(t: Instant) {
+    let slack = Duration::from_millis(1);
+    let now = Instant::now();
+    if t > now + slack {
+        std::thread::sleep(t - now - slack);
+    }
+    while Instant::now() < t {
+        std::hint::spin_loop();
+    }
+}
+
 /// What this frame draws: the newest tick and the interpolation fraction.
 fn frame_end_state(mut pacing: ResMut<Pacing>, sim: Res<Sim>, view: Res<ViewState>) {
     pacing.alpha = view.alpha;
@@ -295,4 +356,17 @@ mod tests {
         assert_eq!(pct(&mut [], 0.5), 0.0);
     }
 
+    #[test]
+    fn grid_snapping() {
+        let t0 = Instant::now() + Duration::from_secs(1);
+        let ms = Duration::from_millis;
+        let p = ms(4);
+        // On the grid, or within half a period after a point: that point.
+        assert_eq!(snap_to_grid(t0 + ms(8), t0, p), t0 + ms(8));
+        assert_eq!(snap_to_grid(t0 + ms(9), t0, p), t0 + ms(8));
+        // More than half a period after a point: the next one.
+        assert_eq!(snap_to_grid(t0 + ms(11), t0, p), t0 + ms(12));
+        // Before the anchor.
+        assert_eq!(snap_to_grid(t0 - ms(5), t0, p), t0 - ms(4));
+    }
 }

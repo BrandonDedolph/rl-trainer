@@ -13,6 +13,32 @@ pub struct Config {
     pub arena: ArenaSettings,
     #[serde(default)]
     pub assets: AssetSettings,
+    #[serde(default)]
+    pub display: DisplaySettings,
+}
+
+/// How frames are paced and presented (brief §6 M1b: keep input-to-display
+/// latency low). Defaults measured on the user's setup: see config/controls.toml.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct DisplaySettings {
+    /// "mailbox", "immediate", "fifo", "fifo_relaxed", "auto_vsync" or
+    /// "auto_no_vsync" (unsupported modes fall back as Bevy decides).
+    pub present_mode: String,
+    /// Frames per second the app renders at most; 0 = uncapped.
+    pub frame_cap: f32,
+    /// Frames the GPU may queue ahead of the screen (1..=3; 1 = least lag).
+    pub max_frame_latency: u32,
+    /// Draw between the last two ticks (smooth). Off: draw the newest tick
+    /// as is: changes show up to one tick (8.3 ms) sooner, but 120 Hz motion
+    /// judders on a 144/160 Hz screen.
+    pub interpolate: bool,
+}
+
+impl Default for DisplaySettings {
+    fn default() -> Self {
+        Self { present_mode: "mailbox".into(), frame_cap: 360.0, max_frame_latency: 1, interpolate: true }
+    }
 }
 
 /// Where the models extracted from the user's own Rocket League install live
@@ -151,5 +177,15 @@ mod tests {
         let without: String = text.split("[arena]").next().unwrap().into();
         let cfg: Config = toml::from_str(&without).unwrap();
         assert_eq!(cfg.arena.wall_alpha, ArenaSettings::default().wall_alpha);
+    }
+
+    #[test]
+    fn shipped_display_settings_match_defaults() {
+        let cfg = Config::load(concat!(env!("CARGO_MANIFEST_DIR"), "/config/controls.toml")).unwrap();
+        let d = DisplaySettings::default();
+        assert_eq!(cfg.display.present_mode, d.present_mode);
+        assert_eq!(cfg.display.frame_cap, d.frame_cap);
+        assert_eq!(cfg.display.max_frame_latency, d.max_frame_latency);
+        assert_eq!(cfg.display.interpolate, d.interpolate);
     }
 }

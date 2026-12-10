@@ -234,6 +234,7 @@ fn step(
 /// Live: show the sim, between its last two ticks.
 fn publish_view(
     sim: Res<Sim>,
+    settings: Res<Settings>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
     mut view: ResMut<ViewState>,
@@ -245,7 +246,8 @@ fn publish_view(
     }
     view.prev = sim.prev;
     view.curr = sim.curr;
-    // How far we are between the last two ticks.
-    view.alpha = fixed.overstep_fraction();
+    // How far we are between the last two ticks; or the newest tick as is
+    // ([display] interpolate = false).
+    view.alpha = if settings.display.interpolate { fixed.overstep_fraction() } else { 1.0 };
     view.dt = time.delta_secs();
 }
