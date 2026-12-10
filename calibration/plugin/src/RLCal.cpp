@@ -474,6 +474,11 @@ public:
         // Boost pad pickups and respawns (after the call, so bPickedUp is the new state).
         gameWrapper->HookEventWithCallerPost<ActorWrapper>("Function TAGame.VehiclePickup_TA.SetPickedUp",
             [this](ActorWrapper pad, void*, std::string) { on_pickup(pad); });
+        // Goals and the ball hitting the world (floor, walls, posts, ceiling).
+        gameWrapper->HookEventWithCaller<BallWrapper>("Function TAGame.Ball_TA.OnHitGoal",
+            [this](BallWrapper, void*, std::string) { if (phase_ == Phase::Run) ++goals_; });
+        gameWrapper->HookEventWithCaller<BallWrapper>("Function TAGame.Ball_TA.EventHitWorld",
+            [this](BallWrapper, void* params, std::string) { on_ball_world(params); });
         // Car-car hits, from either car.
         gameWrapper->HookEventWithCaller<CarWrapper>("Function TAGame.Car_TA.ApplyCarImpactForces",
             [this](CarWrapper car, void* params, std::string) { on_car_impact(car, params); });
@@ -1316,6 +1321,9 @@ private:
         for (int i = 0; i < 4; ++i) wheel_ball_n += (wheel_ball_mask >> i) & 1;
         std::snprintf(b, sizeof b, ",%d,%d,%d", wheel_ball_n, wheel_ball_mask, wheel_world_mask);
         line += b;
+        std::snprintf(b, sizeof b, ",%d,%d,%.5f,%.5f,%.5f", goals_, bworld_, bworld_normal_.X, bworld_normal_.Y,
+                      bworld_normal_.Z);
+        line += b;
         if (test().car2) line += car2_columns();
         clear_events();
         phys_ += line + "\n";
@@ -1328,7 +1336,7 @@ private:
         ",has_flip,can_jump,on_wall,dodging,jump_active,jump_t,jump_idle_t,djump_active,djump_t,"
         "dodge_active,dodge_t,dodge_idle_t,time_off_ground,time_below_ss"
         ",pad_n,pad_x,pad_y,pad_z,pad_picked,bump_n,bump_car,bump_x,bump_y,bump_z,bump_nx,bump_ny,bump_nz"
-        ",wball_n,wball_mask,wworld_mask";
+        ",wball_n,wball_mask,wworld_mask,goal_n,bworld_n,bworld_nx,bworld_ny,bworld_nz";
     static constexpr const char* kCar2Header =
         ",c2_valid,c2_x,c2_y,c2_z,c2_qx,c2_qy,c2_qz,c2_qw,c2_vx,c2_vy,c2_vz,c2_avx,c2_avy,c2_avz"
         ",c2_on_ground,c2_wheels,c2_throttle,c2_steer,c2_boost,c2_handbrake,c2_supersonic";
@@ -1427,6 +1435,17 @@ private:
         bump_normal_ = p->normal;
     }
 
+    // Ball_TA.OnHitGoal(Goal_TA Goal, Vector HitLoc): the ball crossed a goal
+    // line. Ball_TA.EventHitWorld(Ball_TA Ball, Vector HitLocation, Vector
+    // HitNormal): the ball touched world geometry; bworld_n* is the normal.
+    int goals_ = 0, bworld_ = 0;
+    Vector bworld_normal_{NAN, NAN, NAN};
+    void on_ball_world(void* params) {
+        if (phase_ != Phase::Run) return;
+        ++bworld_;
+        if (params) bworld_normal_ = static_cast<const HitBallParams*>(params)->normal;  // object, Vector, Vector
+    }
+
     void clear_touches() {
         hits_ = 0;
         touches_ = 0;
@@ -1442,6 +1461,8 @@ private:
         bumps_ = 0;
         bump_car_ = 0;
         bump_loc_ = bump_normal_ = Vector{NAN, NAN, NAN};
+        goals_ = bworld_ = 0;
+        bworld_normal_ = Vector{NAN, NAN, NAN};
     }
 
     void apply_segment_start(CarWrapper& car) {
