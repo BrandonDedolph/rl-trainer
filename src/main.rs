@@ -1,12 +1,14 @@
 //! RL Mechanics Trainer (M1b): RocketSim in-process, rendered with Bevy.
 //!
 //! Run from the repo root (needs ./collision_meshes and ./config/controls.toml):
-//!   cargo run --release
+//!   cargo run --release [-- --replay data/recordings/<file>.rlrec]
 
 mod pad;
 mod render;
+mod replay;
 mod sim;
 mod ui;
+mod view;
 
 use bevy::{
     prelude::*,
@@ -17,6 +19,7 @@ use bevy_egui::EguiPlugin;
 use rl_trainer::{
     config::{CameraSettings, Config},
     input::InputMap,
+    record::InputSettings,
 };
 
 const CONFIG_PATH: &str = "config/controls.toml";
@@ -27,7 +30,13 @@ pub struct Settings {
     pub input: InputMap,
     pub camera: CameraSettings,
     pub dodge_deadzone: f32,
+    /// The input settings as recordings store them.
+    pub input_settings: InputSettings,
 }
+
+/// `--replay <file>`: open this recording at startup.
+#[derive(Resource)]
+struct StartupReplay(std::path::PathBuf);
 
 fn main() {
     let cfg = Config::load(CONFIG_PATH).unwrap_or_else(|e| panic!("{e}"));
@@ -35,26 +44,43 @@ fn main() {
         input: InputMap::from_config(&cfg).unwrap_or_else(|e| panic!("{CONFIG_PATH}: {e}")),
         camera: cfg.camera.clone(),
         dodge_deadzone: cfg.controls.dodge_deadzone,
+        input_settings: InputSettings::from_config(&cfg),
     };
+    let mut args = std::env::args().skip(1);
+    let mut startup_replay = None;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--replay" => startup_replay = Some(args.next().expect("--replay <file>").into()),
+            other => panic!("unknown argument {other:?} (usage: rl-trainer [--replay <file>])"),
+        }
+    }
 
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "RL Trainer".into(),
-                // Uncapped, no vsync: lowest input-to-display latency (brief §6 M1b).
-                present_mode: PresentMode::AutoNoVsync,
-                ..default()
-            }),
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "RL Trainer".into(),
+            // Uncapped, no vsync: lowest input-to-display latency (brief §6 M1b).
+            present_mode: PresentMode::AutoNoVsync,
             ..default()
-        }))
-        // Full rate even when unfocused: you drive with the pad, not the window
-        // (Bevy's default drops unfocused windows to 60 Hz).
-        .insert_resource(WinitSettings {
-            focused_mode: UpdateMode::Continuous,
-            unfocused_mode: UpdateMode::Continuous,
-        })
-        .add_plugins(EguiPlugin::default())
-        .insert_resource(settings)
-        .add_plugins((pad::PadPlugin, sim::SimPlugin, render::RenderPlugin, ui::HudPlugin))
-        .run();
+        }),
+        ..default()
+    }))
+    // Full rate even when unfocused: you drive with the pad, not the window
+    // (Bevy's default drops unfocused windows to 60 Hz).
+    .insert_resource(WinitSettings {
+        focused_mode: UpdateMode::Continuous,
+        unfocused_mode: UpdateMode::Continuous,
+    })
+    .add_plugins(EguiPlugin::default())
+    .insert_resource(settings)
+    .add_plugins((view::ViewPlugin, pad::PadPlugin, sim::SimPlugin, render::RenderPlugin))
+    .add_plugins((replay::ReplayPlugin, ui::HudPlugin, ui::ReplayUiPlugin));
+    if let Some(path) = startup_replay {
+        app.insert_resource(StartupReplay(path)).add_systems(Startup, open_startup_replay);
+    }
+    app.run();
+}
+
+fn open_startup_replay(path: Res<StartupReplay>, mut open: MessageWriter<replay::OpenReplay>) {
+    open.write(replay::OpenReplay(replay::Source::File(path.0.clone())));
 }

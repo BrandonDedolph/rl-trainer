@@ -3,7 +3,11 @@
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
-use crate::{render::camera::RlCamera, sim::Sim};
+use crate::{
+    render::camera::RlCamera,
+    sim::{Sim, attempts::Attempts},
+    view::AppMode,
+};
 
 /// RocketSim/RL: after the first jump you have this long to flip or double jump.
 const FLIP_WINDOW_S: f32 = 1.25;
@@ -14,13 +18,13 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FrameStats>()
             .add_systems(Update, frame_stats)
-            .add_systems(EguiPrimaryContextPass, hud);
+            .add_systems(EguiPrimaryContextPass, hud.run_if(in_state(AppMode::Live)));
     }
 }
 
 #[derive(Resource, Default)]
-struct FrameStats {
-    fps: f32,
+pub struct FrameStats {
+    pub fps: f32,
     sim_hz: f32,
     last_tick: u64,
     window: f32,
@@ -39,7 +43,13 @@ fn frame_stats(time: Res<Time>, sim: Res<Sim>, mut stats: ResMut<FrameStats>) {
     }
 }
 
-fn hud(mut contexts: EguiContexts, sim: Res<Sim>, stats: Res<FrameStats>, cam: Query<&RlCamera>) -> Result {
+fn hud(
+    mut contexts: EguiContexts,
+    sim: Res<Sim>,
+    attempts: Res<Attempts>,
+    stats: Res<FrameStats>,
+    cam: Query<&RlCamera>,
+) -> Result {
     let ctx = contexts.ctx_mut()?;
     let car = &sim.curr.car;
     let c = &sim.controls;
@@ -77,7 +87,10 @@ fn hud(mut contexts: EguiContexts, sim: Res<Sim>, stats: Res<FrameStats>, cam: Q
             if ball_cam { "ball" } else { "car" }
         ));
         ui.separator();
+        let ticks = attempts.recorder.attempt_ticks();
+        ui.monospace(format!("REC attempt {:5.1} s   ({} saved this session)", ticks as f64 / crate::sim::TICK_RATE, attempts.recent.len()));
         ui.small("Create: reset kickoff   Triangle: ball cam   R3: rear view");
+        ui.small("Options or R: replay this attempt");
     });
     Ok(())
 }

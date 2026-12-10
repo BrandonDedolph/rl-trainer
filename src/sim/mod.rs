@@ -1,4 +1,7 @@
-//! SimPlugin: owns the RocketSim arena and steps it at a fixed 120 Hz.
+//! SimPlugin: owns the RocketSim arena and steps it at a fixed 120 Hz, and
+//! records every tick (`attempts`).
+
+pub mod attempts;
 
 use bevy::prelude::*;
 use rocketsim_rs::{
@@ -6,17 +9,23 @@ use rocketsim_rs::{
     sim::{Arena, BallState, CarConfig, CarControls, CarState, Team},
 };
 
-use rl_trainer::input::{TickInput, rl_dodge_controls};
+use rl_trainer::{
+    input::{TickInput, rl_dodge_controls},
+    record::{self, End, Frame, RawPad, Start},
+};
 
 use crate::{
     Settings,
     pad::{self, BevyPad},
+    view::{AppMode, ViewSet, ViewState},
 };
+use attempts::Attempts;
 
 pub const TICK_RATE: f64 = 120.0;
 /// A car moves at most ~20 uu per tick (2300 uu/s); a jump bigger than this is a reset.
 const TELEPORT_UU: f32 = 500.0;
 const MESH_DIR: &str = "collision_meshes";
+pub const CAR_BODY: &str = "Octane";
 
 pub struct SimPlugin;
 
@@ -26,18 +35,29 @@ impl Plugin for SimPlugin {
         assert!(has_meshes, "no collision meshes in ./{MESH_DIR}/soccar (see docs/BRIEF.md §5)");
         rocketsim_rs::init(Some(MESH_DIR), true);
 
-        let dodge_deadzone = app.world().resource::<Settings>().dodge_deadzone;
+        let settings = app.world().resource::<Settings>();
+        let mut sim = Sim::new(settings.dodge_deadzone);
+        let mut attempts = Attempts::new(sim.car_info(), settings.input_settings.clone());
+        attempts.begin(Start::Kickoff, sim.pads(), sim.start_frame());
         app.insert_resource(Time::<Fixed>::from_hz(TICK_RATE))
-            .insert_resource(Sim::new(dodge_deadzone))
-            .add_systems(FixedUpdate, step);
+            .insert_resource(sim)
+            .insert_resource(attempts)
+            .add_systems(FixedUpdate, step.run_if(in_state(AppMode::Live)))
+            .add_systems(Update, publish_view.in_set(ViewSet).run_if(in_state(AppMode::Live)));
     }
 }
 
 /// Car and ball state after one tick.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Snapshot {
     pub car: CarState,
     pub ball: BallState,
+}
+
+impl From<&Frame> for Snapshot {
+    fn from(f: &Frame) -> Self {
+        Self { car: (&f.car).into(), ball: (&f.ball).into() }
+    }
 }
 
 /// The arena plus the last two states, so rendering can interpolate between ticks.
@@ -55,6 +75,7 @@ pub struct Sim {
     pub teleports: u64,
     reset_was_down: bool,
     dodge_deadzone: f32,
+    car_config: CarConfig,
 }
 
 // SAFETY: rocketsim-rs marks Arena `Send` but not `Sync`. Every Arena method
@@ -75,12 +96,13 @@ impl Sim {
             arena,
             car_id,
             tick: 0,
-            prev: Snapshot { car: CarState::default(), ball: BallState::default() },
-            curr: Snapshot { car: CarState::default(), ball: BallState::default() },
+            prev: Snapshot::default(),
+            curr: Snapshot::default(),
             controls: CarControls::default(),
             teleports: 0,
             reset_was_down: false,
             dodge_deadzone,
+            car_config: car_cfg,
         };
         sim.reset_kickoff();
         sim
@@ -95,13 +117,50 @@ impl Sim {
 
     pub fn reset_kickoff(&mut self) {
         self.arena.pin_mut().reset_to_random_kickoff(None);
+        self.settle();
         // No interpolation across a teleport.
         self.curr = self.snapshot();
         self.prev = self.curr;
         self.teleports += 1;
     }
 
-    fn tick(&mut self, input: TickInput) {
+    /// After a reset: start the attempt the way a fresh arena would, so its
+    /// recording re-simulates exactly. The arena tick count restarts at 0
+    /// (RocketSim's ball-hit bookkeeping stores arena ticks; a reset clears
+    /// the car's hit record, so this changes nothing), and the car's hidden
+    /// last-tick wheel contact is that of its spawn, not of wherever it was
+    /// before the reset (see `record::resim::settle_after_reset`).
+    fn settle(&mut self) {
+        rl_trainer::record::resim::settle_after_reset(self.arena.pin_mut(), self.car_id);
+    }
+
+    pub fn car_info(&self) -> record::CarInfo {
+        record::CarInfo::new(CAR_BODY, &self.car_config)
+    }
+
+    pub fn pads(&self) -> Vec<record::Pad> {
+        record::resim::pads(&self.arena)
+    }
+
+    /// The current state as an attempt's first frame.
+    pub fn start_frame(&mut self) -> Frame {
+        self.frame(CarControls::default(), &TickInput::default(), RawPad::default())
+    }
+
+    fn frame(&mut self, controls: CarControls, input: &TickInput, raw: RawPad) -> Frame {
+        Frame {
+            tick: 0,
+            arena_tick: self.arena.get_tick_count(),
+            controls: controls.into(),
+            input: input.into(),
+            raw,
+            car: (&self.curr.car).into(),
+            ball: (&self.curr.ball).into(),
+        }
+    }
+
+    /// One tick. Returns its frame, and whether a goal reset the arena.
+    fn tick(&mut self, input: TickInput, raw: RawPad) -> (Frame, bool) {
         let on_ground = self.curr.car.is_on_ground;
         let controls = rl_dodge_controls(&input, self.controls.jump, on_ground, self.dodge_deadzone);
         self.controls = controls;
@@ -112,26 +171,63 @@ impl Sim {
         self.curr = self.snapshot();
         // A goal resets the arena to a kickoff inside `step`: no interpolation across it.
         let (p0, p1) = (self.prev.car.pos, self.curr.car.pos);
-        if (p1.x - p0.x).hypot(p1.y - p0.y).hypot(p1.z - p0.z) > TELEPORT_UU {
+        let teleported = (p1.x - p0.x).hypot(p1.y - p0.y).hypot(p1.z - p0.z) > TELEPORT_UU;
+        if teleported {
             self.prev = self.curr;
             self.teleports += 1;
+            self.settle();
         }
+        (self.frame(controls, &input, raw), teleported)
     }
 }
 
 /// One sim tick. The pad is read here, once per tick (brief §7).
-fn step(mut sim: ResMut<Sim>, settings: Res<Settings>, pads: Query<(&Gamepad, Option<&Name>)>) {
-    let controls = match pad::active(&pads) {
+fn step(
+    mut sim: ResMut<Sim>,
+    mut attempts: ResMut<Attempts>,
+    settings: Res<Settings>,
+    pads: Query<(&Gamepad, Option<&Name>)>,
+) {
+    let (input, raw) = match pad::active(&pads) {
         Some(gp) => {
             let pad = BevyPad(gp);
             let reset_down = settings.input.reset.pressed(&pad);
             if reset_down && !sim.reset_was_down {
+                attempts.end(End::Reset);
                 sim.reset_kickoff();
+                let (pads, first) = (sim.pads(), sim.start_frame());
+                attempts.begin(Start::Kickoff, pads, first);
             }
             sim.reset_was_down = reset_down;
-            settings.input.read(&pad)
+            (settings.input.read(&pad), settings.input.raw(&pad))
         }
-        None => TickInput::default(),
+        None => (TickInput::default(), RawPad::default()),
     };
-    sim.tick(controls);
+    let (frame, goal) = sim.tick(input, raw);
+    if goal {
+        attempts.end(End::Goal);
+        let pads = sim.pads();
+        attempts.begin(Start::GoalReset, pads, frame);
+    } else {
+        attempts.push(frame);
+    }
+}
+
+/// Live: show the sim, between its last two ticks.
+fn publish_view(
+    sim: Res<Sim>,
+    fixed: Res<Time<Fixed>>,
+    time: Res<Time>,
+    mut view: ResMut<ViewState>,
+    mut seen: Local<Option<u64>>,
+) {
+    if *seen != Some(sim.teleports) {
+        *seen = Some(sim.teleports);
+        view.cut(Vec::new());
+    }
+    view.prev = sim.prev;
+    view.curr = sim.curr;
+    // How far we are between the last two ticks.
+    view.alpha = fixed.overstep_fraction();
+    view.dt = time.delta_secs();
 }
