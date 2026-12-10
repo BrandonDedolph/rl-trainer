@@ -2204,3 +2204,188 @@ test drift_partial_steer
   seg 0.5 throttle 0.5 steer 0.4 handbrake
   seg 1.0 throttle 1
 end
+
+# ---------------------------------------------------------------- ball physics
+#
+# Deterministic ball and car-ball tests for physcmp (per-tick ball state and
+# touches in <test>.phys.csv). The ball is held at its start point during the
+# settle and gets its velocity and spin (rad/s) at "go". Ball-alone tests park
+# the car out of the way. Car-ball tests: the car faces +y at y -2500 and the
+# ball sits at y -1500, so the nose (≈74 uu ahead of the car's origin) meets
+# the ball (radius ≈92) after ≈834 uu; ball x offsets move the contact from
+# the centre of the nose (0) to off-centre (35) and the nose corner (70).
+# The Octane's roof is ≈56 uu above the car's origin at rest and the hitbox is
+# ≈14 uu forward of it, so a ball resting on the roof starts at (0, -2986, 152)
+# for a car at (0, -3000).
+
+test ball_drop_bounce
+  car 0 -4500 17 rot 0 90 0
+  ball 0 0 1200
+  seg 6.0
+end
+
+test ball_drop_lateral
+  car 0 -4500 17 rot 0 90 0
+  ball 0 0 600 vel 800 0 0
+  seg 5.0
+end
+
+test ball_drop_spin
+  car 0 -4500 17 rot 0 90 0
+  ball 0 0 600 angvel 0 6 0
+  seg 5.0
+end
+
+test ball_spin_air_z
+  car 0 -4500 17 rot 0 90 0
+  ball 0 0 1500 vel 300 0 0 angvel 0 0 6
+  seg 5.0
+end
+
+test ball_wall_bounce
+  car 0 -4500 17 rot 0 90 0
+  ball 3000 0 800 vel 2000 0 0
+  seg 4.0
+end
+
+test ball_wall_bounce_angled
+  car 0 -4500 17 rot 0 90 0
+  ball 2500 -1000 600 vel 1500 1000 400 angvel 0 0 3
+  seg 4.0
+end
+
+test ball_ceiling_bounce
+  car 0 -4500 17 rot 0 90 0
+  ball 0 0 1500 vel 300 0 1200
+  seg 5.0
+end
+
+test ball_roll_slow
+  car 0 -4500 17 rot 0 90 0
+  ball 0 -3000 93 vel 0 500 0
+  seg 5.0
+end
+
+test ball_roll_fast
+  car 0 -4500 17 rot 0 90 0
+  ball 0 -3000 93 vel 0 2000 0
+  seg 5.0
+end
+
+test ball_roll_spin_x
+  car 0 -4500 17 rot 0 90 0
+  ball 0 -3000 93 vel 0 1000 0 angvel 6 0 0
+  seg 5.0
+end
+
+test ball_roll_sidespin
+  car 0 -4500 17 rot 0 90 0
+  ball 0 -3000 93 vel 0 1000 0 angvel 0 0 6
+  seg 5.0
+end
+
+# ---------------------------------------------------------------- car-ball
+
+test ballhit_drive_500
+  car 0 -2500 17 rot 0 90 0 vel 0 500 0
+  ball 0 -1500 93
+  seg 3.0 throttle 1
+end
+
+test ballhit_drive_1000
+  car 0 -2500 17 rot 0 90 0 vel 0 1000 0
+  ball 0 -1500 93
+  seg 3.0 throttle 1
+end
+
+test ballhit_drive_1400
+  car 0 -2500 17 rot 0 90 0 vel 0 1400 0
+  ball 0 -1500 93
+  seg 3.0 throttle 1
+end
+
+test ballhit_boost_2200
+  car 0 -2500 17 rot 0 90 0 vel 0 2200 0
+  ball 0 -1500 93
+  seg 3.0 throttle 1 boost
+end
+
+test ballhit_drive_1000_off35
+  car 0 -2500 17 rot 0 90 0 vel 0 1000 0
+  ball 35 -1500 93
+  seg 3.0 throttle 1
+end
+
+test ballhit_drive_1000_corner70
+  car 0 -2500 17 rot 0 90 0 vel 0 1000 0
+  ball 70 -1500 93
+  seg 3.0 throttle 1
+end
+
+test ballhit_boost_2200_off35
+  car 0 -2500 17 rot 0 90 0 vel 0 2200 0
+  ball 35 -1500 93
+  seg 3.0 throttle 1 boost
+end
+
+test ballhit_boost_from_rest
+  car 0 -2500 17 rot 0 90 0
+  ball 0 -1500 93
+  seg 3.0 throttle 1 boost
+end
+
+# Jumps early: the car passes over the ball and only its wheels touch it.
+test ballhit_jump
+  car 0 -2500 17 rot 0 90 0 vel 0 1000 0
+  ball 0 -1500 93
+  seg 0.30 throttle 1
+  seg 0.20 throttle 1 jump
+  seg 2.5 throttle 1
+end
+
+# Jumps 0.15 s before the nose would reach the ball: hits it rising.
+test ballhit_jump_late
+  car 0 -2500 17 rot 0 90 0 vel 0 1000 0
+  ball 0 -1500 93
+  seg 0.55 throttle 1
+  seg 0.20 throttle 1 jump
+  seg 2.25 throttle 1
+end
+
+test ballhit_dodge_front
+  car 0 -2500 17 rot 0 90 0 vel 0 1000 0
+  ball 0 -1500 93
+  seg 0.30 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 0.05 throttle 1
+  seg 0.10 throttle 1 jump pitch -1
+  seg 2.5 throttle 1
+end
+
+test ballhit_dodge_diag
+  car 0 -2500 17 rot 0 90 0 vel 0 1000 0
+  ball 0 -1500 93
+  seg 0.30 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 0.05 throttle 1
+  seg 0.10 throttle 1 jump pitch -1 yaw 1
+  seg 2.5 throttle 1
+end
+
+test ballhit_dribble_carry
+  car 0 -3000 17 rot 0 90 0 vel 0 300 0
+  ball 0 -2986 152 vel 0 300 0
+  seg 4.0 throttle 0.1
+end
+
+test ballhit_rest_on_car
+  car 0 -3000 17 rot 0 90 0
+  ball 0 -2986 152
+  seg 4.0
+end
+
+test ballhit_drop_on_roof
+  car 0 -3000 17 rot 0 90 0
+  ball 0 -2986 500
+  seg 4.0
+end
