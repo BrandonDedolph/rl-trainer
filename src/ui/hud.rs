@@ -77,7 +77,7 @@ fn hud(mut contexts: EguiContexts, sim: Res<Sim>, stats: Res<FrameStats>, cam: Q
             if ball_cam { "ball" } else { "car" }
         ));
         ui.separator();
-        ui.small("Create: reset kickoff   △: ball cam   R3: rear view");
+        ui.small("Create: reset kickoff   Triangle: ball cam   R3: rear view");
     });
     Ok(())
 }
