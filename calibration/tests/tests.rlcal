@@ -14,6 +14,14 @@
 #                 [ballcam on|off]
 #   end
 #
+# More keywords:
+#     kickoff diag_right|diag_left|offcenter_right|offcenter_left|center
+#         RL's kickoff setup: car at that blue spawn (rot 0 yaw 0, z 17), ball
+#         at rest on the centre spot, boost 33.3 and settle 3.0 (the countdown:
+#         car held, no input). The first segment's first tick is "go".
+#     boost AMOUNT            # 0..100 at go, then used normally (default: kept full)
+#     seg Nt ...              # a segment of exactly N physics ticks (120 Hz)
+#
 # `aim` steers toward a world point using the car's own frame, so it keeps
 # working on walls and the ceiling. The ball defaults to a far corner.
 
@@ -2447,4 +2455,44 @@ test ball_backwall_ramp_roll
   car 0 -4500 17 rot 0 90 0
   ball 1100 4000 93 vel 0 2000 0
   seg 2.5
+end
+
+# ---------------------------------------------------------------- speedflip capture (manual)
+# The player speedflips; RLCal records their input and the car every physics
+# tick. 20 kickoffs per spawn, each after the 3 s countdown (car held, input
+# ignored). See calibration/tests/SPEEDFLIP_CAPTURE.md.
+
+test speedflip_manual_diag_right
+  kickoff diag_right
+  ballcam on
+  repeat 20
+  seg 3.5 manual
+end
+
+test speedflip_manual_diag_left
+  kickoff diag_left
+  ballcam on
+  repeat 20
+  seg 3.5 manual
+end
+
+test speedflip_manual_offcenter_right
+  kickoff offcenter_right
+  ballcam on
+  repeat 20
+  seg 3.5 manual
+end
+
+test speedflip_manual_offcenter_left
+  kickoff offcenter_left
+  ballcam on
+  repeat 20
+  seg 3.5 manual
+end
+
+test speedflip_manual_center
+  kickoff center
+  ballcam on
+  repeat 20
+  seg 3.5 manual
 end

@@ -42,6 +42,9 @@ struct Recording {
     air_sens: f32,
     /// The dodge deadzone the game used (the PRI copy is the live one).
     dodge_deadzone: f32,
+    /// RLCal kept the tank full (the default). Tests with their own start
+    /// boost (`boost`, `kickoff`) let the game use it up instead.
+    full_boost: bool,
 }
 
 fn load(path: &Path) -> Recording {
@@ -60,7 +63,7 @@ fn load(path: &Path) -> Recording {
         .collect();
     // The first row is read in the "go" tick before the recorder applies the
     // test's start velocities; the run starts from the second.
-    let rows = rows.into_iter().skip(1).collect();
+    let rows: Vec<HashMap<String, f32>> = rows.into_iter().skip(1).collect();
     let name = path.file_name().unwrap().to_string_lossy().trim_end_matches(".phys.csv").to_owned();
     let frames = path.with_file_name(format!("{name}.csv"));
     let setting = |key: &str| {
@@ -71,7 +74,9 @@ fn load(path: &Path) -> Recording {
     let steer_sens = setting("steering_sensitivity").expect("steering_sensitivity in the frame log header");
     let air_sens = setting("air_sensitivity").expect("air_sensitivity in the frame log header");
     let dodge_deadzone = setting("dodge_threshold_pri").expect("dodge_threshold_pri in the frame log header");
-    Recording { name, rows, steer_sens, air_sens, dodge_deadzone }
+    // boost_amount is the game's 0..1 (-1 when unavailable).
+    let full_boost = rows.iter().all(|r| r.get("boost_amount").is_none_or(|b| *b < 0.0 || *b > 0.99));
+    Recording { name, rows, steer_sens, air_sens, dodge_deadzone, full_boost }
 }
 
 fn v3(r: &HashMap<String, f32>, a: &str, b: &str, c: &str) -> Vec3 {
@@ -152,7 +157,7 @@ impl Sim {
         s.set_ball(first);
         let mut st = s.state();
         set_kinematics(&mut st, first);
-        st.boost = 100.0;
+        st.boost = if rec.full_boost { 100.0 } else { first["boost_amount"] * 100.0 };
         s.arena.pin_mut().set_car(car, st).unwrap();
         s
     }
@@ -177,10 +182,12 @@ impl Sim {
     fn step(&mut self, rec: &Recording, row: &HashMap<String, f32>) {
         let c = controls(rec, row, self.prev_jump, self.state().is_on_ground);
         self.prev_jump = c.jump;
-        // The recorder keeps boost full.
-        let mut st = self.state();
-        st.boost = 100.0;
-        self.arena.pin_mut().set_car(self.car, st).unwrap();
+        // The recorder keeps boost full, unless the test has its own.
+        if rec.full_boost {
+            let mut st = self.state();
+            st.boost = 100.0;
+            self.arena.pin_mut().set_car(self.car, st).unwrap();
+        }
         self.arena.pin_mut().set_car_controls(self.car, c).unwrap();
         self.arena.pin_mut().step(1);
     }
@@ -360,6 +367,9 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
     for i in 0..rows.len() - 1 {
         let mut st = sim.state();
         set_kinematics(&mut st, &rows[i]);
+        if !rec.full_boost {
+            st.boost = rows[i]["boost_amount"] * 100.0;
+        }
         sim.arena.pin_mut().set_car(sim.car, st).unwrap();
         if ball_moves {
             sim.set_ball(&rows[i]);

@@ -77,6 +77,9 @@ void rot_axes(const Rotator& r, V3& fwd, V3& right, V3& up) {
 // since it uses the car's own frame).
 struct Segment {
     float duration = 0;
+    // `seg <N>t`: the segment lasts N physics ticks (input-hook calls)
+    // instead of `duration` seconds; -1 when timed in seconds.
+    int ticks = -1;
     float throttle = 0, steer = 0, pitch = 0, yaw = 0, roll = 0;
     bool boost = false, jump = false, handbrake = false;
     std::optional<V3> aim;
@@ -109,7 +112,29 @@ struct Test {
     // Input setting overrides (steering_sensitivity, air_sensitivity,
     // dodge_threshold, deadzone), written by reflection every tick.
     std::map<std::string, float> input;
+    // `boost <0..100>`: the boost the run starts with, not refilled during it.
+    // Without it the tank is kept full.
+    std::optional<float> boost;
+    // `repeat N`: run the test N times in a row, recorded as <name>_01.. .
+    int repeat = 1;
 };
+
+// Rocket League's soccar kickoff spawns for blue (RLBot wiki "Useful Game
+// Values"; the same table as RocketSim's CAR_SPAWN_LOCATIONS_SOCCAR and
+// rl_trainer::kickoff::Spawn): x, y, yaw in degrees. Blue faces +y, so its
+// right is -x.
+struct KickoffSpawn {
+    const char* name;
+    float x, y, yaw;
+};
+constexpr KickoffSpawn kKickoffSpawns[] = {
+    {"diag_right", -2048, -2560, 45},  {"diag_left", 2048, -2560, 135},
+    {"offcenter_right", -256, -3840, 90}, {"offcenter_left", 256, -3840, 90},
+    {"center", 0, -4608, 90},
+};
+constexpr float kKickoffBoost = 100.0f / 3.0f;  // RL and RocketSim: a third of a tank
+constexpr float kBallRestZ = 93.15f;             // RocketSim's BALL_REST_Z
+constexpr float kCountdown = 3.0f;               // RL's kickoff countdown, seconds
 
 std::string trim(const std::string& s) {
     const auto b = s.find_first_not_of(" \t\r\n");
@@ -164,6 +189,28 @@ std::vector<Test> parse_tests(std::istream& in, std::string& err) {
             cur->ballcam = v == "on";
         }
         else if (kw == "settle") { if (!(ss >> cur->settle)) return fail("bad settle"); }
+        else if (kw == "repeat") {
+            if (!(ss >> cur->repeat) || cur->repeat < 1 || cur->repeat > 999) return fail("repeat 1..999");
+        }
+        else if (kw == "boost") {
+            float b;
+            if (!(ss >> b) || b < 0 || b > 100) return fail("boost 0..100");
+            cur->boost = b;
+        }
+        else if (kw == "kickoff") {
+            // A kickoff as RL sets one up: car at the spawn on its wheels, ball
+            // at rest on the centre spot, kickoff boost, and the 3 s countdown
+            // as the settle (car held in place, no input acting). The first
+            // scripted tick is "go". Later lines can override any of it.
+            std::string name; ss >> name;
+            auto it = std::find_if(std::begin(kKickoffSpawns), std::end(kKickoffSpawns),
+                                   [&](const KickoffSpawn& k) { return name == k.name; });
+            if (it == std::end(kKickoffSpawns)) return fail("unknown kickoff spawn '" + name + "'");
+            cur->car = Body{{it->x, it->y, 17}, {0, it->yaw, 0}, {}, {}};
+            cur->ball = Body{{0, 0, kBallRestZ}, {}, {}, {}};
+            cur->boost = kKickoffBoost;
+            cur->settle = kCountdown;
+        }
         else if (kw == "camera") {
             std::string k; float v;
             while (ss >> k) {
@@ -188,7 +235,18 @@ std::vector<Test> parse_tests(std::istream& in, std::string& err) {
         }
         else if (kw == "seg") {
             Segment s;
-            if (!(ss >> s.duration)) return fail("seg needs a duration");
+            std::string dur;
+            if (!(ss >> dur)) return fail("seg needs a duration");
+            try {
+                if (dur.back() == 't') {
+                    s.ticks = std::stoi(dur.substr(0, dur.size() - 1));
+                    if (s.ticks < 0) return fail("bad tick count");
+                } else {
+                    s.duration = std::stof(dur);
+                }
+            } catch (...) {
+                return fail("bad seg duration '" + dur + "'");
+            }
             std::string k;
             while (ss >> k) {
                 bool ok = true;
@@ -252,6 +310,7 @@ class RLCal final : public BakkesMod::Plugin::BakkesModPlugin {
     float phase_start_ = 0;   // game time (s) the phase began
     size_t seg_ = 0;
     float seg_start_ = 0;
+    long seg_ticks_ = 0;       // input-hook calls in this segment so far
     bool ballcam_release_pending_ = false;
     int ballcam_retry_ticks_ = 0;
     ControllerInput last_input_{};
@@ -409,6 +468,19 @@ private:
             }
         }
         if (queue_.empty()) { status("error: no tests"); return; }
+        // Expand `repeat`: one recording per run.
+        std::vector<Test> expanded;
+        for (const Test& t : queue_) {
+            if (t.repeat <= 1) { expanded.push_back(t); continue; }
+            for (int k = 1; k <= t.repeat; ++k) {
+                Test c = t;
+                char suffix[8];
+                std::snprintf(suffix, sizeof suffix, "_%02d", k);
+                c.name += suffix;
+                expanded.push_back(c);
+            }
+        }
+        queue_ = std::move(expanded);
         run_dir_ = data_dir() / "runs" / timestamp();
         fs::create_directories(run_dir_);
         queue_pos_ = 0;
@@ -941,7 +1013,10 @@ private:
         ++ticks_;
 
         BoostWrapper boost = car.GetBoostComponent();
-        if (!boost.IsNull()) boost.SetCurrentBoostAmount(1.0f);
+        // A test's own start boost is set while it settles and then left to
+        // the game; otherwise the tank is kept full.
+        if (!boost.IsNull() && (!test().boost || phase_ == Phase::Settle))
+            boost.SetCurrentBoostAmount(test().boost ? *test().boost / 100.0f : 1.0f);
         apply_input_overrides(car);
 
         ControllerInput in{};
@@ -957,14 +1032,20 @@ private:
                 phase_start_ = now;
                 seg_ = 0;
                 seg_start_ = now;
+                seg_ticks_ = 0;
                 apply_segment_start(car);
             }
         } else {
-            while (seg_ < test().segments.size() && now - seg_start_ >= test().segments[seg_].duration) {
-                seg_start_ += test().segments[seg_].duration;
+            while (seg_ < test().segments.size()) {
+                const Segment& cur = test().segments[seg_];
+                const bool done = cur.ticks >= 0 ? seg_ticks_ >= cur.ticks : now - seg_start_ >= cur.duration;
+                if (!done) break;
+                seg_start_ = cur.ticks >= 0 ? now : seg_start_ + cur.duration;
+                seg_ticks_ = 0;
                 ++seg_;
                 if (seg_ < test().segments.size()) apply_segment_start(car);
             }
+            ++seg_ticks_;
             if (seg_ >= test().segments.size()) {
                 *input = ControllerInput{};
                 last_input_ = *input;
@@ -1125,6 +1206,16 @@ private:
         canvas.SetPosition(Vector2F{40, 40});
         canvas.DrawString("RLCal " + std::string(phase_ == Phase::Settle ? "settle " : "REC ") +
                           test().name, 2.0f, 2.0f);
+        // A kickoff-style countdown, so a player driving a `manual` test can
+        // time "go" as in a real kickoff (3, 2, 1, then GO with the recording).
+        if (phase_ == Phase::Settle && phase_start_ >= 0) {
+            const float left = test().settle - (car.GetWorldInfo().GetTimeSeconds() - phase_start_);
+            canvas.SetPosition(Vector2F{40, 90});
+            canvas.DrawString(std::to_string(std::max(1, static_cast<int>(std::ceil(left)))), 6.0f, 6.0f);
+        } else if (phase_ == Phase::Run && car.GetWorldInfo().GetTimeSeconds() - phase_start_ < 0.5f) {
+            canvas.SetPosition(Vector2F{40, 90});
+            canvas.DrawString("GO", 6.0f, 6.0f);
+        }
 
         if (frames_ == 0) header(cam, canvas, car);
         ++frames_;
