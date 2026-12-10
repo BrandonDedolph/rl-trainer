@@ -8,6 +8,10 @@
 //!   flip, then the coached one (the lowest mean time to ball under human
 //!   timing and stick error, `labs::speedflip::robust`); prints both for
 //!   src/labs/speedflip/ideal.rs with their robustness
+//!   (`--user-style`: only flips in the user's style, stick away from the
+//!   flip with air roll toward it held at the dodge)
+//! - `cargo run --release --bin speedflip -- --ticks`: the pinned flips' times
+//!   to ball (`PINNED_TICKS` in src/labs/speedflip/ideal.rs)
 //! - `cargo run --release --bin speedflip -- --robust`: robustness and
 //!   tolerance windows of the pinned flips
 //! - `cargo run --release --bin speedflip -- --rlcal`: the same scripts as
@@ -91,8 +95,19 @@ fn params_code(p: &SpeedflipParams) -> String {
     p.code()
 }
 
-/// The spawns that have to be searched: mirrored ones follow by symmetry.
-const SEARCHED: [Spawn; 3] = [Spawn::DiagonalRight, Spawn::OffCenterRight, Spawn::Center];
+/// The cases searched: the right-hand spawns and the centre both ways, and
+/// the user's left flip from the left-hand spawns (RocketSim isn't exactly
+/// mirror-symmetric, and a flip near the landing limit can cross it when
+/// mirrored). The rest are mirror images (`ideal::PINNED`).
+const SEARCHED: [(Spawn, Side); 7] = [
+    (Spawn::Center, Side::Left),
+    (Spawn::DiagonalRight, Side::Left),
+    (Spawn::DiagonalRight, Side::Right),
+    (Spawn::DiagonalLeft, Side::Left),
+    (Spawn::OffCenterRight, Side::Left),
+    (Spawn::OffCenterRight, Side::Right),
+    (Spawn::OffCenterLeft, Side::Left),
+];
 /// The search holds the first wheel's landing to this many degrees off flat.
 const LANDING_DEG: f32 = 20.0;
 /// Error samples the coached search optimizes over, and the (different) ones
@@ -160,10 +175,12 @@ fn main() {
         let n = flag(&args, "--samples").unwrap_or(48);
         let cfg = MetricsConfig { max_landing_deg: flag(&args, "--max-landing").unwrap_or(LANDING_DEG), ..cfg };
         let errors = robust::samples(n, robust::HUMAN, SEARCH_SEED);
-        for (spawn, side) in SEARCHED.iter().flat_map(|&spawn| [Side::Left, Side::Right].map(|side| (spawn, side))) {
-            if spawn == Spawn::Center && side == Side::Right {
-                continue; // centre-left mirrored
-            }
+        // --user-style: the user's flip (stick away from the flip side, air
+        // roll toward it held at the dodge).
+        let user_style = args.iter().any(|a| a == "--user-style");
+        let allowed: &dyn Fn(&SpeedflipParams) -> bool =
+            if user_style { &|p: &SpeedflipParams| p.roll_at_dodge() && p.dodge_angle_deg < 0.0 } else { &|_| true };
+        for (spawn, side) in SEARCHED {
             let name = format!("{} {}", spawn.name(), side.name());
             if only.as_ref().is_some_and(|o| !name.starts_with(o.as_str())) {
                 continue;
@@ -176,9 +193,13 @@ fn main() {
                 coached(spawn, side),
                 starting_point(side),
                 SpeedflipParams { side, ..ideal(Spawn::Center, Side::Left) },
+                SpeedflipParams { side, ..coached(Spawn::Center, Side::Left) },
             ];
-            let mut fast: Vec<(SpeedflipParams, f32)> =
-                starts.iter().map(|&s| run.optimize(s, rounds, &dims(), &[], &|_| true)).collect();
+            let mut fast: Vec<(SpeedflipParams, f32)> = starts
+                .iter()
+                .filter(|s| allowed(s))
+                .map(|&s| run.optimize(s, rounds, &dims(), &[], allowed))
+                .collect();
             fast.sort_by(|a, b| a.1.total_cmp(&b.1));
             let (best, best_t) = fast[0];
             println!("{name}: fastest {:.1} ms ({:.0} s)\n  {}", best_t * TICK_MS, t0.elapsed().as_secs_f32(), best.code());
@@ -187,8 +208,8 @@ fn main() {
                 .iter()
                 .take(2)
                 .map(|&(s, _)| {
-                    let (p, _) = run.optimize(s, rounds, &robust::coarse_dims(), &errors, &|_| true);
-                    run.optimize(p, 2, &dims(), &errors, &|_| true)
+                    let (p, _) = run.optimize(s, rounds, &robust::coarse_dims(), &errors, allowed);
+                    run.optimize(p, 2, &dims(), &errors, allowed)
                 })
                 .collect();
             rob.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -204,12 +225,33 @@ fn main() {
         return;
     }
 
+    if args.iter().any(|a| a == "--ticks") {
+        // PINNED_TICKS for src/labs/speedflip/ideal.rs.
+        for spawn in Spawn::ALL {
+            for side in [Side::Left, Side::Right] {
+                let t = |p: SpeedflipParams| {
+                    let (arena, car) = kickoff_arena(spawn, &controls);
+                    analyze(&attempt(&arena, car, &p, &map), &cfg).contact.map_or(0, |c| c.ticks)
+                };
+                println!("    (Spawn::{spawn:?}, Side::{side:?}, {}, {}),", t(ideal(spawn, side)), t(coached(spawn, side)));
+            }
+        }
+        return;
+    }
+
     if args.iter().any(|a| a == "--robust") {
         let cfg = MetricsConfig { max_landing_deg: LANDING_DEG, ..cfg };
-        for (spawn, side) in SEARCHED.iter().flat_map(|&spawn| [Side::Left, Side::Right].map(|side| (spawn, side))) {
-            let run = Runner { spawn, controls: &controls, map: &map, cfg: &cfg, threads };
-            println!("{} {}", spawn.name(), side.name());
-            report(&run, &[("fastest", ideal(spawn, side)), ("coached", coached(spawn, side))]);
+        let only: Option<String> = flag(&args, "--only");
+        for spawn in Spawn::ALL {
+            for side in [Side::Left, Side::Right] {
+                let name = format!("{} {}", spawn.name(), side.name());
+                if only.as_ref().is_some_and(|o| !name.starts_with(o.as_str())) {
+                    continue;
+                }
+                let run = Runner { spawn, controls: &controls, map: &map, cfg: &cfg, threads };
+                println!("{name}");
+                report(&run, &[("fastest", ideal(spawn, side)), ("coached", coached(spawn, side))]);
+            }
         }
         return;
     }
