@@ -14,6 +14,8 @@ use crate::{
 };
 
 pub const TICK_RATE: f64 = 120.0;
+/// A car moves at most ~20 uu per tick (2300 uu/s); a jump bigger than this is a reset.
+const TELEPORT_UU: f32 = 500.0;
 const MESH_DIR: &str = "collision_meshes";
 
 pub struct SimPlugin;
@@ -48,6 +50,9 @@ pub struct Sim {
     pub curr: Snapshot,
     /// Controls applied on the last tick (for the debug panel).
     pub controls: CarControls,
+    /// Bumped whenever the car is teleported (kickoff reset, goal reset), so
+    /// the camera can start over instead of smoothing across the jump.
+    pub teleports: u64,
     reset_was_down: bool,
     dodge_deadzone: f32,
 }
@@ -73,6 +78,7 @@ impl Sim {
             prev: Snapshot { car: CarState::default(), ball: BallState::default() },
             curr: Snapshot { car: CarState::default(), ball: BallState::default() },
             controls: CarControls::default(),
+            teleports: 0,
             reset_was_down: false,
             dodge_deadzone,
         };
@@ -92,6 +98,7 @@ impl Sim {
         // No interpolation across a teleport.
         self.curr = self.snapshot();
         self.prev = self.curr;
+        self.teleports += 1;
     }
 
     fn tick(&mut self, input: TickInput) {
@@ -103,6 +110,12 @@ impl Sim {
         self.tick += 1;
         self.prev = self.curr;
         self.curr = self.snapshot();
+        // A goal resets the arena to a kickoff inside `step`: no interpolation across it.
+        let (p0, p1) = (self.prev.car.pos, self.curr.car.pos);
+        if (p1.x - p0.x).hypot(p1.y - p0.y).hypot(p1.z - p0.z) > TELEPORT_UU {
+            self.prev = self.curr;
+            self.teleports += 1;
+        }
     }
 }
 

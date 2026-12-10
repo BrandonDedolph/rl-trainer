@@ -46,6 +46,8 @@ pub struct RlCamera {
     chassis: ChassisSpring,
     swivel: Vec2,
     ball_cam_was_down: bool,
+    /// `Sim::teleports` when the camera last started over.
+    teleports: u64,
 }
 
 /// Horizontal FOV (degrees) for a view of `aspect` -> Bevy's vertical FOV (radians).
@@ -136,6 +138,13 @@ fn update_camera(
     let loc = swap_yz(car.translation);
     let rot = Rot::from_axes(swap_yz(car.rotation * Vec3::X), swap_yz(car.rotation * Vec3::Z), up);
     let vel = vel(c0).lerp(vel(c1), a);
+    // After a reset the game's camera starts fresh behind the car; don't
+    // carry smoothing (or chassis bounce) across the teleport.
+    if cam.teleports != sim.teleports {
+        cam.teleports = sim.teleports;
+        cam.model = None;
+        cam.chassis.reset();
+    }
     // The game's chassis spring runs on the rendered car each frame too.
     let chassis = cam.chassis.update(loc, rot, vel, dt);
     let sample = CarSample {
