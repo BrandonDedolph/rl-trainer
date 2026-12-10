@@ -24,6 +24,9 @@
 #include "bakkesmod/wrappers/GameObject/CameraWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarComponent/BoostWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarComponent/JumpComponentWrapper.h"
+#include "bakkesmod/wrappers/GameObject/CarComponent/VehicleSimWrapper.h"
+#include "bakkesmod/wrappers/GameObject/CarComponent/WheelWrapper.h"
+#include "bakkesmod/wrappers/arraywrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarWrapper.h"
 #include "bakkesmod/wrappers/GameObject/PriWrapper.h"
 #include "bakkesmod/wrappers/PlayerControllerWrapper.h"
@@ -256,6 +259,7 @@ class RLCal final : public BakkesMod::Plugin::BakkesModPlugin {
     long frames_ = 0;
     std::chrono::steady_clock::time_point wall_start_;
     std::string rows_;         // CSV body, written when the test ends
+    std::string phys_;         // per-physics-tick rows (<test>.phys.csv)
     std::optional<ProfileCameraSettings> saved_camera_;  // player's, restored at the end
 
     // GetGameEventAsServer() is null in freeplay on current builds;
@@ -790,6 +794,7 @@ private:
         restore_input();
         phase_ = Phase::Idle;
         rows_.clear();
+        phys_.clear();
         status(why);
     }
 
@@ -803,6 +808,7 @@ private:
         frames_ = 0;
         ballcam_retry_ticks_ = 0;
         rows_.clear();
+        phys_.clear();
         mark_ = NAN;
         apply_camera_overrides();
         wall_start_ = std::chrono::steady_clock::now();
@@ -907,6 +913,7 @@ private:
             if (s.ballcam) drive_ballcam(car, *s.ballcam);
             if (s.manual) {  // keep and record what the game produced
                 last_input_ = *input;
+                log_physics(car, ball, *input);
                 return;
             }
             in.Throttle = s.throttle;
@@ -938,6 +945,63 @@ private:
         }
         *input = in;
         last_input_ = in;
+        if (phase_ == Phase::Run) log_physics(car, ball, in);
+    }
+
+    static constexpr const char* kPhysHeader =
+        "tick,t_s,seg,rb_time,"
+        "x,y,z,qx,qy,qz,qw,vx,vy,vz,avx,avy,avz,"
+        "bx,by,bz,bvx,bvy,bvz,bavx,bavy,bavz,"
+        "throttle,steer,pitch,yaw,roll,dodge_fwd,dodge_strafe,jump,boost,handbrake,"
+        "on_ground,wheels,jumped,double_jumped,supersonic,boost_amount,"
+        "vs_throttle,vs_steer,vs_brake,vs_handbrake";
+
+    // One row per physics tick, read in SetVehicleInput: the car and ball as
+    // the hook sees them and the input this tick is given. Full float
+    // precision from the rigid-body state; per-wheel contact, suspension,
+    // spin and steer angle follow.
+    void log_physics(CarWrapper& car, BallWrapper& ball, const ControllerInput& in) {
+        char b[1024];
+        RBState r = car.GetRBState();
+        RBState br{};
+        if (!ball.IsNull()) br = ball.GetRBState();
+        const float now = car.GetWorldInfo().GetTimeSeconds();
+        BoostWrapper boost = car.GetBoostComponent();
+        VehicleSimWrapper vs = car.GetVehicleSim();
+        std::snprintf(b, sizeof b,
+            "%ld,%.6f,%d,%.6f,"
+            "%.4f,%.4f,%.4f,%.7f,%.7f,%.7f,%.7f,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,"
+            "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,"
+            "%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%d,%d,%d,"
+            "%d,%d,%d,%d,%d,%.4f,"
+            "%.5f,%.5f,%.5f,%.5f",
+            ticks_, now - phase_start_, static_cast<int>(seg_), r.Time,
+            r.Location.X, r.Location.Y, r.Location.Z, r.Quaternion.X, r.Quaternion.Y, r.Quaternion.Z,
+            r.Quaternion.W, r.LinearVelocity.X, r.LinearVelocity.Y, r.LinearVelocity.Z,
+            r.AngularVelocity.X, r.AngularVelocity.Y, r.AngularVelocity.Z,
+            br.Location.X, br.Location.Y, br.Location.Z, br.LinearVelocity.X, br.LinearVelocity.Y,
+            br.LinearVelocity.Z, br.AngularVelocity.X, br.AngularVelocity.Y, br.AngularVelocity.Z,
+            in.Throttle, in.Steer, in.Pitch, in.Yaw, in.Roll, in.DodgeForward, in.DodgeStrafe,
+            static_cast<int>(in.Jump), static_cast<int>(in.ActivateBoost), static_cast<int>(in.Handbrake),
+            car.IsOnGround() ? 1 : 0, car.GetNumWheelWorldContacts(), car.GetbJumped() ? 1 : 0,
+            car.GetbDoubleJumped() ? 1 : 0, car.GetbSuperSonic() ? 1 : 0,
+            boost.IsNull() ? -1.0f : boost.GetCurrentBoostAmount(),
+            vs.IsNull() ? NAN : vs.GetOutputThrottle(), vs.IsNull() ? NAN : vs.GetOutputSteer(),
+            vs.IsNull() ? NAN : vs.GetOutputBrake(), vs.IsNull() ? NAN : vs.GetOutputHandbrake());
+        std::string line(b);
+        if (!vs.IsNull()) {
+            ArrayWrapper<WheelWrapper> wheels = vs.GetWheels();
+            for (int i = 0; i < 4; ++i) {
+                if (i >= wheels.Count()) { line += ",nan,nan,nan,nan,nan,nan"; continue; }
+                WheelWrapper w = wheels.Get(i);
+                WheelContactData c = w.GetContact();
+                std::snprintf(b, sizeof b, ",%d,%.4f,%.4f,%.5f,%.5f,%.4f", c.bHasContact ? 1 : 0,
+                              w.GetSuspensionDistance(), w.GetSpinSpeed(), w.GetSteer2(),
+                              w.GetFrictionCurveInput(), c.Normal.Z);
+                line += b;
+            }
+        }
+        phys_ += line + "\n";
     }
 
     void apply_segment_start(CarWrapper&) {
@@ -1027,6 +1091,17 @@ private:
         std::ofstream out(run_dir_ / (test().name + ".csv"), std::ios::trunc);
         out << rows_;
         rows_.clear();
+        std::ofstream ph(run_dir_ / (test().name + ".phys.csv"), std::ios::trunc);
+        CarWrapper car = gameWrapper->GetLocalCar();
+        ph << "# test=" << test().name << "\n";
+        if (!car.IsNull()) ph << "# body=" << car.GetLoadoutBody() << "\n";
+        ph << "# state as read in SetVehicleInput, before this tick's input; quaternion is the rigid body's\n"
+           << kPhysHeader;
+        for (int i = 0; i < 4; ++i)
+            ph << ",w" << i << "_contact,w" << i << "_susp,w" << i << "_spin,w" << i << "_steer,w" << i
+               << "_fric,w" << i << "_nz";
+        ph << "\n" << phys_;
+        phys_.clear();
     }
 };
 

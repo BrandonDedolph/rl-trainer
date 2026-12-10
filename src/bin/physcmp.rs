@@ -1,0 +1,290 @@
+//! Compare RocketSim against per-tick physics recorded in Rocket League by
+//! RLCal (`<test>.phys.csv`, see calibration/plugin).
+//!
+//! Each row holds the car's rigid-body state as the game's SetVehicleInput
+//! hook saw it (before that tick's physics) and the input it was given. For
+//! every recording this replays the same inputs through RocketSim twice:
+//!
+//! - open loop: start from the first recorded state and never correct it, so
+//!   the error is how far the trainer's car would end up from the game's;
+//! - one step: put RocketSim in the recorded state before every tick, so the
+//!   error is the model's own mistake on that tick, which can be traced to
+//!   a mechanic (handbrake, steering, suspension...).
+//!
+//! Run from the repo root:
+//! `cargo run --release --bin physcmp -- <run dir or .phys.csv>... [--ticks]`
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use rl_trainer::input::quantize;
+use rocketsim_rs::{
+    math::{RotMat, Vec3},
+    sim::{Arena, BallState, CarConfig, CarControls, CarState, Team},
+};
+
+const MESH_DIR: &str = "collision_meshes";
+
+struct Recording {
+    name: String,
+    rows: Vec<HashMap<String, f32>>,
+    /// Steering and aerial sensitivity the game applied (from the frame log's
+    /// `# input` header); the recorded input is before sensitivity.
+    steer_sens: f32,
+    air_sens: f32,
+}
+
+fn load(path: &Path) -> Recording {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut lines = text.lines().filter(|l| !l.starts_with('#'));
+    let header: Vec<String> = lines.next().unwrap_or_default().split(',').map(str::to_owned).collect();
+    let rows = lines
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            header
+                .iter()
+                .zip(l.split(','))
+                .map(|(h, v)| (h.clone(), v.trim().parse::<f32>().unwrap_or(f32::NAN)))
+                .collect()
+        })
+        .collect();
+    let name = path.file_name().unwrap().to_string_lossy().trim_end_matches(".phys.csv").to_owned();
+    let frames = path.with_file_name(format!("{name}.csv"));
+    let setting = |key: &str| {
+        let text = std::fs::read_to_string(&frames).ok()?;
+        let line = text.lines().find(|l| l.starts_with("# input"))?;
+        line.split_whitespace().find_map(|kv| kv.strip_prefix(key)?.strip_prefix('=')?.parse().ok())
+    };
+    let steer_sens = setting("steering_sensitivity").expect("steering_sensitivity in the frame log header");
+    let air_sens = setting("air_sensitivity").expect("air_sensitivity in the frame log header");
+    Recording { name, rows, steer_sens, air_sens }
+}
+
+fn v3(r: &HashMap<String, f32>, a: &str, b: &str, c: &str) -> Vec3 {
+    Vec3::new(r[a], r[b], r[c])
+}
+
+/// Rotation matrix columns (forward, right, up) from the rigid body's quaternion.
+fn rot_from_quat(x: f32, y: f32, z: f32, w: f32) -> RotMat {
+    let rot = |v: [f32; 3]| {
+        // v' = v + 2w(q x v) + 2 q x (q x v)
+        let q = [x, y, z];
+        let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let t = cross(q, v).map(|c| 2.0 * c);
+        let u = cross(q, t);
+        Vec3::new(v[0] + w * t[0] + u[0], v[1] + w * t[1] + u[1], v[2] + w * t[2] + u[2])
+    };
+    RotMat { forward: rot([1.0, 0.0, 0.0]), right: rot([0.0, 1.0, 0.0]), up: rot([0.0, 0.0, 1.0]) }
+}
+
+fn rot_of(r: &HashMap<String, f32>) -> RotMat {
+    rot_from_quat(r["qx"], r["qy"], r["qz"], r["qw"])
+}
+
+/// The controls RocketSim gets for a recorded row: quantized, then scaled by
+/// sensitivity as the game does (see `rl_trainer::input`).
+fn controls(rec: &Recording, r: &HashMap<String, f32>) -> CarControls {
+    let sens = |v: f32, s: f32| (quantize(v) * s).clamp(-1.0, 1.0);
+    CarControls {
+        throttle: quantize(r["throttle"]),
+        steer: sens(r["steer"], rec.steer_sens),
+        pitch: sens(r["pitch"], rec.air_sens),
+        yaw: sens(r["yaw"], rec.air_sens),
+        roll: sens(r["roll"], rec.air_sens),
+        jump: r["jump"] != 0.0,
+        boost: r["boost"] != 0.0,
+        handbrake: r["handbrake"] != 0.0,
+    }
+}
+
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z)
+}
+fn len(a: Vec3) -> f32 {
+    (a.x * a.x + a.y * a.y + a.z * a.z).sqrt()
+}
+fn dot(a: Vec3, b: Vec3) -> f32 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+/// Angle in degrees between two orientations.
+fn angle_between(a: &RotMat, b: &RotMat) -> f32 {
+    let tr = dot(a.forward, b.forward) + dot(a.right, b.right) + dot(a.up, b.up);
+    ((tr - 1.0) / 2.0).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+struct Sim {
+    arena: rocketsim_rs::cxx::UniquePtr<Arena>,
+    car: u32,
+}
+
+impl Sim {
+    fn new(first: &HashMap<String, f32>) -> Self {
+        let mut arena = Arena::default_standard();
+        let car = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+        let ball = BallState { pos: v3(first, "bx", "by", "bz"), ..Default::default() };
+        arena.pin_mut().set_ball(ball);
+        let mut s = Self { arena, car };
+        let mut st = s.state();
+        set_kinematics(&mut st, first);
+        st.boost = 100.0;
+        s.arena.pin_mut().set_car(car, st).unwrap();
+        s
+    }
+    fn state(&mut self) -> CarState {
+        self.arena.pin_mut().get_car(self.car)
+    }
+    fn step(&mut self, c: CarControls) {
+        // The recorder keeps boost full.
+        let mut st = self.state();
+        st.boost = 100.0;
+        self.arena.pin_mut().set_car(self.car, st).unwrap();
+        self.arena.pin_mut().set_car_controls(self.car, c).unwrap();
+        self.arena.pin_mut().step(1);
+    }
+}
+
+fn set_kinematics(st: &mut CarState, r: &HashMap<String, f32>) {
+    st.pos = v3(r, "x", "y", "z");
+    st.rot_mat = rot_of(r);
+    st.vel = v3(r, "vx", "vy", "vz");
+    st.ang_vel = v3(r, "avx", "avy", "avz");
+}
+
+#[derive(Default, Clone, Copy)]
+struct Acc {
+    n: u32,
+    pos: f32,
+    vel: f32,
+    ang: f32,
+    angvel: f32,
+    max_pos: f32,
+}
+
+impl Acc {
+    fn add(&mut self, pos: f32, vel: f32, ang: f32, angvel: f32) {
+        self.n += 1;
+        self.pos += pos * pos;
+        self.vel += vel * vel;
+        self.ang += ang * ang;
+        self.angvel += angvel * angvel;
+        self.max_pos = self.max_pos.max(pos);
+    }
+    fn rms(&self) -> [f32; 4] {
+        let n = self.n.max(1) as f32;
+        [(self.pos / n).sqrt(), (self.vel / n).sqrt(), (self.ang / n).sqrt(), (self.angvel / n).sqrt()]
+    }
+}
+
+fn compare(rec: &Recording, per_tick: bool) -> String {
+    let mut out = String::new();
+    let rows = &rec.rows;
+    if rows.len() < 2 {
+        return format!("{}: too few rows\n", rec.name);
+    }
+    let segs = rows.iter().map(|r| r["seg"] as usize).max().unwrap_or(0) + 1;
+
+    // Open loop.
+    let mut sim = Sim::new(&rows[0]);
+    let mut open = vec![Acc::default(); segs];
+    let mut end_err = Vec::new();
+    for i in 0..rows.len() - 1 {
+        sim.step(controls(rec, &rows[i]));
+        let s = sim.state();
+        let real = &rows[i + 1];
+        let e = (
+            len(sub(s.pos, v3(real, "x", "y", "z"))),
+            len(sub(s.vel, v3(real, "vx", "vy", "vz"))),
+            angle_between(&s.rot_mat, &rot_of(real)),
+            len(sub(s.ang_vel, v3(real, "avx", "avy", "avz"))),
+        );
+        let seg = real["seg"] as usize;
+        open[seg].add(e.0, e.1, e.2, e.3);
+        if i + 2 == rows.len() || rows[i + 2]["seg"] as usize != seg {
+            end_err.push(e);
+        }
+        if per_tick {
+            let _ = writeln!(
+                out,
+                "  open {:5} seg {seg} pos {:7.2} vel {:7.2} ang {:6.2} | sim v ({:8.2} {:8.2} {:6.2}) real ({:8.2} {:8.2} {:6.2}) hb {:.2}",
+                real["tick"], e.0, e.1, e.2, s.vel.x, s.vel.y, s.vel.z, real["vx"], real["vy"], real["vz"], s.handbrake_val
+            );
+        }
+    }
+
+    // One step: the recorded state before every tick, RocketSim's own
+    // internal state (handbrake ramp, jump timers) carried along.
+    let mut sim = Sim::new(&rows[0]);
+    let mut one = vec![Acc::default(); segs];
+    for i in 0..rows.len() - 1 {
+        let mut st = sim.state();
+        set_kinematics(&mut st, &rows[i]);
+        sim.arena.pin_mut().set_car(sim.car, st).unwrap();
+        sim.step(controls(rec, &rows[i]));
+        let s = sim.state();
+        let real = &rows[i + 1];
+        // Errors per tick, scaled to per-second rates for readability.
+        let e = (
+            len(sub(s.pos, v3(real, "x", "y", "z"))),
+            len(sub(s.vel, v3(real, "vx", "vy", "vz"))),
+            angle_between(&s.rot_mat, &rot_of(real)),
+            len(sub(s.ang_vel, v3(real, "avx", "avy", "avz"))),
+        );
+        one[real["seg"] as usize].add(e.0, e.1, e.2, e.3);
+        if per_tick {
+            let _ = writeln!(
+                out,
+                "  one  {:5} dv {:6.2} dav {:6.3} | sim v ({:8.2} {:8.2} {:6.2}) real ({:8.2} {:8.2} {:6.2}) wheels {:?}/{}",
+                real["tick"], e.1, e.3, s.vel.x, s.vel.y, s.vel.z, real["vx"], real["vy"], real["vz"],
+                s.wheels_with_contact.iter().filter(|w| **w).count(), real["wheels"]
+            );
+        }
+    }
+
+    let _ = writeln!(out, "{}", rec.name);
+    for seg in 0..segs {
+        let [p, v, a, av] = open[seg].rms();
+        let [_, v1, _, av1] = one[seg].rms();
+        let (ep, ev, ea, _) = end_err.get(seg).copied().unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "  seg {seg}: open rms pos {p:7.1} vel {v:6.1} ang {a:5.1} angvel {av:5.2} | at end pos {ep:7.1} vel {ev:6.1} ang {ea:5.1} | one-step rms dv {v1:6.2} dav {av1:6.3}"
+        );
+    }
+    out
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let per_tick = args.iter().any(|a| a == "--ticks");
+    let mut files: Vec<PathBuf> = Vec::new();
+    for a in args.iter().filter(|a| !a.starts_with("--")) {
+        let p = PathBuf::from(a);
+        if p.is_dir() {
+            let mut v: Vec<PathBuf> = std::fs::read_dir(&p)
+                .unwrap()
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.to_string_lossy().ends_with(".phys.csv"))
+                .collect();
+            v.sort();
+            files.extend(v);
+        } else {
+            files.push(p);
+        }
+    }
+    if files.is_empty() {
+        eprintln!("usage: physcmp <run dir | test.phys.csv>... [--ticks]");
+        std::process::exit(2);
+    }
+
+    // The quaternion convention must give RocketSim's axes: yaw 90 faces +y.
+    let r = rot_from_quat(0.0, 0.0, std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2);
+    assert!((r.forward.y - 1.0).abs() < 1e-5, "quaternion convention");
+
+    rocketsim_rs::init(Some(MESH_DIR), true);
+    for f in files {
+        print!("{}", compare(&load(&f), per_tick));
+    }
+}
