@@ -1,178 +1,135 @@
 # Next in-game calibration session
 
-What to record next, in priority order, and what to check first. Recordings
-are game data: they stay in the RLCal runs folder (or under
-`~/.local/share/rl-trainer/`), never in the repo (brief §5, §9).
+What to record next, and what the last session recorded. Recordings are game
+data: they stay in the RLCal runs folder (or under `~/.local/share/rl-trainer/`),
+never in the repo (brief §5, §9).
 
-## Before the session
+## Recorded on 2026-12-10
 
-1. Build and deploy the plugin from this branch (`calibration/plugin/build.sh`,
-   then `calibration/plugin/deploy.sh --reload`). Deploy also copies
-   `tests.rlcal`. The plugin has new script features and phys.csv columns
-   (listed at the end), so it must be rebuilt; the old DLL rejects the new
-   tests (`unknown keyword 'boost'`).
-2. Rocket League with EAC off, BakkesMod injected, Octane, freeplay, 16:9
-   window. No other bots in the match.
-3. Build physcmp from the `vendor/` you want to measure:
-   `cargo build --release --bin physcmp`.
+Every scripted test in `tests.rlcal` is now recorded at least once. Run ids
+are folders under the RLCal runs folder
+(`<prefix>/drive_c/users/steamuser/AppData/Roaming/bakkesmod/bakkesmod/data/rlcal/runs/`).
+The game is deterministic: 64 of the 65 repeated batch 2 tests are identical
+to 0.01 uu (only `wavedash_off_wall` differs, by up to 6.6 uu), and three
+recordings of each `speedflip_user_median` / `speedflip_opt_*` test touch the
+ball on the same tick. Any physcmp error above that is the model's.
 
-Run every batch with `calibration/rcon.py --wait "rlcal_run <names>"`. To list
-a batch's names from prefixes:
+| Run id | What | Notes |
+|---|---|---|
+| 20261210-171725 | batch 0, first try | old hooks: boost never fell, `pad_n`/`bump_n` stayed 0 (fixed, see below) |
+| 20261210-172036, -172140, -172223 | batch 0 re-checks | hook probes, then the fixed pad and bump hooks |
+| 20261210-172247 | batch 1: `hitbox_*`, `ballhit_wheels_on_ball*`, `ball_backwall_ramp_*`, `speedflip_user_median`, `speedflip_opt_*`, `goalpost_*` (17) | |
+| 20261210-172410 | batch 2 (168) | `stall_*` and `flipwindow_air_nojump*` invalid: stale jump flags (re-recorded in -173802) |
+| 20261210-173255 | batch 3: `carcar_*` (5) | |
+| 20261210-173316, -173351 | `speedflip_user_median`, `speedflip_opt_*` repeats | identical touch ticks |
+| 20261210-173425 | batch 4: batch 2's rows 1-3 again (65, noise floor) | `stall_*`/`flipwindow_air_nojump*` stale flags again |
+| 20261210-173802 | `stall_*`, `flipwindow_air_nojump*` with clean flags (8) | use these, not -172410's |
+| 20261210-174502 | `reset_4w_1000` (`wball_*` check) | passes: back pair (BL+BR) first |
+| 20261210-174512 | batch 5: `reset_*`, `resetwin_*`, `push_*` (33) | |
+| 20261210-174647 | batch 5: `dribble_*`, `shotpower_*`, `spin_*`, `post_*` (47) | |
+| 20261210-174846 | batch 5: `fifty_*` (7) | |
+
+## Still pending
+
+- `speedflip_manual_*` (5 × 20 kickoffs) and `gamepad_*`: they need the user
+  on the controller (`manual` segments), see SPEEDFLIP_CAPTURE.md.
+- Tests that start in the air were recorded with the previous test's jump
+  flags before the fix (every test now starts with clean flags): only
+  `stall_*` and `flipwindow_air_nojump*` depended on them and were
+  re-recorded. `airroll_*`, `ballland_roof`, `ballland_nose` started with
+  `jumped` 1 / `has_flip` 0 too; they press no jump, so it doesn't matter,
+  but re-record them with any later batch.
+- The decisive 3-wheel reset run is `reset_3w_1t`, `reset_3w_1t_y` and
+  `reset_3w_long_x`, not `reset_3w_long`: in the game the wheels push the
+  ball away and `reset_3w_long` never gets past 2 wheels (RocketSim reaches
+  3). A variant that keeps 3 wheels on the ball for many ticks needs a
+  slower approach, designed against the game's push.
+- Batch 4's noise run covers batch 2's mechanics rows only; walls, pads and
+  ball contact have one recording each (the determinism above makes more
+  repeats low value, except for wall contacts).
+
+## What the 2026-12-10 recordings say (against main's RocketSim)
+
+Patch candidates, biggest effect first (numbers from physsuite/physcmp,
+rlcal_kickoff and rlcal_sim on the runs above):
+
+1. Flip cancel lag: after a dodge the game keeps the full flip torque for
+   about 4 ticks whatever the stick says (pitch rate −1.90, −3.72, −5.50
+   rad/s with or without an opposing stick); RocketSim cancels from the
+   first tick (`flipcancel_front_1`: one-step dav 1.87 on each of the 2
+   ticks after the dodge; `flipcancel_front_4`: the cancel shows 1 tick
+   later in game). It's why every `speedflip_opt_*` (cancel 1 tick after the
+   dodge) is slower in game than in RocketSim: touch +14 ticks (center),
+   +9 (diagonals), +3 (off-centre), while the user's median (cancel 8 ticks
+   after) is 1 tick faster in game.
+2. Wheels push the ball: every tick a wheel's suspension ray is on the ball,
+   the ball gets ~1.4 uu/s per wheel along the contact normal (4 wheels hold
+   a falling ball against gravity); RocketSim's push is exactly 0. Over a
+   contact that's 20-210 uu/s, enough to keep long contacts at 2 wheels in
+   game where RocketSim reaches 3-4 (`reset_4w_long`, `reset_3w_long`,
+   `reset_upright_4w`). The first wheel contact also fires
+   `Ball_TA.OnCarTouch` (HitType 3) in game.
+3. Flip window 1 tick short in RocketSim: full jump, dodge or double jump at
+   174 ticks after the press works in game (175 doesn't), RocketSim stops at
+   173; one-tick jump off the ceiling: 153 works in game, RocketSim stops at
+   152.
+4. Boost pads: small pads are picked up 2-6 ticks earlier and further to
+   the side in game (dx 148 and 160 picked up, RocketSim misses them); the
+   height edge differs (z 158: RocketSim picks up, the game doesn't; z 168:
+   the game does, late). Big pads match to a tick.
+5. 50/50s (`fifty_*`): one-step ball dv on touch ticks 35-1470 uu/s, car-car
+   hit ticks off by up to 13; single-car shots (`shotpower_*`) match to
+   < 1 uu/s.
+6. Ball on the goal frame and the back-wall ramp beside the goal: one-step
+   ball dv up to 325 uu/s on the bounce tick (`ball_backwall_ramp_*`),
+   10-60 on the crossbar/posts (`post_bar_3500` 60, `post_corner_2000` 22).
+7. A dodge pressed while the wheels still touch the wall just after a wall
+   jump (6 ticks): the game ignores it, RocketSim dodges (`walldash_up_x3`,
+   `walldodge_noseup_direct`, one-step dv 300-500). Check first whether
+   physcmp's set_car (#8 amendment) causes it.
+
+Matches (one-step dv rms < 0.5 uu/s): throttle, steer, handbrake,
+supersonic, landing, jumptime, halfflip, diagcancel, wallstick, walljump,
+wallslide, ceiling, surftrans, boost use, car-car bumps and demos (hit ticks
+exact), stalls, shot power, spin, dribble touches, flip resets with 3+
+wheels on one tick (game and RocketSim reset on the same tick), the reset
+flip's window (0.5, 1.5, 3 s all flip in both).
+
+## Session setup that worked without anyone at the controls
+
+1. `scripts/rl-noeac.sh on` (the Epic launcher must not be running), then
+   launch through the launcher with the window rule below; `rl-proton.sh
+   game` on its own exits at once (no Epic auth).
+2. Hyprland: `hyprctl repl 'o.window({ class = "^(rocketleague.exe|EpicGamesLauncher|bakkesmod.exe)$" }, { workspace = "11 silent", no_initial_focus = true, focus_on_activate = false })'`,
+   then start `scripts/rl-noeac.sh launch` with
+   `hl.dsp.exec_cmd(..., { workspace = "11 silent" })`. Undo the rule with
+   `hyprctl reload config-only` afterwards. The game still took monitor focus
+   (DP-2) once while starting.
+3. BakkesMod's GUI stops at "unsupported version of Rocket League, inject
+   anyway?" (Yes/No) on every start, and keys sent to it without focus don't
+   reach it. Inject with its helper instead, once the game is at the title
+   screen: `64bitbminjector.exe <wine pid> 'C:\users\steamuser\AppData\Roaming\bakkesmod\bakkesmod\dll\bakkesmod.dll'`
+   run through `scripts/rl-proton.sh exec`; the wine pid of RocketLeague.exe
+   is the injector log's "Rocket league process ID" (376 both times).
+4. `calibration/plugin/deploy.sh --reload`, then
+   `calibration/rcon.py load_freeplay` (deploy now allows it over RCON).
+5. Afterwards: close the game window, quit the launcher, `scripts/rl-noeac.sh
+   off`.
+
+## Re-running a group
+
+Run a group with `calibration/rcon.py --wait "rlcal_run <names>"`; score it
+with `calibration/physsuite.sh <label> <run id>`. For the kickoff tests,
+`cargo run --release --bin rlcal_kickoff -- <run dir> <tests>` gives the
+touch tick, time to ball and landing tick, RocketSim against the recording;
+`cargo run --release --bin rlcal_sim -- <test|prefix*>` gives RocketSim's
+prediction for any test. To list a group's names from prefixes:
 
 ```sh
 names() { for p in "$@"; do grep -o "^test $p[^ ]*" calibration/tests/tests.rlcal | cut -d' ' -f2; done | tr '\n' ' '; }
 ```
 
-Each `rlcal_run` writes one run folder; score it with
-`calibration/physsuite.sh <label> <run id>` (or physcmp directly on the run
-folder). A run that's cut short keeps every finished test, so each batch is in
-priority order.
-
-## Batch 0: check the new plugin features (about 1 min)
-
-```sh
-calibration/rcon.py --wait "rlcal_run boost_min_time_tap boostpad_small_dx0 flipreset_control flipwindow_hold_173 ceiling_rest_throttle reset_4w_1000 carcar_bump_1000"
-```
-
-Then check in the run folder (and physcmp's output for it):
-
-| Test | Feature | Check |
-|---|---|---|
-| `boost_min_time_tap` | `boost N` | phys.csv header says `# boost=tracked start=50`; `boost_amount` starts at 0.5 and falls while boosting (not refilled). If it never falls, freeplay has unlimited boost on: turn it off and re-run. physcmp prints a `boost:` line. |
-| `boostpad_small_dx0` | `ResetPickups`, pad hook | `boost_amount` jumps 0 → 0.12 near y −2960, and that row (or the next) has `pad_n` 1, `pad_picked` 1 and the pad's location (0, −2816). If `pad_n` stays 0 the `VehiclePickup_TA.SetPickedUp` hook doesn't fire: the boost jump still marks the pickup (physcmp uses it), but respawns can't be seen; try another hook name. If there is no pickup at all, `ResetPickups` didn't make the pad available. |
-| `flipreset_control` | `carflags` | first rows have `jumped` 1 and `double_jumped` 1; the dodge press at tick 51 does nothing (`dodging` stays 0, no rotation). If it flips, setting the flags doesn't remove the game's flip and the `flipreset_` tests need another way in. |
-| `flipwindow_hold_173` | `seg Nt` | `jump` is 1 on exactly 24 rows, then the dodge press is on the row 173 after the first jump row. `has_flip`, `jump_active`, `jump_t`, `jump_idle_t`, `dodge_active`, `dodge_t` hold plausible values (not all nan or 0); note what `jump_idle_t` counts. |
-| `ceiling_rest_throttle` | ceiling placement | the car starts with `wheels` 4 (ceiling contact) and falls off later. |
-| `reset_4w_1000` | `wball_n`, `wball_mask`, `wworld_mask` (wheel contact with the ball) | the ball passes across the upside-down car's wheels around tick 21-43 after go: `wball_n` goes 2, (4), 2 there, with `w<i>_contact` 1 on the same wheels and `wworld_mask` 0 (nothing touches the world). Which bits light first says the game's wheel order (back pair first; PATCHES.md expects 0 FL, 1 FR, 2 BL, 3 BR). If `wball_n` stays 0 while `w<i>_contact` is 1, the contact's `Actor` isn't the ball's address (maybe its collision component): the w*_contact columns still tell, since the car is in the air. |
-| `carcar_bump_1000` | `car2` | a bot spawns (once, takes a few seconds), sits still at (0, −1000) during the settle, `c2_valid` is 1, `bump_n` > 0 around the hit, and the bot is gone after the run. The phys.csv header's `# car2 ... team=` says which team it joined (`carcar_demo` only demolishes across teams). If the bot drives on its own while running, its `SetVehicleInput` override isn't taking: the c2_* input columns then don't describe what it did. If `SpawnBot` fails the run stops with `error: no second car`; skip batch 3. |
-
-Fix whatever fails before batch 2 (only the affected group needs to wait).
-
-## Batch 1: pending tests from other branches (about 1 min)
-
-Already in `tests.rlcal`, never recorded:
-
-```sh
-calibration/rcon.py --wait "rlcal_run hitbox_roof_rest hitbox_side_rest hitbox_nose_wall ballhit_wheels_on_ball ballhit_wheels_on_ball_throttle ball_backwall_ramp_goalside ball_backwall_ramp_roll $(names speedflip_)"
-```
-
-`speedflip_*` are added by the M3 branch; if none are merged yet, `names
-speedflip_` is empty. Allow about 10 s per speedflip test.
-
-## Batch 2: mechanics, ground, boost, surfaces (about 10 min)
-
-One run, highest priority first (M4 labs, then the trainer's ground and boost
-model, then walls and the ceiling, then ball contact):
-
-```sh
-calibration/rcon.py --wait "rlcal_run $(names flipwindow_ jumptime_ flipcancel_ diagcancel_ zapdash_ halfflip_ wavedash_ chaindash_ stall_ airroll_ \
-  throttle_ steer_ handbrake_ supersonic_ landing_ boost_ boostpad_ \
-  wallstick_ walljump_ walldodge_ walldash_ wallslide_ ceiling_ surftrans_ flipreset_ ballland_)"
-```
-
-If RCON truncates the long command, run it as the four lines' groups
-separately (same order).
-
-| Order | Groups | Tests | Run time |
-|---|---|---|---|
-| 1 | `flipwindow_` `jumptime_` | 20 | 69 s |
-| 2 | `flipcancel_` `diagcancel_` `zapdash_` `halfflip_` | 23 | 73 s |
-| 3 | `wavedash_` `chaindash_` `stall_` `airroll_` | 22 | 68 s |
-| 4 | `throttle_` `steer_` `handbrake_` `supersonic_` `landing_` | 37 | 119 s |
-| 5 | `boost_` `boostpad_` | 27 | 84 s |
-| 6 | `wallstick_` `walljump_` `walldodge_` `walldash_` `wallslide_` | 21 | 58 s |
-| 7 | `ceiling_` `surftrans_` | 11 | 30 s |
-| 8 | `flipreset_` `ballland_` | 7 | 19 s |
-| | total | 168 | 520 s ≈ 9 min |
-
-Run time is settle (1.5 s) plus the scripted segments; add a fraction of a
-second per test for the hand-over.
-
-## Batch 3: car-car (about 30 s)
-
-Last, because spawning a bot is the least proven feature:
-
-```sh
-calibration/rcon.py --wait "rlcal_run $(names carcar_)"
-```
-
-## Batch 4 (optional): repeat for the noise floor (about 3.5 min)
-
-Run batch 2's first three rows again (65 tests). Two recordings of the same
-test give the game's own run-to-run spread (brief §12), which tells later
-agents what physcmp error counts as matching.
-
-## Batch 5: ball contact, flip resets first (about 4.5 min)
-
-87 tests in the last section of `tests.rlcal` ("ball contact: flip resets,
-pushes, shots"), none recorded yet. They answer how the game handles a
-flip reset from the ball (3 or 4 wheels? one tick enough?), whether
-wheel-only contact pushes the ball, whether a reset flip expires, the
-extra hit impulse's cadence in continuous contact, shot power against
-relative speed, spin and bounces, the goal frame, and 50/50s. Each test's
-comment gives RocketSim's prediction (reset tick, ball dv, touch ticks);
-reproduce one with `cargo run --release --bin rlcal_sim -- <test>`.
-Needs batch 0's `reset_4w_1000` check (the `wball_*` columns). Three runs,
-so a cut-short run still keeps the resets:
-
-```sh
-calibration/rcon.py --wait "rlcal_run $(names reset_ resetwin_ push_)"
-calibration/rcon.py --wait "rlcal_run $(names dribble_ shotpower_ spin_ post_)"
-calibration/rcon.py --wait "rlcal_run $(names fifty_)"
-```
-
-| Order | Groups | Tests | Run time |
-|---|---|---|---|
-| 1 | `reset_` (3 vs 4 wheels, 1 tick vs many, speeds, upright, rising/falling) | 17 | 49 s |
-| 2 | `resetwin_` (dodge 0.5/1.5/3 s after a reset; controls) | 8 | 34 s |
-| 3 | `push_` (wheel-only vs hitbox drops) | 8 | 22 s |
-| 4 | `dribble_` (roof, flick, musty, air dribble) | 5 | 15 s |
-| 5 | `shotpower_` (0-4600 head on, 30/60 deg, dodge shots) | 21 | 52 s |
-| 6 | `spin_` (off-centre hits, spin into floor/wall) | 8 | 28 s |
-| 7 | `post_` (posts, crossbar, corner, ceiling) | 13 | 37 s |
-| 8 | `fifty_` (car2; same tick, ±1, ±2 ticks) | 7 | 25 s + bot spawn |
-| | total | 87 | 262 s ≈ 4.5 min |
-
-What to read first, per group (physcmp's `flags:` line and the phys.csv
-columns `wball_n`, `wball_mask`, `hit_n`, `touch_n`, `jumped`,
-`double_jumped`, `has_flip`, `dodging`, and the ball's velocity):
-
-- `reset_`: does the dodge after the contact flip? RocketSim resets every
-  test with 3+ wheels on one tick and none of the 2- and 1-wheel ones;
-  `reset_3w_long` (3 wheels for 18 ticks, never 4) and `reset_3w_1t`
-  settle "3" against "4". Check `wball_n` reached the wheel count the comment
-  expects: the game's suspension or wheel positions may differ by a few uu,
-  so read the reset against the recorded count, not the comment's.
-  `reset_falling_4w`/`reset_rising_4w` show whether the game's suspension
-  damping uses the car's absolute velocity, as RocketSim's does (only the
-  falling one resets there). (The older `flipreset_*` tests drop the ball
-  onto the wheels at 1000; in RocketSim that reaches the hitbox on ticks
-  26-27, so they don't isolate wheel contact.)
-- `push_` and every `reset_`: the ball's velocity change on ticks with
-  `wball_n` > 0 and `hit_n` 0 is exactly 0 in RocketSim. Anything else is a
-  push from the wheels (suspension: along the contact normal; friction:
-  `push_pass_throttle`, `push_pass_upright`) that RocketSim lacks.
-- `resetwin_`: RocketSim flips at 0.5, 1.5 and 3.0 s (the reset flip never
-  expires), like the never-jumped car (`resetwin_nojump_3p0`).
-- `dribble_`: `hit_n` per tick, and the ball dv on each: RocketSim adds the
-  extra impulse every other tick of a continuous contact.
-
-## Session time
-
-| | Time |
-|---|---|
-| Setup (game, BakkesMod, deploy, physcmp build) | 5–10 min |
-| Batch 0 and checking it | 5 min |
-| Batches 1–3 | 12 min |
-| Batch 4 | 4 min |
-| Batch 5 | 5 min |
-| **Total** | **about 35 min** (25 without batch 4 and with a quick setup) |
-
-## After the session
-
-```sh
-calibration/physsuite.sh next-b2 <batch 2 run id>
-```
+## Reading physcmp's output
 
 physcmp's per-segment lines and physscore.py's score are as before. New lines
 per test, when there is data:
@@ -199,11 +156,17 @@ Script (parser and runner):
   time-based segment can end a tick early or late when a frame holds several
   ticks.
 - `boost N` (test): hold N (0–100) during the settle, call
-  `ServerWrapper::ResetPickups` at go, and leave boost to the game. Without it
-  boost is refilled every tick as before.
+  `ServerWrapper::ResetPickups` at go, zero the boost component's
+  `UnlimitedBoostRefCount` (free play's unlimited boost, 1 there) until the
+  test ends, and leave boost to the game. Without it boost is refilled every
+  tick as before. A pad already under the car at go isn't picked up until
+  the car leaves and comes back (pickup is on touch).
 - `seg ... setboost N`: set the boost amount when the segment starts.
 - `carflags jumped doublejumped` (test): `SetbJumped` / `SetbDoubleJumped`
-  at go.
+  at go; without it both are cleared at go (teleporting keeps the previous
+  test's). A car given `carflags jumped` has no flip in the game: its window
+  runs from the jump component's last jump, not from the flag
+  (`resetwin_jumped_144t`).
 - `car2 X Y Z [rot] [vel] [angvel]` and `car2input [throttle] [steer] [boost]
   [handbrake]` (test): a bot Octane (`SpawnBot(23, "RLCal2")`) spawned when a
   test needs one, held at its state during the settle (the settle waits for
@@ -219,15 +182,20 @@ phys.csv:
   `jump_active`/`jump_t`/`jump_idle_t`, `djump_active`/`djump_t`,
   `dodge_active`/`dodge_t`/`dodge_idle_t` (the components' `bActive`,
   `GetActiveTime`, `GetInactiveTime`), `time_off_ground`, `time_below_ss`;
-  pad events (`pad_n`, `pad_x/y/z`, `pad_picked`, from a post-hook on
-  `VehiclePickup_TA.SetPickedUp`); car-car impacts (`bump_n`, `bump_car`
-  1 = ours / 2 = other, `bump_x/y/z`, `bump_nx/ny/nz`, from
-  `Car_TA.ApplyCarImpactForces`).
+  pad events (`pad_n`, `pad_x/y/z`, `pad_picked` 1 picked up / 0
+  respawned, from post-hooks on `VehiclePickup_TA.OnPickUp` and `OnSpawn`);
+  car-car impacts (`bump_n`, `bump_car` 1 = ours bumped / 2 = the other,
+  `bump_x/y/z`, `bump_nx/ny/nz`, from `Car_TA.BumpCar`; a demolition from
+  `Car_TA.Demolish` counts too, `bump_car` −1 ours / −2 the other, no
+  location). `SetPickedUp` and `ApplyCarImpactForces` never reach a hook.
+- Probe hooks: `# probe <function> calls=N first_tick=T` header lines for
+  `Car_TA.EventHitCar`, `Car_TA.OnRigidBodyCollision` and
+  `VehiclePickup_TA.EventPickedUp`, for the next hook hunt.
 - With `car2`: `c2_valid`, `c2_x..c2_avz` (rigid body), `c2_on_ground`,
   `c2_wheels`, its input (`c2_throttle`, `c2_steer`, `c2_boost`,
   `c2_handbrake`) and `c2_supersonic`.
 - Header lines: `# body=23 team=N max_time_for_dodge=...`, `# boost=tracked
-  start=N` or `# boost=refilled every tick`, and `# car2 body=... team=...`.
+  start=N (pads reset at go) unlimited_refcount_was=K` or `# boost=refilled every tick`, and `# car2 body=... team=...`.
 - The four wheel groups are always written (nan without a VehicleSim), so a
   missing VehicleSim no longer shifts the columns after them.
 - Wheel contact with the ball, after the bump columns (before the c2_*
