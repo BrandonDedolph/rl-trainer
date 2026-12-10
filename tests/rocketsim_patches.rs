@@ -339,8 +339,6 @@ fn body_contact_breaking_threshold() {
     assert!(err < 3.0 && ang_err < 0.1, "{:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
 }
 
-}
-
 /// #30: the car-ball extra hit impulse comes from the car and ball as they
 /// were at the start of the tick. Recorded: ballhit_drop_on_roof, ball falling
 /// onto the front of the roof of a car at rest (row 425); the game's impulse is
@@ -452,3 +450,4 @@ fn slow_ball_still_bounces() {
     arena.pin_mut().step(1);
     let b = arena.pin_mut().get_ball();
     assert!(dist(b.vel, [506.691, 0.0, 3.441]) < 0.05, "{:?}", b.vel);
+}
