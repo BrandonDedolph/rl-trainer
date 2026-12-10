@@ -450,8 +450,8 @@ end position mean 8.0 instead of 7.2).
 40.08 uu above the car's origin in its frame (the hitbox: 20.755 + 19.33 =
 40.085; RocketSim's box was at 40.018), and edge hits fit a rounded edge of
 radius ≈ 2 uu on that full box. With the ball resting and bouncing on the
-roof (`ballhit_rest_on_car`, `ballhit_dribble_carry`, 1100 ticks over the
-roof), the game reports a touch on every tick that starts with the ball at
+roof (`ballhit_rest_on_car`, `ballhit_dribble_carry`: 284 ticks over the flat
+roof, 86 with a touch), the game reports one on every tick that starts with the ball at
 most 1.9045 uu above the full box and on none from 1.9047 up: exactly
 RocketSim's car-ball contact breaking threshold (0.02 × the ball's bounding
 radius 91.25 + 4 uu = 1.905 uu, measured in RocketSim by bisection). On the
