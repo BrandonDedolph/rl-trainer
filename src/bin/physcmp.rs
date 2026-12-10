@@ -41,7 +41,7 @@ fn load(path: &Path) -> Recording {
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut lines = text.lines().filter(|l| !l.starts_with('#'));
     let header: Vec<String> = lines.next().unwrap_or_default().split(',').map(str::to_owned).collect();
-    let rows = lines
+    let rows: Vec<HashMap<String, f32>> = lines
         .filter(|l| !l.is_empty())
         .map(|l| {
             header
@@ -51,6 +51,9 @@ fn load(path: &Path) -> Recording {
                 .collect()
         })
         .collect();
+    // The first row is read in the "go" tick before the recorder applies the
+    // test's start velocities; the run starts from the second.
+    let rows = rows.into_iter().skip(1).collect();
     let name = path.file_name().unwrap().to_string_lossy().trim_end_matches(".phys.csv").to_owned();
     let frames = path.with_file_name(format!("{name}.csv"));
     let setting = |key: &str| {
@@ -133,9 +136,11 @@ struct Sim {
 }
 
 impl Sim {
-    fn new(first: &HashMap<String, f32>) -> Self {
+    fn new(rec: &Recording, first: &HashMap<String, f32>) -> Self {
         let mut arena = Arena::default_standard();
-        let car = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+        let mut cfg = *CarConfig::octane();
+        cfg.dodge_deadzone = rec.dodge_deadzone; // as the trainer does from its config
+        let car = arena.pin_mut().add_car(Team::Blue, &cfg);
         let ball = BallState { pos: v3(first, "bx", "by", "bz"), ..Default::default() };
         arena.pin_mut().set_ball(ball);
         let mut s = Self { arena, car, prev_jump: false };
@@ -201,7 +206,7 @@ fn compare(rec: &Recording, per_tick: bool) -> String {
     let segs = rows.iter().map(|r| r["seg"] as usize).max().unwrap_or(0) + 1;
 
     // Open loop.
-    let mut sim = Sim::new(&rows[0]);
+    let mut sim = Sim::new(rec, &rows[0]);
     let mut open = vec![Acc::default(); segs];
     let mut end_err = Vec::new();
     for i in 0..rows.len() - 1 {
@@ -230,7 +235,7 @@ fn compare(rec: &Recording, per_tick: bool) -> String {
 
     // One step: the recorded state before every tick, RocketSim's own
     // internal state (handbrake ramp, jump timers) carried along.
-    let mut sim = Sim::new(&rows[0]);
+    let mut sim = Sim::new(rec, &rows[0]);
     let mut one = vec![Acc::default(); segs];
     for i in 0..rows.len() - 1 {
         let mut st = sim.state();
@@ -250,9 +255,10 @@ fn compare(rec: &Recording, per_tick: bool) -> String {
         if per_tick {
             let _ = writeln!(
                 out,
-                "  one  {:5} dv {:6.2} dav {:6.3} | sim v ({:8.2} {:8.2} {:6.2}) real ({:8.2} {:8.2} {:6.2}) wheels {:?}/{}",
+                "  one  {:5} dv {:6.2} dav {:6.3} | sim v ({:8.2} {:8.2} {:6.2}) real ({:8.2} {:8.2} {:6.2}) wheels {:?}/{} | sim av ({:6.3} {:6.3} {:6.3}) real ({:6.3} {:6.3} {:6.3})",
                 real["tick"], e.1, e.3, s.vel.x, s.vel.y, s.vel.z, real["vx"], real["vy"], real["vz"],
-                s.wheels_with_contact.iter().filter(|w| **w).count(), real["wheels"]
+                s.wheels_with_contact.iter().filter(|w| **w).count(), real["wheels"],
+                s.ang_vel.x, s.ang_vel.y, s.ang_vel.z, real["avx"], real["avy"], real["avz"]
             );
         }
     }
