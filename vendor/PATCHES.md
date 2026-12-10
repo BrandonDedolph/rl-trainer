@@ -578,3 +578,78 @@ half_flip, which #20 alone pushed to 346 uu open-loop, ends 84 uu off with the
 body contact fixed. Open loop, wall_to_ceiling (124 uu) and
 ground_parallel_into_wall still diverge while driving on the wall/ramp
 without body contact (3–12 uu/s per tick): next to investigate.
+
+## #40 Side friction is solved after the suspension impulses
+
+**Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`updateVehicleSecond`,
+`calcFrictionImpulses`), `btVehicleRL.h`.
+
+**Change:** `updateVehicleSecond` now (1) computes the friction impulses from
+the velocity at that point, after this tick's jump impulse; (2) applies the
+suspension and pushback impulses; (3) solves the side friction again from the
+velocity after them, keeping the rolling friction of step 1; (4) applies the
+friction. Before, both parts came from the velocity at the start of the tick
+(`updateVehicleFirst`, and #1's recompute, which #40 now overrides). The
+rolling direction, the friction factors and the side friction direction (#20)
+are unchanged.
+
+**Why:** the "wheels on the ramp, no body contact" drift. Tick by tick, the
+recorded wheel columns match RocketSim's on these ticks: suspension offset,
+contact normal z and friction curve input (`w*_susp`, `w*_nz`, `w*_fric`; the
+game's wheel order is RocketSim's with left and right swapped). What differs
+is the side friction whenever the suspension impulses change the car's spin:
+
+- `wall_to_ceiling` tick 497: the left wheels reach a steeper ramp facet (normal
+  z 0.879) than the right ones (0.955); their pushback rolls the car by
+  1.6 rad/s in one tick. The game's sideways velocity grows 20.18 uu/s, RocketSim's
+  16.25 (the friction impulse from the pre-roll velocity); the roll itself
+  matched (−1.042 vs −1.043 rad/s). Tick 498 rolls back (+0.8 rad/s) and the
+  error flips sign (−1.5 uu/s). Solving the side friction after the
+  suspension: 0.42 and 0.29 uu/s. Same on every pushback tick with uneven
+  wheels (`wall_to_wall_corner*`, `ground_parallel_into_wall`), and on landings.
+- The rolling (brake) friction is not solved again: a car at rest whose
+  suspension pitches it (`ball_drop_*` ticks 186-205, coasting brake) is
+  0.01 uu/s off with it from before the suspension, up to 0.68 after. But it
+  does see the jump impulse: a ground jump from rest (`dodge_thr_*`,
+  `dodgedz_*` ticks 65/186) is 0.16 uu/s off along the car without, 0.01 with.
+
+Variants (one-step velocity error, sum of squares over every tick of run
+20261209-204625; `half_flip` listed apart, its body contacts dominate):
+
+| variant | 11 wall tests | other tests | `half_flip` | ticks > 1 uu/s (excl. half_flip) |
+|---|---|---|---|---|
+| before | 1265.5 | 599.6 | 8303.5 | 325 |
+| side and rolling friction after the suspension | 345.8 | 324.4 | 8236.0 | 88 |
+| side after; rolling from the start of the tick | 345.8 | 324.6 | 8235.6 | 88 |
+| **side after; rolling after the jump (this patch)** | **345.8** | **321.5** | **8235.6** | **88** |
+| friction before the spring, after the pushback | 561.4 | 524.2 | 8271.8 | 221 |
+| friction before the pushback, after the spring | 592.3 | 360.4 | 8248.1 | 178 |
+
+So the friction comes after both the spring and the pushback. The pushback's
+ERP scale (#9) was fitted again on top of this: 0.48 / **0.50** / 0.52 / 0.55
+give 9399 / **8903** / 8999 / 10261 over the whole run, so it stays.
+
+Whole suite (207 tests, run 20261209-204625):
+
+| | before | after |
+|---|---|---|
+| one-step velocity error, rms of segment rms | 0.324 uu/s | 0.317 |
+| one-step angular velocity error | 0.0170 rad/s | 0.0170 |
+| final position error per test, median / mean | 0.40 / 5.7 uu | 0.40 / 4.8 |
+| one-step velocity error rms, 11 wall tests, per tick | 0.430 uu/s | 0.225 |
+
+Per tick, 148 tests improve one step (all wall tests, the flips and side
+landings, `slalom` 0.118 → 0.045 uu/s, the jumps from rest); 8 driving-circle
+tests get slightly worse (`circle_*`, `sweep_circle_*`, `ballcam_toggle_drive`:
+some ticks 0.06 → 0.07 uu/s, +1-4% of their small sums of squares).
+Final position: `wall_to_wall_corner_fast` 147 → 8 uu, `wall_to_wall_corner`
+65 → 4, `wall_side_45deg` 29 → 6, `sweep_wall_stiffness_0` 29 → 14. **Open
+loop worse** although one step is better on every tick that changes:
+`ground_parallel_into_wall` 215 → 263, `wall_to_ceiling` 124 → 131,
+`air_roll_*_jump` 17 → 24, `slalom` 3 → 8 uu. Run 20261209-220643's
+`wall_side_45deg` (the other recording of it): 59.9 → 4.6 (sum of squares);
+the drift, drop and ball runs (20261209-221236, -221220, -221613) are unchanged
+or better.
+
+`tests/rocketsim_patches.rs`: `side_friction_after_suspension`
+(`wall_to_ceiling` ticks 494-497; without the patch 4.0 uu/s off, with it 0.4).

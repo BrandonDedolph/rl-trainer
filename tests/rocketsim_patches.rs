@@ -335,3 +335,30 @@ fn body_contact_breaking_threshold() {
     eprintln!("ramp body contact: {:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
     assert!(err < 3.0 && ang_err < 0.1, "{:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
 }
+
+/// #40: side friction solved after the suspension. Driving onto the side
+/// wall's ramp at 2300 uu/s, steering, the left wheels reach a steeper facet
+/// than the right ones and the uneven pushback rolls the car 1.6 rad/s in one
+/// tick (recorded: wall_to_ceiling, ticks 494-496 -> 497, game velocity
+/// (2208.46, 98.44, 409.32)). With the side friction from the velocity before
+/// the suspension, RocketSim missed the sideways reaction to that roll
+/// (vy 94.51, 3.9 uu/s off).
+#[test]
+fn side_friction_after_suspension() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [Row; 3] = [
+        ([3849.25, 1.22, 18.39], [-0.0000620, -0.0199527, 0.0141749, 0.9997004], [2297.9409, 49.921, 83.281], [0.01031, -2.91391, 1.03211]),
+        ([3868.1499, 1.75, 20.07], [-0.0000620, -0.0493059, 0.0190896, 0.9986013], [2268.561, 63.161, 201.441], [0.05871, -5.42371, 0.91061]),
+        ([3886.9399, 2.40, 22.25], [0.0000459, -0.0822413, 0.0235727, 0.9963337], [2255.241, 78.261, 261.661], [0.08531, -5.44821, 0.74781]),
+    ];
+    for r in &rows {
+        step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: 1.0, boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    let err = dist(st.vel, [2208.4609, 98.441, 409.321]);
+    assert!(err < 1.0, "{:?} ({err} uu/s off)", st.vel);
+}
