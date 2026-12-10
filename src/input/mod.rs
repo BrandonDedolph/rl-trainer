@@ -148,7 +148,9 @@ impl InputMap {
         // Stick up is +1 in gilrs; RL's default "air pitch up" is stick down.
         let stick_y = deadzone(self.pitch.value(gp), dz);
 
-        let throttle = quantize(self.throttle.value(gp) - self.reverse.value(gp));
+        let throttle = quantize(
+            deadzone(self.throttle.value(gp), TRIGGER_DEADZONE) - deadzone(self.reverse.value(gp), TRIGGER_DEADZONE),
+        );
         let pitch_raw = -stick_y;
         let mut yaw_raw = stick_x;
 
@@ -259,7 +261,15 @@ pub fn quantize(v: f32) -> f32 {
     if v >= 0.0 { (v * 127.0).round() / 127.0 } else { (v * 128.0).round() / 128.0 }
 }
 
+/// Rocket League's fixed trigger deadzone (TAInput.ini GamepadDeadzones, the
+/// same for every controller type); measured in game to rescale like the
+/// stick deadzone: 0.2 -> 0.111, 0.5 -> 0.447.
+pub const TRIGGER_DEADZONE: f32 = 0.1;
+
 /// Zero inside the deadzone, rescaled to reach 1.0 at full deflection.
+/// Applied per axis (a cross/square deadzone, not radial), as measured in
+/// game with a virtual pad: at 45deg, radius 0.1 and deadzone 0.05 the game
+/// gives 0.022 on each axis (radial would give 0.037).
 pub fn deadzone(v: f32, dz: f32) -> f32 {
     let mag = v.abs();
     if mag <= dz { 0.0 } else { v.signum() * ((mag - dz) / (1.0 - dz)).min(1.0) }
@@ -279,6 +289,18 @@ mod tests {
         assert_eq!(deadzone(-0.05, 0.05), 0.0);
         assert!((deadzone(1.0, 0.05) - 1.0).abs() < 1e-6);
         assert!((deadzone(-0.525, 0.05) + 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn deadzone_matches_game() {
+        // Virtual-pad sweeps in game (deadzone 0.05; triggers 0.1).
+        for (raw, game) in [(0.06, 0.0105), (0.3, 0.2632), (-0.6, -0.5789), (0.05, 0.0)] {
+            assert!((deadzone(raw, 0.05) - game).abs() < 6e-4);
+        }
+        // Trigger values arrive in 1/255 steps.
+        for (raw, game) in [(51.0 / 255.0, 0.111), (128.0 / 255.0, 0.447), (0.08, 0.0)] {
+            assert!((deadzone(raw, TRIGGER_DEADZONE) - game).abs() < 1e-3);
+        }
     }
 
     #[test]

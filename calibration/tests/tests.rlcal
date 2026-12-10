@@ -520,6 +520,12 @@ car 0 0 17 rot 0 90 0
 seg 22 manual
 end
 
+test gamepad_shape_dz02
+car 0 0 17 rot 0 90 0
+input deadzone 0.2
+seg 22 manual
+end
+
 # --- Input sensitivities and dodge deadzone (scripted input; the game's
 # VehicleSim/AirControl/Dodge apply these after SetVehicleInput) ---------
 test sens_steer_100

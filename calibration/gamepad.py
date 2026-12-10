@@ -112,6 +112,11 @@ def sweep(args):
     pad = Pad()
     try:
         time.sleep(3.0)  # let the game enumerate the controller
+        for _ in range(2):  # a button press makes the game assign the pad to player 1
+            pad.button(BUTTONS[0], True)
+            time.sleep(0.15)
+            pad.button(BUTTONS[0], False)
+            time.sleep(0.4)
         r = Rcon()
         r(f"rlcal_run {args.test}")
         time.sleep(args.settle)
@@ -165,7 +170,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("sweep")
     s.add_argument("--test", default="gamepad_sweep")
-    s.add_argument("--axes", nargs="+", default=["LX", "LY", "RT", "LT"])
+    s.add_argument("--axes", nargs="*", default=["LX", "LY", "RT", "LT"])
     s.add_argument("--diagonals", action="store_true")
     s.add_argument("--hold", type=float, default=0.1)
     s.add_argument("--settle", type=float, default=2.5)
