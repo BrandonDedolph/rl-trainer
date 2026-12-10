@@ -4,17 +4,11 @@ A native Linux desktop app, written in Rust, for practicing Rocket League mechan
 
 [docs/BRIEF.md](docs/BRIEF.md) holds the full spec, milestones and decisions.
 
-![Mid-speedflip in replay: the real Octane, dodging diagonally after a jump](docs/screenshots/speedflip.png)
+![Replay of a supersonic speedflip with the real Octane, in front of the see-through blue goal](docs/screenshots/speedflip-blue.jpg)
 
-<img src="docs/screenshots/replay.png" width="480" align="right" alt="Replay of a free-play session: per-tick state and inputs, jump/dodge/cancel markers for each speedflip, see-through stadium walls and the timeline">
+![The same session along the orange side wall: per-tick state and inputs at the top left, jump/dodge/cancel markers for every speedflip, and the scrubbable timeline along the bottom](docs/screenshots/speedflip-orange.jpg)
 
-The second screenshot shows the replay of a free-play session of speedflips:
-- the per-tick car state and the inputs RocketSim received;
-- markers for every jump, dodge (with its angle) and cancel (ticks after the dodge);
-- the see-through stadium;
-- a timeline you can scrub.
-
-<br clear="right">
+*Replays of the author's own free-play speedflips, recorded in the trainer. The top-left panel shows each tick's car state and the inputs RocketSim received, then a marker for every jump, dodge (with its angle) and cancel. The timeline along the bottom can be scrubbed. Walls, goals and ceiling are see-through.*
 
 ## Status
 
@@ -51,6 +45,7 @@ Game data comes from your own Rocket League install. It stays on your machine, i
 
 ```sh
 cargo run --release                                    # live play
+cargo run --release -- --fullscreen                    # borderless fullscreen
 cargo run --release -- --replay data/recordings/<file>.rlrec
 ```
 
@@ -59,7 +54,7 @@ All settings are in `config/controls.toml` and are read at startup:
 - **`[controls]`** for sensitivity and deadzones, matching your in-game settings;
 - **`[camera]`** for the in-game camera settings;
 - **`[arena]`** for wall transparency (`wall_alpha`, `edge_alpha`);
-- **`[display]`** for frame cap, present mode and interpolation.
+- **`[display]`** for frame cap, present mode, interpolation and `fullscreen`.
 
 ### Controls (defaults)
 
