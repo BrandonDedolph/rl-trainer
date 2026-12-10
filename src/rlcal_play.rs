@@ -1,0 +1,378 @@
+//! Playing an RLCal script test (`rlcal::ScriptTest`) in RocketSim the way the
+//! plugin plays it in game: car and ball held at their start positions (no
+//! velocity) for the settle, then at "go" the start velocities and
+//! `carflags`, and one tick with no input (the go tick, tick 0), then the
+//! segments from tick 1. Input goes through the game's quantization and
+//! sensitivity, and an air jump press through the dodge substitution, as
+//! physcmp does for recordings.
+//!
+//! Used by `rlcal_sim` (predictions per test) and `airdribble_search` (input
+//! search over many rollouts: [`prepare`] once, then [`play`] per candidate).
+
+use crate::input::{DodgeInput, TickInput, quantize, rl_dodge_controls};
+use crate::rlcal::{ScriptBody, ScriptSeg, ScriptTest, axes_from_rot_deg};
+use rocketsim_rs::{
+    cxx::UniquePtr,
+    math::{RotMat, Vec3},
+    sim::{Arena, BallState, CarConfig, CarControls, CarState, Team},
+};
+
+pub const DT: f32 = 1.0 / 120.0;
+pub const GRAVITY_Z: f32 = -650.0;
+pub const BALL_DRAG: f32 = 0.03;
+/// Game wheel names for RocketSim's wheel order (0 front right, 1 front
+/// left, 2 back right, 3 back left; the game's order swaps left and right).
+pub const WHEEL_NAMES: [&str; 4] = ["FR", "FL", "BR", "BL"];
+
+/// Steering and air sensitivity and the dodge deadzone.
+#[derive(Clone, Copy, Debug)]
+pub struct Settings {
+    pub steer_sens: f32,
+    pub air_sens: f32,
+    pub dodge_deadzone: f32,
+}
+
+impl Default for Settings {
+    /// The user's settings.
+    fn default() -> Self {
+        Self { steer_sens: 1.35, air_sens: 1.35, dodge_deadzone: 0.40 }
+    }
+}
+
+impl Settings {
+    /// These settings with a test's `input` overrides.
+    pub fn for_test(self, t: &ScriptTest) -> Self {
+        let mut s = self;
+        for (k, val) in &t.input {
+            match k.as_str() {
+                "steering_sensitivity" => s.steer_sens = *val,
+                "air_sensitivity" => s.air_sens = *val,
+                "dodge_threshold" => s.dodge_deadzone = *val,
+                _ => {}
+            }
+        }
+        s
+    }
+}
+
+pub fn v(a: [f32; 3]) -> Vec3 {
+    Vec3::new(a[0], a[1], a[2])
+}
+pub fn arr(a: Vec3) -> [f32; 3] {
+    [a.x, a.y, a.z]
+}
+pub fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+pub fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+pub fn norm(a: [f32; 3]) -> f32 {
+    dot(a, a).sqrt()
+}
+
+fn rot_mat(rot: [f32; 3]) -> RotMat {
+    let [f, r, u] = axes_from_rot_deg(rot);
+    RotMat { forward: v(f), right: v(r), up: v(u) }
+}
+
+/// One simulated tick.
+pub struct Tick {
+    pub car0: CarState,
+    pub car1: CarState,
+    pub ball0: BallState,
+    pub ball1: BallState,
+    pub controls: CarControls,
+    pub jump_pressed: bool,
+    /// Suspension rays (RocketSim order) that hit the ball this tick.
+    pub wheel_ball: [bool; 4],
+    pub hit: bool,
+    pub extra: bool,
+    pub car2_hit: bool,
+    pub car2_extra: bool,
+    /// The ball is in a goal after this tick (`Arena::is_ball_scored`).
+    pub scored: bool,
+}
+
+impl Tick {
+    pub fn wheels_on_ball(&self) -> usize {
+        self.wheel_ball.iter().filter(|w| **w).count()
+    }
+
+    /// No car touched the ball this tick (hitbox or wheels), yet its velocity
+    /// changed by more than 1 uu/s beyond gravity and drag: it hit the world.
+    pub fn ball_world(&self) -> bool {
+        let car = self.hit || self.car2_hit || self.wheel_ball.iter().any(|w| *w);
+        !car && norm(sub(arr(self.ball1.vel), free_ball_vel(&self.ball0))) > 1.0
+    }
+}
+
+pub struct Run {
+    pub ticks: Vec<Tick>,
+}
+
+/// Which suspension rays hit the ball: the wheel rays from the car's state at
+/// the start of the tick (RocketSim traces them before Bullet's step) against
+/// the ball's sphere, and RocketSim reports that wheel in contact.
+fn wheel_ball_contacts(cfg: &CarConfig, car0: &CarState, car1: &CarState, ball0: &BallState, radius: f32) -> [bool; 4] {
+    let mut out = [false; 4];
+    let (f, r, u) = (arr(car0.rot_mat.forward), arr(car0.rot_mat.right), arr(car0.rot_mat.up));
+    let pos = arr(car0.pos);
+    let ball = arr(ball0.pos);
+    for (i, o) in out.iter_mut().enumerate() {
+        let w = if i < 2 { cfg.front_wheels } else { cfg.back_wheels };
+        let mut off = arr(w.connection_point_offset);
+        if i % 2 == 1 {
+            off[1] = -off[1];
+        }
+        let hard = [0, 1, 2].map(|k| pos[k] + f[k] * off[0] + r[k] * off[1] + u[k] * off[2]);
+        let dir = u.map(|c| -c);
+        // patch #7: the ray reaches rest length + wheel radius.
+        let len = w.suspension_rest_length + w.wheel_radius;
+        let oc = sub(hard, ball);
+        let b = dot(oc, dir);
+        let c = dot(oc, oc) - radius * radius;
+        let disc = b * b - c;
+        if disc < 0.0 {
+            continue;
+        }
+        let t = -b - disc.sqrt();
+        *o = (0.0..=len).contains(&t) && car1.wheels_with_contact[i];
+    }
+    out
+}
+
+fn controls(seg: &ScriptSeg, s: Settings, car: &CarState, ball: &BallState, prev_jump: bool) -> CarControls {
+    let sens = |x: f32, k: f32| (quantize(x) * k).clamp(-1.0, 1.0);
+    let mut steer = seg.steer;
+    let target = if seg.aim_ball { Some(arr(ball.pos)) } else { seg.aim };
+    if let Some(t) = target {
+        // The plugin's aim: the angle to the point in the car's own frame.
+        let d = sub(t, arr(car.pos));
+        let angle = dot(d, arr(car.rot_mat.right)).atan2(dot(d, arr(car.rot_mat.forward)));
+        steer = (angle * seg.aim_gain).clamp(-1.0, 1.0);
+    }
+    let input = TickInput {
+        controls: CarControls {
+            throttle: quantize(seg.throttle),
+            steer: sens(steer, s.steer_sens),
+            pitch: sens(seg.pitch, s.air_sens),
+            yaw: sens(seg.yaw, s.air_sens),
+            roll: sens(seg.roll, s.air_sens),
+            jump: seg.jump,
+            boost: seg.boost,
+            handbrake: seg.handbrake,
+        },
+        // The plugin's dodge stick: forward = -pitch, strafe = yaw.
+        dodge: DodgeInput { forward: quantize(-seg.pitch), right: quantize(seg.yaw), roll: quantize(seg.roll) },
+    };
+    rl_dodge_controls(&input, prev_jump, car.is_on_ground, s.dodge_deadzone)
+}
+
+fn place_car(arena: &mut UniquePtr<Arena>, id: u32, b: &ScriptBody, with_vel: bool) {
+    let mut st = arena.pin_mut().get_car(id);
+    st.pos = v(b.pos);
+    st.rot_mat = rot_mat(b.rot);
+    st.vel = v(if with_vel { b.vel } else { [0.0; 3] });
+    st.ang_vel = v(if with_vel { b.angvel } else { [0.0; 3] });
+    arena.pin_mut().set_car(id, st).unwrap();
+}
+
+fn place_ball(arena: &mut UniquePtr<Arena>, b: &ScriptBody, with_vel: bool) {
+    let mut st = arena.pin_mut().get_ball();
+    st.pos = v(b.pos);
+    st.vel = v(if with_vel { b.vel } else { [0.0; 3] });
+    st.ang_vel = v(if with_vel { b.angvel } else { [0.0; 3] });
+    arena.pin_mut().set_ball(st);
+}
+
+fn set_boost(arena: &mut UniquePtr<Arena>, id: u32, amount: f32) {
+    let mut st = arena.pin_mut().get_car(id);
+    st.boost = amount;
+    arena.pin_mut().set_car(id, st).unwrap();
+}
+
+/// A test's arena after the settle, just before go.
+pub struct Prepared {
+    arena: UniquePtr<Arena>,
+    car: u32,
+    car2: Option<u32>,
+    cfg: CarConfig,
+    settings: Settings,
+}
+
+/// A change to the start state at go, for robustness checks: added to the
+/// car's and the ball's position and velocity (uu, uu/s) after the settle.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Perturb {
+    pub car_pos: [f32; 3],
+    pub car_vel: [f32; 3],
+    pub ball_pos: [f32; 3],
+    pub ball_vel: [f32; 3],
+}
+
+/// Run the settle: car and ball held still every tick, no input.
+pub fn prepare(t: &ScriptTest, base: Settings) -> Prepared {
+    let s = base.for_test(t);
+    let mut arena = Arena::default_standard();
+    let mut cfg = *CarConfig::octane();
+    cfg.dodge_deadzone = s.dodge_deadzone;
+    let car = arena.pin_mut().add_car(Team::Blue, &cfg);
+    let car2 = t.car2.map(|_| arena.pin_mut().add_car(Team::Orange, CarConfig::octane()));
+    let start_boost = t.boost.unwrap_or(100.0);
+    for _ in 0..(t.settle * 120.0).round() as u32 {
+        place_car(&mut arena, car, &t.car, false);
+        set_boost(&mut arena, car, start_boost);
+        place_ball(&mut arena, &t.ball, false);
+        if let (Some(id), Some(b)) = (car2, &t.car2) {
+            place_car(&mut arena, id, b, false);
+        }
+        arena.pin_mut().set_car_controls(car, CarControls::default()).unwrap();
+        if let Some(id) = car2 {
+            arena.pin_mut().set_car_controls(id, CarControls::default()).unwrap();
+        }
+        arena.pin_mut().step(1);
+    }
+    Prepared { arena, car, car2, cfg, settings: s }
+}
+
+/// Play a test from its prepared settle (the arena is cloned, so one
+/// `Prepared` serves many runs). `t`'s segments may differ from the ones it
+/// was prepared with; its start state and settle must not.
+pub fn play(p: &Prepared, t: &ScriptTest, d: &Perturb) -> Run {
+    let mut arena = p.arena.clone(false);
+    let (car, car2, s) = (p.car, p.car2, p.settings);
+    let c2_controls = CarControls {
+        throttle: quantize(t.car2_input.throttle),
+        steer: quantize(t.car2_input.steer),
+        boost: t.car2_input.boost,
+        handbrake: t.car2_input.handbrake,
+        ..Default::default()
+    };
+    let start_boost = t.boost.unwrap_or(100.0);
+    let add = |a: [f32; 3], b: [f32; 3]| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
+    // Go: velocities and flags, then the go tick with no input.
+    let car_b = ScriptBody { pos: add(t.car.pos, d.car_pos), vel: add(t.car.vel, d.car_vel), ..t.car };
+    let ball_b = ScriptBody { pos: add(t.ball.pos, d.ball_pos), vel: add(t.ball.vel, d.ball_vel), ..t.ball };
+    if d.car_pos == [0.0; 3] {
+        // Keep the settled suspension state's position exactly.
+        let mut st = arena.pin_mut().get_car(car);
+        st.vel = v(car_b.vel);
+        st.ang_vel = v(car_b.angvel);
+        st.pos = v(car_b.pos);
+        st.rot_mat = rot_mat(car_b.rot);
+        arena.pin_mut().set_car(car, st).unwrap();
+    } else {
+        place_car(&mut arena, car, &car_b, true);
+    }
+    place_ball(&mut arena, &ball_b, true);
+    if let (Some(id), Some(b)) = (car2, &t.car2) {
+        place_car(&mut arena, id, b, true);
+    }
+    {
+        let mut st = arena.pin_mut().get_car(car);
+        st.boost = start_boost;
+        if t.flag_jumped {
+            st.has_jumped = true;
+        }
+        if t.flag_double_jumped {
+            st.has_double_jumped = true;
+        }
+        arena.pin_mut().set_car(car, st).unwrap();
+    }
+
+    let idle = ScriptSeg::default();
+    let mut plan: Vec<(&ScriptSeg, bool)> = vec![(&idle, false)];
+    for seg in &t.segments {
+        for i in 0..seg.tick_count() {
+            plan.push((seg, i == 0));
+        }
+    }
+    let ball_radius = arena.get_ball_radius();
+    let mut prev_jump = false;
+    let mut ticks = Vec::with_capacity(plan.len());
+    for (seg, first) in plan {
+        if first && let Some(b) = seg.setboost {
+            set_boost(&mut arena, car, b);
+        }
+        if t.boost.is_none() {
+            set_boost(&mut arena, car, 100.0);
+        }
+        if let Some(id) = car2 {
+            set_boost(&mut arena, id, 100.0);
+            arena.pin_mut().set_car_controls(id, c2_controls).unwrap();
+        }
+        let car0 = arena.pin_mut().get_car(car);
+        let ball0 = arena.pin_mut().get_ball();
+        let c2_0 = car2.map(|id| arena.pin_mut().get_car(id));
+        let c = if seg.manual { CarControls::default() } else { controls(seg, s, &car0, &ball0, prev_jump) };
+        let jump_pressed = c.jump && !prev_jump;
+        prev_jump = c.jump;
+        arena.pin_mut().set_car_controls(car, c).unwrap();
+        arena.pin_mut().step(1);
+        let car1 = arena.pin_mut().get_car(car);
+        let ball1 = arena.pin_mut().get_ball();
+        let changed = |a: &CarState, b: &CarState| {
+            (
+                b.ball_hit_info.is_valid
+                    && (!a.ball_hit_info.is_valid || a.ball_hit_info.tick_count_when_hit != b.ball_hit_info.tick_count_when_hit),
+                b.ball_hit_info.is_valid
+                    && (!a.ball_hit_info.is_valid
+                        || a.ball_hit_info.tick_count_when_extra_impulse_applied
+                            != b.ball_hit_info.tick_count_when_extra_impulse_applied),
+            )
+        };
+        let (hit, extra) = changed(&car0, &car1);
+        let (car2_hit, car2_extra) = match (car2, c2_0) {
+            (Some(id), Some(a)) => changed(&a, &arena.pin_mut().get_car(id)),
+            _ => (false, false),
+        };
+        let wheel_ball = wheel_ball_contacts(&p.cfg, &car0, &car1, &ball0, ball_radius);
+        let scored = arena.is_ball_scored();
+        ticks.push(Tick {
+            car0,
+            car1,
+            ball0,
+            ball1,
+            controls: c,
+            jump_pressed,
+            wheel_ball,
+            hit,
+            extra,
+            car2_hit,
+            car2_extra,
+            scored,
+        });
+    }
+    Run { ticks }
+}
+
+/// Settle and play a test as the plugin does.
+pub fn simulate(t: &ScriptTest, base: Settings) -> Run {
+    play(&prepare(t, base), t, &Perturb::default())
+}
+
+/// RocketSim's flip availability as physcmp's `has_flip`.
+pub fn has_flip(s: &CarState) -> bool {
+    s.is_on_ground || (!s.has_flipped && !s.has_double_jumped && s.air_time_since_jump < 1.25)
+}
+
+/// The ticks on which a car in the air (no wheel on the world) has its flip
+/// restored.
+pub fn reset_ticks(run: &Run) -> Vec<usize> {
+    let lost = |s: &CarState| s.has_double_jumped || s.has_flipped || (s.has_jumped && !s.is_jumping);
+    run.ticks
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| !x.car1.wheels_have_world_contact && lost(&x.car0) && !lost(&x.car1))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The ball's velocity after a tick with no contact: gravity, then Bullet's
+/// linear damping.
+pub fn free_ball_vel(b: &BallState) -> [f32; 3] {
+    let k = (1.0 - BALL_DRAG).powf(DT);
+    [b.vel.x * k, b.vel.y * k, (b.vel.z + GRAVITY_Z * DT) * k]
+}
