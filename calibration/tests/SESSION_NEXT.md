@@ -1,0 +1,175 @@
+# Next in-game calibration session
+
+What to record next, in priority order, and what to check first. Recordings
+are game data: they stay in the RLCal runs folder (or under
+`~/.local/share/rl-trainer/`), never in the repo (brief §5, §9).
+
+## Before the session
+
+1. Build and deploy the plugin from this branch (`calibration/plugin/build.sh`,
+   then `calibration/plugin/deploy.sh --reload`). Deploy also copies
+   `tests.rlcal`. The plugin has new script features and phys.csv columns
+   (listed at the end), so it must be rebuilt; the old DLL rejects the new
+   tests (`unknown keyword 'boost'`).
+2. Rocket League with EAC off, BakkesMod injected, Octane, freeplay, 16:9
+   window. No other bots in the match.
+3. Build physcmp from the `vendor/` you want to measure:
+   `cargo build --release --bin physcmp`.
+
+Run every batch with `calibration/rcon.py --wait "rlcal_run <names>"`. To list
+a batch's names from prefixes:
+
+```sh
+names() { for p in "$@"; do grep -o "^test $p[^ ]*" calibration/tests/tests.rlcal | cut -d' ' -f2; done | tr '\n' ' '; }
+```
+
+Each `rlcal_run` writes one run folder; score it with
+`calibration/physsuite.sh <label> <run id>` (or physcmp directly on the run
+folder). A run that's cut short keeps every finished test, so each batch is in
+priority order.
+
+## Batch 0: check the new plugin features (about 1 min)
+
+```sh
+calibration/rcon.py --wait "rlcal_run boost_min_time_tap boostpad_small_dx0 flipreset_control flipwindow_hold_173 ceiling_rest_throttle carcar_bump_1000"
+```
+
+Then check in the run folder (and physcmp's output for it):
+
+| Test | Feature | Check |
+|---|---|---|
+| `boost_min_time_tap` | `boost N` | phys.csv header says `# boost=tracked start=50`; `boost_amount` starts at 0.5 and falls while boosting (not refilled). If it never falls, freeplay has unlimited boost on: turn it off and re-run. physcmp prints a `boost:` line. |
+| `boostpad_small_dx0` | `ResetPickups`, pad hook | `boost_amount` jumps 0 → 0.12 near y −2960, and that row (or the next) has `pad_n` 1, `pad_picked` 1 and the pad's location (0, −2816). If `pad_n` stays 0 the `VehiclePickup_TA.SetPickedUp` hook doesn't fire: the boost jump still marks the pickup (physcmp uses it), but respawns can't be seen; try another hook name. If there is no pickup at all, `ResetPickups` didn't make the pad available. |
+| `flipreset_control` | `carflags` | first rows have `jumped` 1 and `double_jumped` 1; the dodge press at tick 51 does nothing (`dodging` stays 0, no rotation). If it flips, setting the flags doesn't remove the game's flip and the `flipreset_` tests need another way in. |
+| `flipwindow_hold_173` | `seg Nt` | `jump` is 1 on exactly 24 rows, then the dodge press is on the row 173 after the first jump row. `has_flip`, `jump_active`, `jump_t`, `jump_idle_t`, `dodge_active`, `dodge_t` hold plausible values (not all nan or 0); note what `jump_idle_t` counts. |
+| `ceiling_rest_throttle` | ceiling placement | the car starts with `wheels` 4 (ceiling contact) and falls off later. |
+| `carcar_bump_1000` | `car2` | a bot spawns (once, takes a few seconds), sits still at (0, −1000) during the settle, `c2_valid` is 1, `bump_n` > 0 around the hit, and the bot is gone after the run. The phys.csv header's `# car2 ... team=` says which team it joined (`carcar_demo` only demolishes across teams). If the bot drives on its own while running, its `SetVehicleInput` override isn't taking: the c2_* input columns then don't describe what it did. If `SpawnBot` fails the run stops with `error: no second car`; skip batch 3. |
+
+Fix whatever fails before batch 2 (only the affected group needs to wait).
+
+## Batch 1: pending tests from other branches (about 1 min)
+
+Already in `tests.rlcal`, never recorded:
+
+```sh
+calibration/rcon.py --wait "rlcal_run hitbox_roof_rest hitbox_side_rest hitbox_nose_wall ballhit_wheels_on_ball ballhit_wheels_on_ball_throttle ball_backwall_ramp_goalside ball_backwall_ramp_roll $(names speedflip_)"
+```
+
+`speedflip_*` are added by the M3 branch; if none are merged yet, `names
+speedflip_` is empty. Allow about 10 s per speedflip test.
+
+## Batch 2: mechanics, ground, boost, surfaces (about 10 min)
+
+One run, highest priority first (M4 labs, then the trainer's ground and boost
+model, then walls and the ceiling, then ball contact):
+
+```sh
+calibration/rcon.py --wait "rlcal_run $(names flipwindow_ jumptime_ flipcancel_ diagcancel_ zapdash_ halfflip_ wavedash_ chaindash_ stall_ airroll_ \
+  throttle_ steer_ handbrake_ supersonic_ landing_ boost_ boostpad_ \
+  wallstick_ walljump_ walldodge_ walldash_ wallslide_ ceiling_ surftrans_ flipreset_ ballland_)"
+```
+
+If RCON truncates the long command, run it as the four lines' groups
+separately (same order).
+
+| Order | Groups | Tests | Run time |
+|---|---|---|---|
+| 1 | `flipwindow_` `jumptime_` | 20 | 69 s |
+| 2 | `flipcancel_` `diagcancel_` `zapdash_` `halfflip_` | 23 | 73 s |
+| 3 | `wavedash_` `chaindash_` `stall_` `airroll_` | 22 | 68 s |
+| 4 | `throttle_` `steer_` `handbrake_` `supersonic_` `landing_` | 37 | 119 s |
+| 5 | `boost_` `boostpad_` | 27 | 84 s |
+| 6 | `wallstick_` `walljump_` `walldodge_` `walldash_` `wallslide_` | 21 | 58 s |
+| 7 | `ceiling_` `surftrans_` | 11 | 30 s |
+| 8 | `flipreset_` `ballland_` | 7 | 19 s |
+| | total | 168 | 520 s ≈ 9 min |
+
+Run time is settle (1.5 s) plus the scripted segments; add a fraction of a
+second per test for the hand-over.
+
+## Batch 3: car-car (about 30 s)
+
+Last, because spawning a bot is the least proven feature:
+
+```sh
+calibration/rcon.py --wait "rlcal_run $(names carcar_)"
+```
+
+## Batch 4 (optional): repeat for the noise floor (about 3.5 min)
+
+Run batch 2's first three rows again (65 tests). Two recordings of the same
+test give the game's own run-to-run spread (brief §12), which tells later
+agents what physcmp error counts as matching.
+
+## Session time
+
+| | Time |
+|---|---|
+| Setup (game, BakkesMod, deploy, physcmp build) | 5–10 min |
+| Batch 0 and checking it | 5 min |
+| Batches 1–3 | 12 min |
+| Batch 4 | 4 min |
+| **Total** | **about 30 min** (20 without batch 4 and with a quick setup) |
+
+## After the session
+
+```sh
+calibration/physsuite.sh next-b2 <batch 2 run id>
+```
+
+physcmp's per-segment lines and physscore.py's score are as before. New lines
+per test, when there is data:
+
+- `boost:` (tests with `boost N`): boost error open loop and one step, and
+  the pickup ticks in game vs RocketSim, plus the game's pad events
+  (`tick:x,y+` picked up, `-` respawned).
+- `flags (+on -off, open loop):` the ticks jumped, double-jumped-or-dodged
+  (the game sets `bDoubleJumped` on a dodge too), has_flip and flipping turn
+  on and off, game vs RocketSim. The `flipwindow_` tests are about these
+  ticks, not positions.
+- `car2:` (two-car tests): the second car's error and car-car hit ticks.
+
+What each group should settle is in the comment above each test in
+`tests.rlcal`; where a comment quotes a RocketSim tick (window edges, pad
+radii, landing ticks), that's RocketSim's current value, the thing to check.
+
+## Plugin changes behind these tests (RLCal.cpp)
+
+Script (parser and runner):
+
+- `seg 12t ...`: a segment's length in physics ticks (SetVehicleInput calls)
+  instead of seconds. Game time only advances once per rendered frame, so a
+  time-based segment can end a tick early or late when a frame holds several
+  ticks.
+- `boost N` (test): hold N (0–100) during the settle, call
+  `ServerWrapper::ResetPickups` at go, and leave boost to the game. Without it
+  boost is refilled every tick as before.
+- `seg ... setboost N`: set the boost amount when the segment starts.
+- `carflags jumped doublejumped` (test): `SetbJumped` / `SetbDoubleJumped`
+  at go.
+- `car2 X Y Z [rot] [vel] [angvel]` and `car2input [throttle] [steer] [boost]
+  [handbrake]` (test): a bot Octane (`SpawnBot(23, "RLCal2")`) spawned when a
+  test needs one, held at its state during the settle (the settle waits for
+  it, up to 15 s), given the constant input while running (in its own
+  SetVehicleInput call and through `SetInput`), boost kept full, removed with
+  `RemovePlayer` when the next test has no car2 or the run ends. Between, a
+  leftover second car is parked at (−3600, 4700).
+
+phys.csv:
+
+- New columns after `touch_type`, in every test: `has_flip` (`HasFlip`),
+  `can_jump` (`bCanJump`), `on_wall`, `dodging` (`IsDodging`),
+  `jump_active`/`jump_t`/`jump_idle_t`, `djump_active`/`djump_t`,
+  `dodge_active`/`dodge_t`/`dodge_idle_t` (the components' `bActive`,
+  `GetActiveTime`, `GetInactiveTime`), `time_off_ground`, `time_below_ss`;
+  pad events (`pad_n`, `pad_x/y/z`, `pad_picked`, from a post-hook on
+  `VehiclePickup_TA.SetPickedUp`); car-car impacts (`bump_n`, `bump_car`
+  1 = ours / 2 = other, `bump_x/y/z`, `bump_nx/ny/nz`, from
+  `Car_TA.ApplyCarImpactForces`).
+- With `car2`: `c2_valid`, `c2_x..c2_avz` (rigid body), `c2_on_ground`,
+  `c2_wheels`, its input (`c2_throttle`, `c2_steer`, `c2_boost`,
+  `c2_handbrake`) and `c2_supersonic`.
+- Header lines: `# body=23 team=N max_time_for_dodge=...`, `# boost=tracked
+  start=N` or `# boost=refilled every tick`, and `# car2 body=... team=...`.
+- The four wheel groups are always written (nan without a VehicleSim), so a
+  missing VehicleSim no longer shifts the columns after them.

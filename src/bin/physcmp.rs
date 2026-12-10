@@ -18,6 +18,16 @@
 //! touch) and RocketSim's (the car's `ball_hit_info`). With several
 //! recordings a ranked ball summary follows.
 //!
+//! Extra lines, when the recording has the data (they never match
+//! calibration/physscore.py's segment pattern):
+//! - `boost:` when the recorder let the game use boost (`boost N` tests):
+//!   the boost amount open loop and one step, and pickup ticks (boost going
+//!   up) in game and in RocketSim, plus the game's pad events;
+//! - `flags:` when the jump/flip state changes: the ticks each flag turns on
+//!   (+) and off (-) in game and in RocketSim (open loop);
+//! - `car2:` for two-car recordings (`c2_*` columns): the second car's error
+//!   and the car-car hit ticks.
+//!
 //! Run from the repo root:
 //! `cargo run --release --bin physcmp -- <run dir or .phys.csv>... [--ticks]`
 
@@ -42,10 +52,23 @@ struct Recording {
     air_sens: f32,
     /// The dodge deadzone the game used (the PRI copy is the live one).
     dodge_deadzone: f32,
+    /// The game used and picked up boost (`boost N` tests) instead of the
+    /// recorder refilling it every tick.
+    boost_tracked: bool,
+    /// Two-car recording: the second car's team (from the `# car2` header).
+    car2: Option<Team>,
 }
 
 fn load(path: &Path) -> Recording {
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let comments = || text.lines().take_while(|l| l.starts_with('#'));
+    let meta = |prefix: &str, key: &str| -> Option<i64> {
+        let line = comments().find(|l| l.starts_with(prefix))?;
+        line.split_whitespace().find_map(|kv| kv.strip_prefix(key)?.strip_prefix('=')?.parse().ok())
+    };
+    let header_boost_tracked = comments().any(|l| l.starts_with("# boost=tracked"));
+    let car_team = meta("# body=", "team");
+    let car2_team = meta("# car2", "team");
     let mut lines = text.lines().filter(|l| !l.starts_with('#'));
     let header: Vec<String> = lines.next().unwrap_or_default().split(',').map(str::to_owned).collect();
     let rows: Vec<HashMap<String, f32>> = lines
@@ -60,7 +83,7 @@ fn load(path: &Path) -> Recording {
         .collect();
     // The first row is read in the "go" tick before the recorder applies the
     // test's start velocities; the run starts from the second.
-    let rows = rows.into_iter().skip(1).collect();
+    let rows: Vec<HashMap<String, f32>> = rows.into_iter().skip(1).collect();
     let name = path.file_name().unwrap().to_string_lossy().trim_end_matches(".phys.csv").to_owned();
     let frames = path.with_file_name(format!("{name}.csv"));
     let setting = |key: &str| {
@@ -71,7 +94,62 @@ fn load(path: &Path) -> Recording {
     let steer_sens = setting("steering_sensitivity").expect("steering_sensitivity in the frame log header");
     let air_sens = setting("air_sensitivity").expect("air_sensitivity in the frame log header");
     let dodge_deadzone = setting("dodge_threshold_pri").expect("dodge_threshold_pri in the frame log header");
-    Recording { name, rows, steer_sens, air_sens, dodge_deadzone }
+    let boost_tracked = header_boost_tracked || boost_varies(&rows);
+    let car2 = rows.first().is_some_and(|r| r.contains_key("c2_x")).then(|| {
+        // Opposite teams unless the header says they're the same.
+        if car2_team.is_some() && car2_team == car_team { Team::Blue } else { Team::Orange }
+    });
+    Recording { name, rows, steer_sens, air_sens, dodge_deadzone, boost_tracked, car2 }
+}
+
+/// Recordings from before the `# boost=` header: the recorder kept boost at
+/// 1.0 unless the test let the game use it.
+fn boost_varies(rows: &[HashMap<String, f32>]) -> bool {
+    rows.iter().any(|r| r.get("boost_amount").is_some_and(|b| (0.0..0.995).contains(b)))
+}
+
+/// Recorded boost, 0-100 like RocketSim's.
+fn boost_of(r: &HashMap<String, f32>) -> f32 {
+    r["boost_amount"] * 100.0
+}
+
+/// A boost increase above this between two ticks is a pickup (consumption
+/// only lowers it, by 100/3/120 per tick).
+const PICKUP_MIN: f32 = 0.5;
+/// A drop below this between two recorded ticks is a state-set (`setboost`),
+/// not consumption.
+const SETBOOST_DROP: f32 = -1.0;
+
+/// Ticks whose row shows more boost than the row before (a pad pickup).
+fn boost_pickups(rows: &[HashMap<String, f32>]) -> Vec<f32> {
+    rows.windows(2).filter(|w| boost_of(&w[1]) - boost_of(&w[0]) > PICKUP_MIN).map(|w| w[1]["tick"]).collect()
+}
+
+/// "+t"/"-t" for each tick where a flag turns on/off, from (tick, flag) pairs.
+fn transitions(flags: impl IntoIterator<Item = (f32, bool)>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut prev: Option<bool> = None;
+    for (t, f) in flags {
+        if prev.is_some_and(|p| p != f) {
+            out.push(format!("{}{t}", if f { '+' } else { '-' }));
+        }
+        prev = Some(f);
+    }
+    out
+}
+
+/// Up to 6 items, then a count of the rest.
+fn fmt_ticks<T: std::fmt::Display>(v: &[T]) -> String {
+    let mut s: Vec<String> = v.iter().take(6).map(|t| format!("{t}")).collect();
+    if v.len() > 6 {
+        s.push(format!("..+{}", v.len() - 6));
+    }
+    format!("[{}]", s.join(" "))
+}
+
+/// RocketSim's flip-or-jump availability (CarState::HasFlipOrJump).
+fn sim_has_flip(s: &CarState) -> bool {
+    s.is_on_ground || (!s.has_flipped && !s.has_double_jumped && s.air_time_since_jump < 1.25)
 }
 
 fn v3(r: &HashMap<String, f32>, a: &str, b: &str, c: &str) -> Vec3 {
@@ -140,6 +218,8 @@ struct Sim {
     arena: rocketsim_rs::cxx::UniquePtr<Arena>,
     car: u32,
     prev_jump: bool,
+    boost_tracked: bool,
+    car2: Option<u32>,
 }
 
 impl Sim {
@@ -148,13 +228,41 @@ impl Sim {
         let mut cfg = *CarConfig::octane();
         cfg.dodge_deadzone = rec.dodge_deadzone; // as the trainer does from its config
         let car = arena.pin_mut().add_car(Team::Blue, &cfg);
-        let mut s = Self { arena, car, prev_jump: false };
+        let car2 = rec.car2.map(|team| arena.pin_mut().add_car(team, CarConfig::octane()));
+        let mut s = Self { arena, car, prev_jump: false, boost_tracked: rec.boost_tracked, car2 };
         s.set_ball(first);
         let mut st = s.state();
         set_kinematics(&mut st, first);
-        st.boost = 100.0;
+        st.boost = if rec.boost_tracked { boost_of(first) } else { 100.0 };
+        // A car placed in the air with its flags set (`carflags`).
+        st.has_jumped = first.get("jumped").is_some_and(|v| *v == 1.0);
+        st.has_double_jumped = first.get("double_jumped").is_some_and(|v| *v == 1.0);
         s.arena.pin_mut().set_car(car, st).unwrap();
+        s.set_car2(first);
         s
+    }
+    /// Put the second car in the recorded state (when the row has it).
+    fn set_car2(&mut self, r: &HashMap<String, f32>) {
+        let Some(id) = self.car2 else { return };
+        if r.get("c2_valid") != Some(&1.0) {
+            return;
+        }
+        let mut st = self.arena.pin_mut().get_car(id);
+        st.pos = v3(r, "c2_x", "c2_y", "c2_z");
+        st.rot_mat = rot_from_quat(r["c2_qx"], r["c2_qy"], r["c2_qz"], r["c2_qw"]);
+        st.vel = v3(r, "c2_vx", "c2_vy", "c2_vz");
+        st.ang_vel = v3(r, "c2_avx", "c2_avy", "c2_avz");
+        st.boost = 100.0;
+        self.arena.pin_mut().set_car(id, st).unwrap();
+    }
+    fn car2_state(&mut self) -> Option<CarState> {
+        let id = self.car2?;
+        Some(self.arena.pin_mut().get_car(id))
+    }
+    fn set_boost(&mut self, boost: f32) {
+        let mut st = self.state();
+        st.boost = boost;
+        self.arena.pin_mut().set_car(self.car, st).unwrap();
     }
     fn state(&mut self) -> CarState {
         self.arena.pin_mut().get_car(self.car)
@@ -177,11 +285,25 @@ impl Sim {
     fn step(&mut self, rec: &Recording, row: &HashMap<String, f32>) {
         let c = controls(rec, row, self.prev_jump, self.state().is_on_ground);
         self.prev_jump = c.jump;
-        // The recorder keeps boost full.
-        let mut st = self.state();
-        st.boost = 100.0;
-        self.arena.pin_mut().set_car(self.car, st).unwrap();
+        // The recorder keeps boost full unless the test tracks it.
+        if !self.boost_tracked {
+            self.set_boost(100.0);
+        }
         self.arena.pin_mut().set_car_controls(self.car, c).unwrap();
+        if let Some(id) = self.car2 {
+            // The recorder keeps the second car's boost full too.
+            let mut st = self.arena.pin_mut().get_car(id);
+            st.boost = 100.0;
+            self.arena.pin_mut().set_car(id, st).unwrap();
+            let c2 = CarControls {
+                throttle: row.get("c2_throttle").copied().unwrap_or(0.0),
+                steer: row.get("c2_steer").copied().unwrap_or(0.0),
+                boost: row.get("c2_boost").is_some_and(|v| *v != 0.0),
+                handbrake: row.get("c2_handbrake").is_some_and(|v| *v != 0.0),
+                ..Default::default()
+            };
+            self.arena.pin_mut().set_car_controls(id, c2).unwrap();
+        }
         self.arena.pin_mut().step(1);
     }
 }
@@ -245,6 +367,61 @@ impl BallAcc {
     }
 }
 
+/// RMS and worst absolute value of a scalar error.
+#[derive(Default)]
+struct ScalarAcc {
+    n: u32,
+    sq: f32,
+    max: f32,
+}
+
+impl ScalarAcc {
+    fn add(&mut self, e: f32) {
+        self.n += 1;
+        self.sq += e * e;
+        self.max = self.max.max(e.abs());
+    }
+    fn rms(&self) -> f32 {
+        (self.sq / self.n.max(1) as f32).sqrt()
+    }
+}
+
+/// The game's and RocketSim's jump/flip flags after each tick.
+#[derive(Default)]
+struct Flags {
+    game: Vec<(f32, [Option<bool>; 4])>,
+    sim: Vec<(f32, [bool; 4])>,
+}
+
+impl Flags {
+    // The game sets bDoubleJumped on a dodge as well (run 20261209-221613: it
+    // turns on the tick RocketSim starts the flip), so it's compared with
+    // RocketSim's has_double_jumped || has_flipped.
+    const NAMES: [&str; 4] = ["jumped", "double_jumped_or_dodged", "has_flip", "flipping"];
+    const GAME_COLS: [&str; 4] = ["jumped", "double_jumped", "has_flip", "dodging"];
+
+    fn add(&mut self, real: &HashMap<String, f32>, s: &CarState) {
+        let tick = real["tick"];
+        let g = Self::GAME_COLS.map(|c| real.get(c).filter(|v| !v.is_nan()).map(|v| *v != 0.0));
+        self.game.push((tick, g));
+        self.sim.push((tick, [s.has_jumped, s.has_double_jumped || s.has_flipped, sim_has_flip(s), s.is_flipping]));
+    }
+
+    /// One line, or None when no flag changes in either.
+    fn line(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        let mut any = false;
+        for k in 0..4 {
+            let g = transitions(self.game.iter().filter_map(|(t, f)| f[k].map(|v| (*t, v))));
+            let s = transitions(self.sim.iter().map(|(t, f)| (*t, f[k])));
+            any |= !g.is_empty() || !s.is_empty();
+            let game = if self.game.iter().any(|(_, f)| f[k].is_some()) { fmt_ticks(&g) } else { "n/a".into() };
+            parts.push(format!("{} game {game} sim {}", Self::NAMES[k], fmt_ticks(&s)));
+        }
+        any.then(|| format!("  flags (+on -off, open loop): {}", parts.join(" | ")))
+    }
+}
+
 /// One recording's ball results, for the summary.
 struct BallResult {
     name: String,
@@ -302,11 +479,50 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
     let mut ball_open = BallAcc::default();
     let mut ball_end = (0.0, 0.0, 0.0);
     let mut open_hits: Vec<f32> = Vec::new();
+    let mut boost_open = ScalarAcc::default();
+    let mut boost_end = (0.0, 0.0);
+    let mut open_pickups: Vec<f32> = Vec::new();
+    let mut flags = Flags::default();
+    let mut car2_open = Acc::default();
+    let mut car2_end = (0.0, 0.0);
+    let mut car2_bumps: Vec<f32> = Vec::new();
     for i in 0..rows.len() - 1 {
         let hit_before = sim.hit_tick();
+        let boost_before = sim.state().boost;
+        let bump_before = sim.car2.map(|_| sim.state().car_contact.cooldown_timer);
         sim.step(rec, &rows[i]);
-        let s = sim.state();
+        let mut s = sim.state();
         let real = &rows[i + 1];
+        if rec.boost_tracked {
+            if s.boost - boost_before > PICKUP_MIN {
+                open_pickups.push(real["tick"]);
+            }
+            if boost_of(real) - boost_of(&rows[i]) < SETBOOST_DROP {
+                // `setboost`: the recorder set it; follow.
+                sim.set_boost(boost_of(real));
+                s = sim.state();
+            }
+            let e = s.boost - boost_of(real);
+            boost_open.add(e);
+            boost_end = (s.boost, boost_of(real));
+        }
+        flags.add(real, &s);
+        if let Some(c2) = sim.car2_state() {
+            // RocketSim restarts the bump cooldown on each car-car hit.
+            if bump_before.is_some_and(|b| s.car_contact.cooldown_timer > b) {
+                car2_bumps.push(real["tick"]);
+            }
+            if real.get("c2_valid") == Some(&1.0) {
+                let e = (
+                    len(sub(c2.pos, v3(real, "c2_x", "c2_y", "c2_z"))),
+                    len(sub(c2.vel, v3(real, "c2_vx", "c2_vy", "c2_vz"))),
+                    angle_between(&c2.rot_mat, &rot_from_quat(real["c2_qx"], real["c2_qy"], real["c2_qz"], real["c2_qw"])),
+                    len(sub(c2.ang_vel, v3(real, "c2_avx", "c2_avy", "c2_avz"))),
+                );
+                car2_open.add(e.0, e.1, e.2, e.3);
+                car2_end = (e.0, e.1);
+            }
+        }
         if ball_moves {
             let sim_hit = sim.hit_tick() != hit_before;
             if sim_hit {
@@ -355,12 +571,19 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
     let mut ball_one = BallAcc::default();
     let mut ball_touch = BallAcc::default();
     let mut one_hits: Vec<f32> = Vec::new();
+    let mut boost_one = ScalarAcc::default();
+    let mut one_pickups: Vec<f32> = Vec::new();
+    let mut car2_one = Acc::default();
     // The game's hit impulse missing from the current row (hit_impulse_pending).
     let mut pending = Vec3::new(0.0, 0.0, 0.0);
     for i in 0..rows.len() - 1 {
         let mut st = sim.state();
         set_kinematics(&mut st, &rows[i]);
+        if rec.boost_tracked {
+            st.boost = boost_of(&rows[i]);
+        }
         sim.arena.pin_mut().set_car(sim.car, st).unwrap();
+        sim.set_car2(&rows[i]);
         if ball_moves {
             sim.set_ball(&rows[i]);
             let mut b = sim.ball();
@@ -395,6 +618,26 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
                     real["tick"], e.1, e.2, u8::from(touched(real)), u8::from(sim_hit), fmt_v(b.vel),
                     fmt_v(b.ang_vel), fmt_v(rv), fmt_v(v3(real, "bavx", "bavy", "bavz")),
                     if sim_hit { format!(" | sim hit impulse {}", fmt_v(s.ball_hit_info.extra_hit_vel)) } else { String::new() }
+                );
+            }
+        }
+        if rec.boost_tracked {
+            let real = &rows[i + 1];
+            if s.boost - boost_of(&rows[i]) > PICKUP_MIN {
+                one_pickups.push(real["tick"]);
+            }
+            if boost_of(real) - boost_of(&rows[i]) >= SETBOOST_DROP {
+                boost_one.add(s.boost - boost_of(real));
+            }
+        }
+        if let Some(c2) = sim.car2_state() {
+            let real = &rows[i + 1];
+            if real.get("c2_valid") == Some(&1.0) && rows[i].get("c2_valid") == Some(&1.0) {
+                car2_one.add(
+                    len(sub(c2.pos, v3(real, "c2_x", "c2_y", "c2_z"))),
+                    len(sub(c2.vel, v3(real, "c2_vx", "c2_vy", "c2_vz"))),
+                    0.0,
+                    len(sub(c2.ang_vel, v3(real, "c2_avx", "c2_avy", "c2_avz"))),
                 );
             }
         }
@@ -433,13 +676,7 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
         let [_, v1, w1] = ball_one.rms();
         let [_, tv, _] = ball_touch.rms();
         let real_hits: Vec<f32> = rows[1..].iter().filter(|r| touched(r)).map(|r| r["tick"]).collect();
-        let ticks = |v: &[f32]| {
-            let mut s: Vec<String> = v.iter().take(6).map(|t| format!("{t}")).collect();
-            if v.len() > 6 {
-                s.push(format!("..+{}", v.len() - 6));
-            }
-            format!("[{}]", s.join(" "))
-        };
+        let ticks = |v: &[f32]| fmt_ticks(v);
         let _ = writeln!(
             out,
             "  ball: open loop rms pos {p:7.1} vel {v:6.1} spin {w:5.2}, final pos {:7.1} vel {:6.1} | one step rms ball dv {v1:6.2} dw {w1:6.3}, on touch ticks dv {tv:6.2} (n {})",
@@ -458,6 +695,41 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
             ticks(&one_hits)
         );
         balls.push(BallResult { name: rec.name.clone(), one_dv: v1, touch_dv: tv, open_pos: p, end_pos: ball_end.0 });
+    }
+    if rec.boost_tracked {
+        // Pad events from the recorder: tick:x,y and + (picked up) or - (respawned).
+        let pads: Vec<String> = rows[1..]
+            .iter()
+            .filter(|r| r.get("pad_n").is_some_and(|n| *n > 0.0))
+            .map(|r| {
+                let picked = r["pad_picked"];
+                let state = if picked == 1.0 { "+" } else if picked == 0.0 { "-" } else { "?" };
+                format!("{}:{:.0},{:.0}{state}", r["tick"], r["pad_x"], r["pad_y"])
+            })
+            .collect();
+        let _ = writeln!(
+            out,
+            "  boost: open loop rms {:5.2} max {:5.2}, final sim {:5.1} game {:5.1} | one step rms {:5.3} max {:5.3} | pickups game {} RocketSim open loop {} one step {} | pad events {}",
+            boost_open.rms(), boost_open.max, boost_end.0, boost_end.1, boost_one.rms(), boost_one.max,
+            fmt_ticks(&boost_pickups(rows)), fmt_ticks(&open_pickups), fmt_ticks(&one_pickups),
+            if rows[0].contains_key("pad_n") { fmt_ticks(&pads) } else { "n/a".into() }
+        );
+    }
+    if let Some(line) = flags.line() {
+        let _ = writeln!(out, "{line}");
+    }
+    if rec.car2.is_some() {
+        let [p, v, a, _] = car2_open.rms();
+        let [_, v1, _, av1] = car2_one.rms();
+        let game_bumps: Vec<f32> =
+            rows[1..].iter().filter(|r| r.get("bump_n").is_some_and(|n| *n > 0.0)).map(|r| r["tick"]).collect();
+        let demoed: Vec<f32> = rows[1..].iter().filter(|r| r.get("c2_valid") == Some(&0.0)).map(|r| r["tick"]).collect();
+        let _ = writeln!(
+            out,
+            "  car2: open loop rms pos {p:7.1} vel {v:6.1} ang {a:5.1}, final pos {:7.1} vel {:6.1} | one step rms car2 dv {v1:6.2} dw {av1:6.3} | car-car hits game {} RocketSim open loop {} | car2 missing (demolished) from {}",
+            car2_end.0, car2_end.1, fmt_ticks(&game_bumps), fmt_ticks(&car2_bumps),
+            demoed.first().map_or("never".to_owned(), |t| format!("tick {t}"))
+        );
     }
     out
 }
@@ -502,5 +774,47 @@ fn main() {
         for b in &balls {
             println!("  {:32} {:10.1} {:10.1} {:12.2} {:14.2}", b.name, b.open_pos, b.end_pos, b.one_dv, b.touch_dv);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(tick: f32, boost: f32) -> HashMap<String, f32> {
+        HashMap::from([("tick".to_owned(), tick), ("boost_amount".to_owned(), boost)])
+    }
+
+    #[test]
+    fn boost_tracking_and_pickups() {
+        // Refilled every tick: always 1.0 (or -1 with no boost component).
+        assert!(!boost_varies(&[row(1.0, 1.0), row(2.0, 1.0), row(3.0, -1.0)]));
+        // Consumption, a small pad (+12), then a setboost drop: one pickup.
+        let rows = [row(1.0, 0.50), row(2.0, 0.4972), row(3.0, 0.6172), row(4.0, 0.6144), row(5.0, 0.0)];
+        assert!(boost_varies(&rows));
+        assert_eq!(boost_pickups(&rows), vec![3.0]);
+    }
+
+    #[test]
+    fn flag_transitions() {
+        let t = transitions([(1.0, false), (2.0, true), (3.0, true), (4.0, false)]);
+        assert_eq!(t, vec!["+2", "-4"]);
+        assert!(transitions([(1.0, true), (2.0, true)]).is_empty());
+        assert_eq!(fmt_ticks(&[1, 2, 3, 4, 5, 6, 7, 8]), "[1 2 3 4 5 6 ..+2]");
+    }
+
+    #[test]
+    fn flags_line_only_on_change() {
+        let mut f = Flags::default();
+        assert!(f.line().is_none());
+        f.game.push((1.0, [Some(false), Some(false), None, None]));
+        f.game.push((2.0, [Some(true), Some(false), None, None]));
+        f.sim.push((1.0, [false; 4]));
+        f.sim.push((2.0, [true, false, false, false]));
+        let line = f.line().unwrap();
+        assert!(line.contains("jumped game [+2] sim [+2]"), "{line}");
+        assert!(line.contains("has_flip game n/a"), "{line}");
+        // physscore.py's segment pattern must not match the extra lines.
+        assert!(!line.contains("open rms pos"));
     }
 }

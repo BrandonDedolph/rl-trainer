@@ -23,12 +23,16 @@
 #include "bakkesmod/wrappers/GameObject/BallWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CameraWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarComponent/BoostWrapper.h"
+#include "bakkesmod/wrappers/GameObject/CarComponent/DodgeComponentWrapper.h"
+#include "bakkesmod/wrappers/GameObject/CarComponent/DoubleJumpComponentWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarComponent/JumpComponentWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarComponent/VehicleSimWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarComponent/WheelWrapper.h"
 #include "bakkesmod/wrappers/arraywrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarWrapper.h"
 #include "bakkesmod/wrappers/GameObject/PriWrapper.h"
+#include "bakkesmod/wrappers/GameObject/VehiclePickupWrapper.h"
+#include "bakkesmod/wrappers/AIControllerWrapper.h"
 #include "bakkesmod/wrappers/PlayerControllerWrapper.h"
 
 #include <algorithm>
@@ -77,6 +81,14 @@ void rot_axes(const Rotator& r, V3& fwd, V3& right, V3& up) {
 // since it uses the car's own frame).
 struct Segment {
     float duration = 0;
+    // Length in physics ticks ("seg 12t ..."), counted by SetVehicleInput
+    // calls, instead of seconds of game time. Game time only advances once
+    // per rendered frame, so a time-based segment can end a tick early or
+    // late when a frame holds several physics ticks; tick-based ones can't.
+    int ticks = -1;
+    // Set the boost amount (0-100) when the segment starts; only lasts in a
+    // test with `boost` (otherwise the recorder refills it every tick).
+    std::optional<float> setboost;
     float throttle = 0, steer = 0, pitch = 0, yaw = 0, roll = 0;
     bool boost = false, jump = false, handbrake = false;
     std::optional<V3> aim;
@@ -109,6 +121,16 @@ struct Test {
     // Input setting overrides (steering_sensitivity, air_sensitivity,
     // dodge_threshold, deadzone), written by reflection every tick.
     std::map<std::string, float> input;
+    // `boost N`: start with N boost (0-100) and let the game use and pick
+    // it up (pads are reset at go). Without it boost is refilled every tick.
+    std::optional<float> boost;
+    // `carflags jumped|doublejumped...`: set the car's bJumped and
+    // bDoubleJumped at go (e.g. a car placed in the air with no flip left).
+    bool flag_jumped = false, flag_double_jumped = false;
+    // `car2 ...`: a second car (a bot spawned on demand), held at this state
+    // during the settle, with constant `car2input` for the whole run.
+    std::optional<Body> car2;
+    Segment car2_input;
 };
 
 std::string trim(const std::string& s) {
@@ -186,13 +208,52 @@ std::vector<Test> parse_tests(std::istream& in, std::string& err) {
                 cur->input[k] = v;
             }
         }
-        else if (kw == "seg") {
+        else if (kw == "boost") {
+            float v;
+            if (!(ss >> v) || v < 0 || v > 100) return fail("boost needs an amount 0-100");
+            cur->boost = v;
+        }
+        else if (kw == "carflags") {
+            std::string k;
+            while (ss >> k) {
+                if (k == "jumped") cur->flag_jumped = true;
+                else if (k == "doublejumped") cur->flag_double_jumped = true;
+                else return fail("unknown car flag '" + k + "'");
+            }
+        }
+        else if (kw == "car2") {
+            Body b;
+            if (!read_body(b)) return fail("bad car2 line");
+            cur->car2 = b;
+        }
+        else if (kw == "seg" || kw == "car2input") {
             Segment s;
-            if (!(ss >> s.duration)) return fail("seg needs a duration");
+            const bool car2 = kw == "car2input";
+            if (!car2) {
+                std::string d;
+                if (!(ss >> d)) return fail("seg needs a duration");
+                try {
+                    size_t used = 0;
+                    if (!d.empty() && d.back() == 't') {
+                        s.ticks = std::stoi(d.substr(0, d.size() - 1), &used);
+                        if (used != d.size() - 1 || s.ticks < 1) return fail("bad tick count '" + d + "'");
+                    } else {
+                        s.duration = std::stof(d, &used);
+                        if (used != d.size()) return fail("bad duration '" + d + "'");
+                    }
+                } catch (...) { return fail("bad duration '" + d + "'"); }
+            }
             std::string k;
             while (ss >> k) {
                 bool ok = true;
+                if (car2 && k != "throttle" && k != "steer" && k != "boost" && k != "handbrake")
+                    return fail("car2input takes throttle, steer, boost, handbrake");
                 if (k == "throttle") ok = static_cast<bool>(ss >> s.throttle);
+                else if (k == "setboost") {
+                    float v;
+                    ok = static_cast<bool>(ss >> v) && v >= 0 && v <= 100;
+                    s.setboost = v;
+                }
                 else if (k == "steer") ok = static_cast<bool>(ss >> s.steer);
                 else if (k == "pitch") ok = static_cast<bool>(ss >> s.pitch);
                 else if (k == "yaw") ok = static_cast<bool>(ss >> s.yaw);
@@ -219,7 +280,8 @@ std::vector<Test> parse_tests(std::istream& in, std::string& err) {
                 else return fail("unknown seg key '" + k + "'");
                 if (!ok) return fail("bad value for '" + k + "'");
             }
-            cur->segments.push_back(s);
+            if (car2) cur->car2_input = s;
+            else cur->segments.push_back(s);
         }
         else return fail("unknown keyword '" + kw + "'");
     }
@@ -252,6 +314,9 @@ class RLCal final : public BakkesMod::Plugin::BakkesModPlugin {
     float phase_start_ = 0;   // game time (s) the phase began
     size_t seg_ = 0;
     float seg_start_ = 0;
+    int seg_ticks_ = 0;        // Run ticks spent in the current segment
+    bool spawned_bot_ = false; // we spawned the second car (removed when no longer needed)
+    float car2_wait_ = 0;      // game time we began waiting for the second car
     bool ballcam_release_pending_ = false;
     int ballcam_retry_ticks_ = 0;
     ControllerInput last_input_{};
@@ -370,6 +435,12 @@ public:
             [this](CarWrapper car, void* params, std::string) { on_hit_ball(car, params); });
         gameWrapper->HookEventWithCaller<BallWrapper>("Function TAGame.Ball_TA.OnCarTouch",
             [this](BallWrapper, void* params, std::string) { on_car_touch(params); });
+        // Boost pad pickups and respawns (after the call, so bPickedUp is the new state).
+        gameWrapper->HookEventWithCallerPost<ActorWrapper>("Function TAGame.VehiclePickup_TA.SetPickedUp",
+            [this](ActorWrapper pad, void*, std::string) { on_pickup(pad); });
+        // Car-car hits, from either car.
+        gameWrapper->HookEventWithCaller<CarWrapper>("Function TAGame.Car_TA.ApplyCarImpactForces",
+            [this](CarWrapper car, void* params, std::string) { on_car_impact(car, params); });
         gameWrapper->RegisterDrawable([this](CanvasWrapper canvas) { on_frame(canvas); });
     }
 
@@ -850,9 +921,52 @@ private:
         saved_camera_.reset();
     }
 
+    // The second car: the first car in the match that isn't ours.
+    CarWrapper find_car2() {
+        ServerWrapper srv = server();
+        CarWrapper local = gameWrapper->GetLocalCar();
+        if (srv.IsNull()) return CarWrapper(0);
+        ArrayWrapper<CarWrapper> cars = srv.GetCars();
+        for (int i = 0; i < cars.Count(); ++i) {
+            CarWrapper c = cars.Get(i);
+            if (!c.IsNull() && (local.IsNull() || c.memory_address != local.memory_address)) return c;
+        }
+        return CarWrapper(0);
+    }
+
+    void remove_bot() {
+        if (!spawned_bot_) return;
+        spawned_bot_ = false;
+        ServerWrapper srv = server();
+        CarWrapper c2 = find_car2();
+        if (srv.IsNull() || c2.IsNull()) return;
+        AIControllerWrapper ai = c2.GetAIController();
+        if (!ai.IsNull()) srv.RemovePlayer(ai);
+    }
+
+    ControllerInput car2_controls() const {
+        ControllerInput in{};
+        const Segment& s = test().car2_input;
+        in.Throttle = s.throttle;
+        in.Steer = s.steer;
+        in.ActivateBoost = s.boost;
+        in.HoldingBoost = s.boost;
+        in.Handbrake = s.handbrake;
+        return in;
+    }
+
+    void place_car2(CarWrapper& c2, bool with_vel) {
+        const Body& b = test().car2 ? *test().car2 : Body{{-3600, 4700, 17}, {0, -90, 0}, {}, {}};
+        c2.SetLocation(to_vec(b.pos));
+        c2.SetRotation(to_rot(b.rot));
+        c2.SetVelocity(to_vec(with_vel ? b.vel : V3{}));
+        c2.SetAngularVelocity(to_vec(with_vel ? b.angvel : V3{}), false);
+    }
+
     void stop(const std::string& why) {
         restore_camera();
         restore_input();
+        remove_bot();
         phase_ = Phase::Idle;
         rows_.clear();
         phys_.clear();
@@ -865,12 +979,22 @@ private:
         phase_ = Phase::Settle;
         phase_start_ = -1;  // set on the first tick
         seg_ = 0;
+        seg_ticks_ = 0;
         ticks_ = 0;
         frames_ = 0;
         ballcam_retry_ticks_ = 0;
         rows_.clear();
         phys_.clear();
         mark_ = NAN;
+        clear_events();
+        car2_wait_ = -1;
+        if (test().car2 && find_car2().IsNull()) {
+            ServerWrapper srv = server();
+            if (!srv.IsNull()) {
+                srv.SpawnBot(23, "RLCal2");  // 23: Octane
+                spawned_bot_ = true;
+            }
+        }
         apply_camera_overrides();
         wall_start_ = std::chrono::steady_clock::now();
         status("running " + test().name + " " + std::to_string(queue_pos_ + 1) + "/" +
@@ -880,10 +1004,13 @@ private:
     void finish_test() {
         write_csv();
         ++queue_pos_;
-        if (queue_pos_ < queue_.size()) begin_test();
-        else {
+        if (queue_pos_ < queue_.size()) {
+            if (!test().car2) remove_bot();
+            begin_test();
+        } else {
             restore_camera();
             restore_input();
+            remove_bot();
             phase_ = Phase::Idle;
             status("done " + run_dir_.filename().string());
         }
@@ -928,10 +1055,43 @@ private:
         }
     }
 
+    // Move to the segment this tick belongs to. Time-based segments end on
+    // game time (once per rendered frame), tick-based ones on Run ticks.
+    void advance_segments(CarWrapper& car, float now) {
+        const auto& segs = test().segments;
+        while (seg_ < segs.size()) {
+            const Segment& s = segs[seg_];
+            if (s.ticks > 0) {
+                if (seg_ticks_ < s.ticks) break;
+                seg_start_ = now;
+            } else {
+                if (now - seg_start_ < s.duration) break;
+                seg_start_ += s.duration;
+            }
+            ++seg_;
+            seg_ticks_ = 0;
+            if (seg_ < segs.size()) apply_segment_start(car);
+        }
+    }
+
+    void set_boost(CarWrapper& car, float amount_0_100) {
+        BoostWrapper boost = car.GetBoostComponent();
+        if (!boost.IsNull()) boost.SetCurrentBoostAmount(amount_0_100 / 100.0f);
+    }
+
+    // SetVehicleInput of a car that isn't ours (the second car): the test's
+    // constant car2input while running, nothing otherwise.
+    void on_other_input(CarWrapper& car, void* params) {
+        auto* input = static_cast<ControllerInput*>(params);
+        *input = (phase_ == Phase::Run && test().car2) ? car2_controls() : ControllerInput{};
+        (void)car;
+    }
+
     void on_input(CarWrapper car, void* params) {
         if (phase_ == Phase::Idle || car.IsNull() || !params) return;
         CarWrapper local = gameWrapper->GetLocalCar();
-        if (local.IsNull() || car.memory_address != local.memory_address) return;
+        if (local.IsNull()) return;
+        if (car.memory_address != local.memory_address) { on_other_input(car, params); return; }
         ServerWrapper srv = server();
         if (srv.IsNull()) { stop("error: left freeplay"); return; }
         BallWrapper ball = srv.GetBall();
@@ -940,37 +1100,60 @@ private:
         const float now = car.GetWorldInfo().GetTimeSeconds();
         ++ticks_;
 
-        BoostWrapper boost = car.GetBoostComponent();
-        if (!boost.IsNull()) boost.SetCurrentBoostAmount(1.0f);
+        // Without `boost`, keep it full; with it, hold the start amount
+        // during the settle and leave it to the game once running.
+        if (!test().boost) set_boost(car, 100.0f);
+        else if (phase_ == Phase::Settle) set_boost(car, *test().boost);
         apply_input_overrides(car);
+
+        // The second car: held during the settle (and parked out of the way
+        // in tests without one), its input set here too in case the bot's
+        // own SetVehicleInput isn't hooked.
+        CarWrapper car2 = find_car2();
+        if (!car2.IsNull()) {
+            BoostWrapper boost2 = car2.GetBoostComponent();  // always full, like ours by default
+            if (!boost2.IsNull()) boost2.SetCurrentBoostAmount(1.0f);
+            if (phase_ == Phase::Settle || !test().car2) place_car2(car2, false);
+            car2.SetInput((phase_ == Phase::Run && test().car2) ? car2_controls() : ControllerInput{});
+        }
 
         ControllerInput in{};
         if (phase_ == Phase::Settle) {
             if (phase_start_ < 0) phase_start_ = now;
             place(car, ball, false);
             drive_ballcam(car, test().ballcam);
+            bool car2_ready = !test().car2 || !car2.IsNull();
+            if (!car2_ready) {
+                if (car2_wait_ < 0) car2_wait_ = now;
+                if (now - car2_wait_ > 15.0f) { stop("error: no second car (SpawnBot failed?)"); return; }
+            }
             if (now - phase_start_ >= test().settle && !ballcam_release_pending_ &&
-                ballcam_on(car) == test().ballcam) {
+                ballcam_on(car) == test().ballcam && car2_ready) {
                 place(car, ball, true);
-                clear_touches();
+                if (test().car2) place_car2(car2, true);
+                if (test().boost) {
+                    set_boost(car, *test().boost);
+                    srv.ResetPickups();  // every pad available at go
+                }
+                if (test().flag_jumped) car.SetbJumped(1);
+                if (test().flag_double_jumped) car.SetbDoubleJumped(1);
+                clear_events();
                 phase_ = Phase::Run;
                 phase_start_ = now;
                 seg_ = 0;
+                seg_ticks_ = 0;
                 seg_start_ = now;
                 apply_segment_start(car);
             }
         } else {
-            while (seg_ < test().segments.size() && now - seg_start_ >= test().segments[seg_].duration) {
-                seg_start_ += test().segments[seg_].duration;
-                ++seg_;
-                if (seg_ < test().segments.size()) apply_segment_start(car);
-            }
+            advance_segments(car, now);
             if (seg_ >= test().segments.size()) {
                 *input = ControllerInput{};
                 last_input_ = *input;
                 finish_test();
                 return;
             }
+            ++seg_ticks_;
             const Segment& s = test().segments[seg_];
             if (s.ballcam) drive_ballcam(car, *s.ballcam);
             if (s.manual) {  // keep and record what the game produced
@@ -1051,10 +1234,12 @@ private:
             vs.IsNull() ? NAN : vs.GetOutputThrottle(), vs.IsNull() ? NAN : vs.GetOutputSteer(),
             vs.IsNull() ? NAN : vs.GetOutputBrake(), vs.IsNull() ? NAN : vs.GetOutputHandbrake());
         std::string line(b);
-        if (!vs.IsNull()) {
-            ArrayWrapper<WheelWrapper> wheels = vs.GetWheels();
+        {
+            // Always 4 wheel groups so the columns stay aligned with the header.
+            ArrayWrapper<WheelWrapper> wheels = vs.IsNull() ? ArrayWrapper<WheelWrapper>(0) : vs.GetWheels();
+            const int nw = vs.IsNull() ? 0 : wheels.Count();
             for (int i = 0; i < 4; ++i) {
-                if (i >= wheels.Count()) { line += ",nan,nan,nan,nan,nan,nan"; continue; }
+                if (i >= nw) { line += ",nan,nan,nan,nan,nan,nan"; continue; }
                 WheelWrapper w = wheels.Get(i);
                 WheelContactData c = w.GetContact();
                 std::snprintf(b, sizeof b, ",%d,%.4f,%.4f,%.5f,%.5f,%.4f", c.bHasContact ? 1 : 0,
@@ -1066,8 +1251,60 @@ private:
         std::snprintf(b, sizeof b, ",%d,%.3f,%.3f,%.3f,%.5f,%.5f,%.5f,%d,%d", hits_, hit_loc_.X, hit_loc_.Y,
                       hit_loc_.Z, hit_normal_.X, hit_normal_.Y, hit_normal_.Z, touches_, touch_type_);
         line += b;
-        clear_touches();
+        line += flip_state(car);
+        std::snprintf(b, sizeof b, ",%d,%.1f,%.1f,%.1f,%d,%d,%d,%.3f,%.3f,%.3f,%.5f,%.5f,%.5f", pads_, pad_loc_.X,
+                      pad_loc_.Y, pad_loc_.Z, pad_picked_, bumps_, bump_car_, bump_loc_.X, bump_loc_.Y, bump_loc_.Z,
+                      bump_normal_.X, bump_normal_.Y, bump_normal_.Z);
+        line += b;
+        if (test().car2) line += car2_columns();
+        clear_events();
         phys_ += line + "\n";
+    }
+
+    // Columns after the touch columns (kExtraHeader). Jump/flip state: the
+    // game's own HasFlip, the components' active flags and timers (CarComponent
+    // GetActiveTime/GetInactiveTime), time off the ground and below supersonic.
+    static constexpr const char* kExtraHeader =
+        ",has_flip,can_jump,on_wall,dodging,jump_active,jump_t,jump_idle_t,djump_active,djump_t,"
+        "dodge_active,dodge_t,dodge_idle_t,time_off_ground,time_below_ss"
+        ",pad_n,pad_x,pad_y,pad_z,pad_picked,bump_n,bump_car,bump_x,bump_y,bump_z,bump_nx,bump_ny,bump_nz";
+    static constexpr const char* kCar2Header =
+        ",c2_valid,c2_x,c2_y,c2_z,c2_qx,c2_qy,c2_qz,c2_qw,c2_vx,c2_vy,c2_vz,c2_avx,c2_avy,c2_avz"
+        ",c2_on_ground,c2_wheels,c2_throttle,c2_steer,c2_boost,c2_handbrake,c2_supersonic";
+
+    std::string flip_state(CarWrapper& car) {
+        char b[512];
+        JumpComponentWrapper j = car.GetJumpComponent();
+        DoubleJumpComponentWrapper dj = car.GetDoubleJumpComponent();
+        DodgeComponentWrapper d = car.GetDodgeComponent();
+        auto active = [](CarComponentWrapper c) { return c.IsNull() ? -1 : (c.GetbActive() ? 1 : 0); };
+        auto t_on = [](CarComponentWrapper c) { return c.IsNull() ? NAN : c.GetActiveTime(); };
+        auto t_off = [](CarComponentWrapper c) { return c.IsNull() ? NAN : c.GetInactiveTime(); };
+        std::snprintf(b, sizeof b, ",%d,%d,%d,%d,%d,%.5f,%.5f,%d,%.5f,%d,%.5f,%.5f,%.5f,%.5f",
+                      car.HasFlip() ? 1 : 0, car.GetbCanJump() ? 1 : 0, car.IsOnWall() ? 1 : 0,
+                      car.IsDodging() ? 1 : 0, active(j), t_on(j), t_off(j), active(dj), t_on(dj), active(d),
+                      t_on(d), t_off(d), car.GetTimeOffGround(), car.GetTimeBelowSupersonicSpeed());
+        return b;
+    }
+
+    std::string car2_columns() {
+        char b[512];
+        CarWrapper c2 = find_car2();
+        if (c2.IsNull()) {  // e.g. demolished
+            std::string row = ",0";
+            for (int i = 0; i < 20; ++i) row += ",nan";
+            return row;
+        }
+        RBState r = c2.GetRBState();
+        const ControllerInput in = car2_controls();
+        std::snprintf(b, sizeof b,
+                      ",1,%.4f,%.4f,%.4f,%.7f,%.7f,%.7f,%.7f,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,%d,%d,%.5f,%.5f,%d,%d,%d",
+                      r.Location.X, r.Location.Y, r.Location.Z, r.Quaternion.X, r.Quaternion.Y, r.Quaternion.Z,
+                      r.Quaternion.W, r.LinearVelocity.X, r.LinearVelocity.Y, r.LinearVelocity.Z,
+                      r.AngularVelocity.X, r.AngularVelocity.Y, r.AngularVelocity.Z, c2.IsOnGround() ? 1 : 0,
+                      c2.GetNumWheelWorldContacts(), in.Throttle, in.Steer, static_cast<int>(in.ActivateBoost),
+                      static_cast<int>(in.Handbrake), c2.GetbSuperSonic() ? 1 : 0);
+        return b;
     }
 
     // Car_TA.OnHitBall(Ball_TA Ball, Vector HitLocation, Vector HitNormal).
@@ -1102,6 +1339,33 @@ private:
         touch_type_ = static_cast<const CarTouchParams*>(params)->hit_type;
     }
 
+    // VehiclePickup_TA.SetPickedUp, after the call: a pad picked up (1) or
+    // respawned (0). Any car's pickups count.
+    int pads_ = 0;
+    Vector pad_loc_{NAN, NAN, NAN};
+    int pad_picked_ = -1;
+    void on_pickup(ActorWrapper pad) {
+        if (phase_ != Phase::Run || pad.IsNull()) return;
+        VehiclePickupWrapper p(pad.memory_address);
+        ++pads_;
+        pad_loc_ = pad.GetLocation();
+        pad_picked_ = p.GetbPickedUp() ? 1 : 0;
+    }
+
+    // Car_TA.ApplyCarImpactForces(Car_TA OtherCar, Vector HitLocation, Vector HitNormal),
+    // called on either car; bump_car says which (1 ours, 2 the other).
+    int bumps_ = 0, bump_car_ = 0;
+    Vector bump_loc_{NAN, NAN, NAN}, bump_normal_{NAN, NAN, NAN};
+    void on_car_impact(CarWrapper car, void* params) {
+        if (phase_ != Phase::Run || car.IsNull() || !params) return;
+        CarWrapper local = gameWrapper->GetLocalCar();
+        const auto* p = static_cast<const HitBallParams*>(params);  // same layout: object, Vector, Vector
+        ++bumps_;
+        bump_car_ = (!local.IsNull() && car.memory_address == local.memory_address) ? 1 : 2;
+        bump_loc_ = p->location;
+        bump_normal_ = p->normal;
+    }
+
     void clear_touches() {
         hits_ = 0;
         touches_ = 0;
@@ -1109,8 +1373,20 @@ private:
         hit_loc_ = hit_normal_ = Vector{NAN, NAN, NAN};
     }
 
-    void apply_segment_start(CarWrapper&) {
+    void clear_events() {
+        clear_touches();
+        pads_ = 0;
+        pad_picked_ = -1;
+        pad_loc_ = Vector{NAN, NAN, NAN};
+        bumps_ = 0;
+        bump_car_ = 0;
+        bump_loc_ = bump_normal_ = Vector{NAN, NAN, NAN};
+    }
+
+    void apply_segment_start(CarWrapper& car) {
         ballcam_retry_ticks_ = 0;
+        const auto& segs = test().segments;
+        if (seg_ < segs.size() && segs[seg_].setboost) set_boost(car, *segs[seg_].setboost);
     }
 
     void on_frame(CanvasWrapper canvas) {
@@ -1200,15 +1476,29 @@ private:
         std::ofstream ph(run_dir_ / (test().name + ".phys.csv"), std::ios::trunc);
         CarWrapper car = gameWrapper->GetLocalCar();
         ph << "# test=" << test().name << "\n";
-        if (!car.IsNull()) ph << "# body=" << car.GetLoadoutBody() << "\n";
+        if (!car.IsNull()) {
+            ph << "# body=" << car.GetLoadoutBody() << " team=" << static_cast<int>(car.GetTeamNum2())
+               << " max_time_for_dodge=" << car.GetMaxTimeForDodge() << "\n";
+        }
+        if (test().boost) ph << "# boost=tracked start=" << *test().boost << " (pads reset at go)\n";
+        else ph << "# boost=refilled every tick\n";
+        if (test().car2) {
+            CarWrapper c2 = find_car2();
+            ph << "# car2 body=" << (c2.IsNull() ? -1 : c2.GetLoadoutBody())
+               << " team=" << (c2.IsNull() ? -1 : static_cast<int>(c2.GetTeamNum2())) << "\n";
+        }
         ph << "# state as read in SetVehicleInput, before this tick's input; quaternion is the rigid body's\n"
            << "# hit_*: Car_TA.OnHitBall calls (count, last location and normal) and touch_*: Ball_TA.OnCarTouch\n"
            << "# calls (count, last HitType) since the previous row, i.e. during the tick that led to this state\n"
+           << "# pad_*: VehiclePickup_TA.SetPickedUp calls (count, last pad location, its new bPickedUp) and\n"
+           << "# bump_*: Car_TA.ApplyCarImpactForces calls (count, caller 1 ours 2 other, last location and normal)\n"
+           << "# since the previous row; boost_amount is 0-1\n"
            << kPhysHeader;
         for (int i = 0; i < 4; ++i)
             ph << ",w" << i << "_contact,w" << i << "_susp,w" << i << "_spin,w" << i << "_steer,w" << i
                << "_fric,w" << i << "_nz";
-        ph << ",hit_n,hit_x,hit_y,hit_z,hit_nx,hit_ny,hit_nz,touch_n,touch_type\n" << phys_;
+        ph << ",hit_n,hit_x,hit_y,hit_z,hit_nx,hit_ny,hit_nz,touch_n,touch_type" << kExtraHeader
+           << (test().car2 ? kCar2Header : "") << "\n" << phys_;
         phys_.clear();
     }
 };

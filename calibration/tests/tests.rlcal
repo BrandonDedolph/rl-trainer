@@ -11,11 +11,25 @@
 #     settle SECONDS                                      # hold still so the camera settles
 #     seg SECONDS [throttle T] [steer S] [pitch P] [yaw Y] [roll R]
 #                 [boost] [jump] [handbrake] [aim X Y Z | aim ball] [gain K]
-#                 [ballcam on|off]
+#                 [ballcam on|off] [setboost N]
+#     seg TICKSt ...                                      # e.g. `seg 12t`: 12 physics ticks
+#     boost N                                             # track boost from N (0-100)
+#     carflags [jumped] [doublejumped]                    # set at go
+#     car2 X Y Z [rot P Y R] [vel X Y Z] [angvel X Y Z]   # a second car (spawned bot)
+#     car2input [throttle T] [steer S] [boost] [handbrake]  # its constant input
 #   end
 #
 # `aim` steers toward a world point using the car's own frame, so it keeps
 # working on walls and the ceiling. The ball defaults to a far corner.
+#
+# Segment lengths in seconds end on game time, which only advances once per
+# rendered frame, so they can land a tick early or late. A length in ticks
+# (`12t`) counts physics ticks exactly; use it wherever the tick matters.
+# Without `boost` the recorder refills boost every tick (pads then never
+# matter). With `boost N` it holds N during the settle, resets every pad at
+# go and leaves boost to the game; `setboost N` sets it when a segment starts.
+# `car2` spawns a bot Octane the first time it's needed and removes it when
+# the next test doesn't use one.
 
 # ---------------------------------------------------------------- driving
 
@@ -2008,6 +2022,1583 @@ seg 0.3 jump
 seg 0.1 roll -0.8 yaw 0.8
 seg 0.05 jump roll -0.8 yaw 0.8
 seg 0.3 roll -0.8 yaw 0.8
+end
+
+# ================================================================ mechanics, boost, surfaces
+# Per-tick physics tests for the M4 labs and the trainer's ground, boost and
+# surface model (compare with physcmp; calibration/tests/SESSION_NEXT.md has
+# the run order). Timing-critical segments are in ticks (`12t`). Timings
+# quoted in comments are RocketSim's (vendor/ as of these tests), to show
+# where the edges are expected, not what the game does.
+# ---------------------------------------------------------------- throttle and coasting
+# Longitudinal ground curves: coasting, braking, partial throttle, reverse.
+# Lane x = 500 heading +y (clear of every boost pad). Tick-length segments.
+
+# Coasting deceleration (no input) from 500 uu/s.
+test throttle_coast_500
+  car 500 -4000 17 rot 0 90 0 vel 0 500 0
+  seg 300t
+end
+
+# Coasting deceleration (no input) from 1000 uu/s.
+test throttle_coast_1000
+  car 500 -4000 17 rot 0 90 0 vel 0 1000 0
+  seg 300t
+end
+
+# Coasting deceleration (no input) from 1400 uu/s.
+test throttle_coast_1400
+  car 500 -4000 17 rot 0 90 0 vel 0 1400 0
+  seg 300t
+end
+
+# Coasting deceleration (no input) from 2000 uu/s.
+test throttle_coast_2000
+  car 500 -4000 17 rot 0 90 0 vel 0 2000 0
+  seg 300t
+end
+
+# Coasting deceleration (no input) from 2300 uu/s.
+test throttle_coast_2300
+  car 500 -4000 17 rot 0 90 0 vel 0 2300 0
+  seg 300t
+end
+
+# Braking (throttle -1) from 500 uu/s, through the stop into reverse.
+test throttle_brake_500
+  car 500 -4000 17 rot 0 90 0 vel 0 500 0
+  seg 120t throttle -1
+  seg 60t
+end
+
+# Braking (throttle -1) from 1400 uu/s, through the stop into reverse.
+test throttle_brake_1400
+  car 500 -4000 17 rot 0 90 0 vel 0 1400 0
+  seg 120t throttle -1
+  seg 60t
+end
+
+# Braking (throttle -1) from 2300 uu/s, through the stop into reverse.
+test throttle_brake_2300
+  car 500 -4000 17 rot 0 90 0 vel 0 2300 0
+  seg 120t throttle -1
+  seg 60t
+end
+
+# Engine force at half throttle from a standstill.
+test throttle_half_from_rest
+  car 500 -4000 17 rot 0 90 0
+  seg 360t throttle 0.5
+end
+
+# Half throttle above half the max throttle speed: accelerate, hold or coast?
+test throttle_half_from_1400
+  car 500 -4000 17 rot 0 90 0 vel 0 1400 0
+  seg 240t throttle 0.5
+end
+
+# Tiny throttle (0.02): where coasting stops and engine force starts.
+test throttle_002_from_1000
+  car 500 -4000 17 rot 0 90 0 vel 0 1000 0
+  seg 240t throttle 0.02
+end
+
+# Tiny throttle (0.05): where coasting stops and engine force starts.
+test throttle_005_from_1000
+  car 500 -4000 17 rot 0 90 0 vel 0 1000 0
+  seg 240t throttle 0.05
+end
+
+# Engine force at throttle 0.25 / 0.5 / 0.75 / 1 in turn.
+test throttle_steps_from_rest
+  car 500 -4000 17 rot 0 90 0
+  seg 60t throttle 0.25
+  seg 60t throttle 0.5
+  seg 60t throttle 0.75
+  seg 60t throttle 1
+end
+
+# Reverse acceleration and max reverse speed (car faces -y, drives +y).
+test throttle_reverse_from_rest
+  car 500 -3000 17 rot 0 -90 0
+  seg 360t throttle -1
+end
+
+# Coasting while rolling backwards at 1000.
+test throttle_reverse_coast
+  car 500 -3000 17 rot 0 -90 0 vel 0 1000 0
+  seg 240t
+end
+
+# Throttle +1 while rolling backwards at 1000: braking, then forward.
+test throttle_forward_while_reversing
+  car 500 -3000 17 rot 0 -90 0 vel 0 1000 0
+  seg 180t throttle 1
+end
+
+# ---------------------------------------------------------------- steering
+# Full-lock turning at fixed start speeds (the steer-angle-vs-speed curve), with
+# throttle 1 (boost to hold 2300). Starts mid-field heading +y; steer 1 turns
+# toward -x.
+
+# Turning circle at full steer from 0 uu/s.
+test steer_full_0
+  car 0 -1500 17 rot 0 90 0
+  seg 180t throttle 1 steer 1
+end
+
+# Turning circle at full steer from 500 uu/s.
+test steer_full_500
+  car 0 -1500 17 rot 0 90 0 vel 0 500 0
+  seg 180t throttle 1 steer 1
+end
+
+# Turning circle at full steer from 1000 uu/s.
+test steer_full_1000
+  car 0 -1500 17 rot 0 90 0 vel 0 1000 0
+  seg 180t throttle 1 steer 1
+end
+
+# Turning circle at full steer from 1500 uu/s.
+test steer_full_1500
+  car 0 -1500 17 rot 0 90 0 vel 0 1500 0
+  seg 180t throttle 1 steer 1
+end
+
+# Turning circle at full steer from 1750 uu/s.
+test steer_full_1750
+  car 0 -1500 17 rot 0 90 0 vel 0 1750 0
+  seg 180t throttle 1 steer 1
+end
+
+# Turning circle at full steer from 2000 uu/s.
+test steer_full_2000
+  car 0 -1500 17 rot 0 90 0 vel 0 2000 0
+  seg 180t throttle 1 steer 1
+end
+
+# Turning circle at full steer, supersonic (boost held).
+test steer_full_2300
+  car 0 -1500 17 rot 0 90 0 vel 0 2300 0
+  seg 180t throttle 1 steer 1 boost
+end
+
+# Half steer from 1000: is the steer angle linear in the input?
+test steer_half_1000
+  car 0 -1500 17 rot 0 90 0 vel 0 1000 0
+  seg 180t throttle 1 steer 0.5
+end
+
+# Half steer from 2000: is the steer angle linear in the input?
+test steer_half_2000
+  car 0 -1500 17 rot 0 90 0 vel 0 2000 0
+  seg 180t throttle 1 steer 0.5
+end
+
+# Steering while reversing at 800 (car faces +y, rolls -y).
+test steer_reverse_800
+  car 0 0 17 rot 0 90 0 vel 0 -800 0
+  seg 180t throttle -1 steer 1
+end
+
+# Powerslide turn at crawling speed (300).
+test handbrake_crawl_300
+  car 0 -1500 17 rot 0 90 0 vel 0 300 0
+  seg 180t throttle 1 steer 1 handbrake
+end
+
+# ---------------------------------------------------------------- supersonic
+# Supersonic flag thresholds (2200 on, kept down to 2100 for at most 1 s).
+# Lane x = 500 heading +y; 12 ticks of boost first so the flag is surely set.
+# Braking takes ~29 uu/s per tick.
+
+# The tick the flag turns on while boosting through 2200.
+test supersonic_enter
+  car 500 -4600 17 rot 0 90 0 vel 0 1900 0
+  seg 120t throttle 1 boost
+end
+
+# Coasting down from 2300 through 2200 and 2100: when the flag drops.
+test supersonic_coast_down
+  car 500 -4600 17 rot 0 90 0 vel 0 2290 0
+  seg 12t throttle 1 boost
+  seg 240t
+end
+
+# Held at ~2150 (between the thresholds) for 2 s: flag drops after 1 s?
+test supersonic_hold_2150
+  car 500 -4600 17 rot 0 90 0 vel 0 2290 0
+  seg 12t throttle 1 boost
+  seg 5t throttle -1
+  seg 240t throttle 1
+end
+
+# Braked to ~2040 (below 2100): flag drops at once?
+test supersonic_hold_2050
+  car 500 -4600 17 rot 0 90 0 vel 0 2290 0
+  seg 12t throttle 1 boost
+  seg 9t throttle -1
+  seg 120t throttle 1
+end
+
+# ---------------------------------------------------------------- boost use
+# Boost tracked by the game (`boost N`): consumption rate (100/3 per second in
+# RocketSim), the minimum boost time (0.1 s), and running out.
+
+# 50 boost held on the ground: empties after 1.5 s, then thrust stops.
+test boost_consume_ground
+  boost 50
+  car 500 -4600 17 rot 0 90 0
+  seg 300t throttle 1 boost
+end
+
+# 40 boost held in the air (nose 45 deg up): rate and the empty tick.
+test boost_consume_air
+  boost 40
+  car 500 -3000 300 rot 45 90 0
+  seg 180t boost
+end
+
+# One tick of boost: thrust and consumption last the minimum boost time?
+test boost_min_time_tap
+  boost 50
+  car 500 -4000 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 boost
+  seg 60t throttle 1
+end
+
+# Four one-tick boost taps 0.2 s apart.
+test boost_taps
+  boost 50
+  car 500 -4000 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 boost
+  seg 23t throttle 1
+  seg 1t throttle 1 boost
+  seg 23t throttle 1
+  seg 1t throttle 1 boost
+  seg 23t throttle 1
+  seg 1t throttle 1 boost
+  seg 23t throttle 1
+  seg 30t throttle 1
+end
+
+# Boost held with 0 boost: no thrust (same as throttle only).
+test boost_empty_hold
+  boost 0
+  car 500 -4000 17 rot 0 90 0 vel 0 1000 0
+  seg 120t throttle 1 boost
+end
+
+# 2 boost (~7 ticks' worth, under the minimum time) held: how long it thrusts.
+test boost_last_drop
+  boost 2
+  car 500 -4000 17 rot 0 90 0 vel 0 1000 0
+  seg 60t throttle 1 boost
+end
+
+# ---------------------------------------------------------------- boost pads
+# Pickup radius, height and respawn (RocketSim: small pads radius 144 and big
+# 208 around the car's origin, |dz| < 95 above the pad's z 70/73; respawn 4 s /
+# 10 s; a car with 100 boost doesn't take a pad). Boost starts at 0 and pads
+# are reset at go. Small pad (0, -2816) approached along +y at lateral offset
+# dx; big pad (3584, 0) likewise from the field side. pad_* columns log the
+# game's pickup/respawn events.
+
+# Small pad passed 0 uu to the side at ~1000 uu/s.
+test boostpad_small_dx0
+  boost 0
+  car 0 -3800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Small pad passed 100 uu to the side at ~1000 uu/s.
+test boostpad_small_dx100
+  boost 0
+  car 100 -3800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Small pad passed 130 uu to the side at ~1000 uu/s.
+test boostpad_small_dx130
+  boost 0
+  car 130 -3800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Small pad passed 140 uu to the side at ~1000 uu/s.
+test boostpad_small_dx140
+  boost 0
+  car 140 -3800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Small pad passed 148 uu to the side at ~1000 uu/s.
+test boostpad_small_dx148
+  boost 0
+  car 148 -3800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Small pad passed 160 uu to the side at ~1000 uu/s.
+test boostpad_small_dx160
+  boost 0
+  car 160 -3800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Big pad passed 0 uu to the side at ~1000 uu/s.
+test boostpad_big_dx0
+  boost 0
+  car 3584 -800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Big pad passed 150 uu to the side at ~1000 uu/s.
+test boostpad_big_dx150
+  boost 0
+  car 3434 -800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Big pad passed 195 uu to the side at ~1000 uu/s.
+test boostpad_big_dx195
+  boost 0
+  car 3389 -800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Big pad passed 205 uu to the side at ~1000 uu/s.
+test boostpad_big_dx205
+  boost 0
+  car 3379 -800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Big pad passed 215 uu to the side at ~1000 uu/s.
+test boostpad_big_dx215
+  boost 0
+  car 3369 -800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Big pad passed 230 uu to the side at ~1000 uu/s.
+test boostpad_big_dx230
+  boost 0
+  car 3354 -800 17 rot 0 90 0 vel 0 1000 0
+  seg 150t throttle 1
+end
+
+# Flying over a small pad (0, -1024) at z 158 (+-2 across it: 2000 uu/s on a flat arc).
+test boostpad_height_158
+  boost 0
+  car 0 -1200 158 rot 0 90 0 vel 0 2000 47
+  seg 30t
+end
+
+# Flying over a small pad (0, -1024) at z 163 (+-2 across it: 2000 uu/s on a flat arc).
+test boostpad_height_163
+  boost 0
+  car 0 -1200 163 rot 0 90 0 vel 0 2000 47
+  seg 30t
+end
+
+# Flying over a small pad (0, -1024) at z 168 (+-2 across it: 2000 uu/s on a flat arc).
+test boostpad_height_168
+  boost 0
+  car 0 -1200 168 rot 0 90 0 vel 0 2000 47
+  seg 30t
+end
+
+# Flying over a small pad (0, -1024) at z 175 (+-2 across it: 2000 uu/s on a flat arc).
+test boostpad_height_175
+  boost 0
+  car 0 -1200 175 rot 0 90 0 vel 0 2000 47
+  seg 30t
+end
+
+# Small pad crossed at 2300 (19 uu per tick): the pickup tick.
+test boostpad_small_fast
+  boost 0
+  car 0 -4000 17 rot 0 90 0 vel 0 2300 0
+  seg 90t throttle 1
+end
+
+# Big pad crossed at 2300.
+test boostpad_big_fast
+  boost 0
+  car 3584 -1800 17 rot 0 90 0 vel 0 2300 0
+  seg 90t throttle 1
+end
+
+# Over a small pad with 100 boost (no pickup?), then boost set to 0 and back over it
+# within 4 s: picked up only if the full car left it.
+test boostpad_full_skip
+  boost 100
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 90t throttle 1
+  seg 1t throttle -1 setboost 0
+  seg 150t throttle -1
+end
+
+# Parked on a small pad for 5 s: picked up again when it respawns (4 s)?
+test boostpad_small_respawn
+  boost 0
+  car 0 -2816 17 rot 0 90 0
+  seg 600t
+end
+
+# Parked on a big pad; boost emptied after 1 s; picked up again at the 10 s respawn?
+test boostpad_big_respawn
+  boost 0
+  car 3584 0 17 rot 0 90 0
+  seg 120t
+  seg 1260t setboost 0
+end
+
+# ---------------------------------------------------------------- jump timing and the flip window
+# Jump hold length, late double jumps, and the edge of the 1.25 s window after
+# the jump ends (RocketSim: a dodge pressed 173 ticks after a full 24-tick hold
+# began still flips, 174 doesn't). Names give the press offset in ticks from the
+# jump press. Stick: pitch -1 = forward.
+
+# Jump held 1 ticks (min 3, max 24 in RocketSim): height and timing.
+test jumptime_hold_1t
+  car 0 -3000 17 rot 0 90 0
+  seg 1t jump
+  seg 249t
+end
+
+# Jump held 6 ticks (min 3, max 24 in RocketSim): height and timing.
+test jumptime_hold_6t
+  car 0 -3000 17 rot 0 90 0
+  seg 6t jump
+  seg 244t
+end
+
+# Jump held 12 ticks (min 3, max 24 in RocketSim): height and timing.
+test jumptime_hold_12t
+  car 0 -3000 17 rot 0 90 0
+  seg 12t jump
+  seg 238t
+end
+
+# Jump held 18 ticks (min 3, max 24 in RocketSim): height and timing.
+test jumptime_hold_18t
+  car 0 -3000 17 rot 0 90 0
+  seg 18t jump
+  seg 232t
+end
+
+# Jump held 30 ticks (min 3, max 24 in RocketSim): height and timing.
+test jumptime_hold_30t
+  car 0 -3000 17 rot 0 90 0
+  seg 30t jump
+  seg 220t
+end
+
+# Full jump, double jump 60 ticks after the first press.
+test jumptime_dj_60
+  car 0 -3000 17 rot 0 90 0
+  seg 24t jump
+  seg 36t
+  seg 3t jump
+  seg 180t
+end
+
+# Full jump, double jump 120 ticks after the first press.
+test jumptime_dj_120
+  car 0 -3000 17 rot 0 90 0
+  seg 24t jump
+  seg 96t
+  seg 3t jump
+  seg 180t
+end
+
+# Full jump, forward dodge 171 ticks after the press (window edge).
+test flipwindow_hold_171
+  car 0 -3000 17 rot 0 90 0
+  seg 24t jump
+  seg 147t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# Full jump, forward dodge 172 ticks after the press (window edge).
+test flipwindow_hold_172
+  car 0 -3000 17 rot 0 90 0
+  seg 24t jump
+  seg 148t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# Full jump, forward dodge 173 ticks after the press (window edge).
+test flipwindow_hold_173
+  car 0 -3000 17 rot 0 90 0
+  seg 24t jump
+  seg 149t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# Full jump, forward dodge 174 ticks after the press (window edge).
+test flipwindow_hold_174
+  car 0 -3000 17 rot 0 90 0
+  seg 24t jump
+  seg 150t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# Full jump, forward dodge 175 ticks after the press (window edge).
+test flipwindow_hold_175
+  car 0 -3000 17 rot 0 90 0
+  seg 24t jump
+  seg 151t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# Full jump, double jump (no stick) 173 ticks after the press.
+test flipwindow_dj_173
+  car 0 -3000 17 rot 0 90 0
+  seg 24t jump
+  seg 149t
+  seg 3t jump
+  seg 40t
+end
+
+# Full jump, double jump (no stick) 174 ticks after the press.
+test flipwindow_dj_174
+  car 0 -3000 17 rot 0 90 0
+  seg 24t jump
+  seg 150t
+  seg 3t jump
+  seg 40t
+end
+
+# One-tick jump off the ceiling (long fall), forward dodge 151 ticks later (window edge
+# for a minimum-length jump; RocketSim: 152 flips, 153 doesn't).
+test flipwindow_ceiltap_151
+  car 0 0 2026 rot 0 90 180 vel 0 500 0
+  seg 4t throttle 1
+  seg 1t throttle 1 jump
+  seg 150t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# One-tick jump off the ceiling (long fall), forward dodge 152 ticks later (window edge
+# for a minimum-length jump; RocketSim: 152 flips, 153 doesn't).
+test flipwindow_ceiltap_152
+  car 0 0 2026 rot 0 90 180 vel 0 500 0
+  seg 4t throttle 1
+  seg 1t throttle 1 jump
+  seg 151t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# One-tick jump off the ceiling (long fall), forward dodge 153 ticks later (window edge
+# for a minimum-length jump; RocketSim: 152 flips, 153 doesn't).
+test flipwindow_ceiltap_153
+  car 0 0 2026 rot 0 90 180 vel 0 500 0
+  seg 4t throttle 1
+  seg 1t throttle 1 jump
+  seg 152t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# One-tick jump off the ceiling (long fall), forward dodge 154 ticks later (window edge
+# for a minimum-length jump; RocketSim: 152 flips, 153 doesn't).
+test flipwindow_ceiltap_154
+  car 0 0 2026 rot 0 90 180 vel 0 500 0
+  seg 4t throttle 1
+  seg 1t throttle 1 jump
+  seg 153t
+  seg 1t jump pitch -1
+  seg 40t pitch -1
+end
+
+# Placed in the air without jumping: can it still dodge after 2 s?
+test flipwindow_air_nojump
+  car 0 0 1900 rot 0 90 0 vel 0 0 300
+  seg 240t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# Placed in the air without jumping: jump (no stick) after 2 s, a double jump?
+test flipwindow_air_nojump_dj
+  car 0 0 1900 rot 0 90 0 vel 0 0 300
+  seg 240t
+  seg 3t jump
+  seg 60t
+end
+
+# ---------------------------------------------------------------- flip resets
+# A car with no flip left (carflags) regains it by touching the ball with its
+# wheels. The car flies up upside down (wheelbase centre under the ball, 8.75 uu
+# behind the origin) into a falling ball: RocketSim touches at tick ~24 and
+# separates at ~31.
+
+# Wheels hit the ball, then a forward dodge at tick 51: flip regained?
+test flipreset_dodge
+  car 0 -8.75 400 rot 0 90 180 vel 0 0 700
+  carflags jumped doublejumped
+  ball 0 0 700 vel 0 0 -300
+  seg 50t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# Same with the ball out of reach: the dodge input must do nothing.
+test flipreset_control
+  car 0 -8.75 400 rot 0 90 180 vel 0 0 700
+  carflags jumped doublejumped
+  ball 1500 0 700 vel 0 0 -300
+  seg 50t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# Wheels hit the ball, then jump with no stick: a double jump?
+test flipreset_dj
+  car 0 -8.75 400 rot 0 90 180 vel 0 0 700
+  carflags jumped doublejumped
+  ball 0 0 700 vel 0 0 -300
+  seg 50t
+  seg 3t jump
+  seg 60t
+end
+
+# Reset higher up, dodge 1.6 s after the touch: does the regained flip expire?
+test flipreset_late
+  car 0 -8.75 1200 rot 0 90 180 vel 0 0 700
+  carflags jumped doublejumped
+  ball 0 0 1500 vel 0 0 -300
+  seg 220t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# ---------------------------------------------------------------- flip cancels
+# Front flip from 1000 uu/s (jump 12 ticks, 12 released, dodge), stick held
+# forward K ticks, then pulled back to cancel. RocketSim's flip torque lasts
+# 0.65 s (78 ticks), so K = 80 cancels nothing.
+
+# Front flip cancelled 1 tick(s) after the dodge press.
+test flipcancel_front_1
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 90t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Front flip cancelled 2 tick(s) after the dodge press.
+test flipcancel_front_2
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 1t throttle 1 pitch -1
+  seg 90t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Front flip cancelled 4 tick(s) after the dodge press.
+test flipcancel_front_4
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 3t throttle 1 pitch -1
+  seg 90t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Front flip cancelled 8 tick(s) after the dodge press.
+test flipcancel_front_8
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 7t throttle 1 pitch -1
+  seg 90t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Front flip cancelled 16 tick(s) after the dodge press.
+test flipcancel_front_16
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 15t throttle 1 pitch -1
+  seg 90t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Front flip cancelled 32 tick(s) after the dodge press.
+test flipcancel_front_32
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 31t throttle 1 pitch -1
+  seg 90t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Front flip cancelled 80 tick(s) after the dodge press.
+test flipcancel_front_80
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 79t throttle 1 pitch -1
+  seg 90t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Front flip cancelled after 4 ticks with half stick (pitch 0.5).
+test flipcancel_front_half
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 3t throttle 1 pitch -1
+  seg 90t throttle 1 pitch 0.5
+  seg 60t throttle 1
+end
+
+# Back flip cancelled (stick forward) after 4 ticks.
+test flipcancel_back_4
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch 1
+  seg 3t throttle 1 pitch 1
+  seg 90t throttle 1 pitch -1
+  seg 60t throttle 1
+end
+
+# Side flip (right) with the stick pulled back after 4 ticks: any effect?
+test flipcancel_side_pitch
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump yaw 1
+  seg 3t throttle 1 yaw 1
+  seg 90t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# ---------------------------------------------------------------- diagonal cancels and zap dash
+# Speedflip-style diagonal dodge cancels (kept apart from the speedflip_
+# kickoff tests): diagonal dodge, stick back after K ticks. Zap dash: a small
+# tilted jump and a cancelled diagonal dodge just before the wheels land
+# (RocketSim lands the tap jump at tick ~110).
+
+# Front-right diagonal dodge cancelled 2 ticks after the press.
+test diagcancel_fr_2
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1 yaw 1
+  seg 1t throttle 1 pitch -1 yaw 1
+  seg 40t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Front-right diagonal dodge cancelled 6 ticks after the press.
+test diagcancel_fr_6
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1 yaw 1
+  seg 5t throttle 1 pitch -1 yaw 1
+  seg 40t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Front-right diagonal dodge cancelled 12 ticks after the press.
+test diagcancel_fr_12
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1 yaw 1
+  seg 11t throttle 1 pitch -1 yaw 1
+  seg 40t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Front-left diagonal dodge, after 4 ticks stick back with air roll right.
+test diagcancel_fl_roll
+  car 0 -3500 17 rot 0 90 0 vel 0 1000 0
+  seg 12t throttle 1 jump
+  seg 12t throttle 1
+  seg 1t throttle 1 jump pitch -1 yaw -1
+  seg 3t throttle 1 pitch -1 yaw -1
+  seg 40t throttle 1 pitch 1 roll 1
+  seg 60t throttle 1
+end
+
+# Zap dash: tilted tap jump, fr diagonal dodge at tick 106, cancelled next tick.
+test zapdash_fr
+  car 0 -3000 17 rot 0 90 0 vel 0 1000 0
+  seg 2t throttle 1 jump
+  seg 8t throttle 1 pitch 1
+  seg 95t throttle 1
+  seg 1t throttle 1 jump pitch -1 yaw 1
+  seg 20t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# Zap dash: tilted tap jump, fl diagonal dodge at tick 106, cancelled next tick.
+test zapdash_fl
+  car 0 -3000 17 rot 0 90 0 vel 0 1000 0
+  seg 2t throttle 1 jump
+  seg 8t throttle 1 pitch 1
+  seg 95t throttle 1
+  seg 1t throttle 1 jump pitch -1 yaw -1
+  seg 20t throttle 1 pitch 1
+  seg 60t throttle 1
+end
+
+# ---------------------------------------------------------------- wavedash and chain dash
+# Small tilted jump (2 ticks, 8 ticks nose up), dodge just before the wheels
+# land: RocketSim lands at tick ~110, so dodges at 100 / 106 / 109 are early /
+# on time / last moment.
+
+# Forward wavedash, dodge at tick 100.
+test wavedash_fwd_early
+  car 0 -3000 17 rot 0 90 0 vel 0 1000 0
+  seg 2t throttle 1 jump
+  seg 8t throttle 1 pitch 1
+  seg 89t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 60t throttle 1
+end
+
+# Forward wavedash, dodge at tick 106.
+test wavedash_fwd_mid
+  car 0 -3000 17 rot 0 90 0 vel 0 1000 0
+  seg 2t throttle 1 jump
+  seg 8t throttle 1 pitch 1
+  seg 95t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 60t throttle 1
+end
+
+# Forward wavedash, dodge at tick 109.
+test wavedash_fwd_late
+  car 0 -3000 17 rot 0 90 0 vel 0 1000 0
+  seg 2t throttle 1 jump
+  seg 8t throttle 1 pitch 1
+  seg 98t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 60t throttle 1
+end
+
+# Sideways (right) wavedash, dodge at tick 106.
+test wavedash_side_right
+  car 0 -3000 17 rot 0 90 0 vel 0 1000 0
+  seg 2t throttle 1 jump
+  seg 8t throttle 1 pitch 1
+  seg 95t throttle 1
+  seg 1t throttle 1 jump yaw 1
+  seg 60t throttle 1
+end
+
+# Sideways (left) wavedash, dodge at tick 106.
+test wavedash_side_left
+  car 0 -3000 17 rot 0 90 0 vel 0 1000 0
+  seg 2t throttle 1 jump
+  seg 8t throttle 1 pitch 1
+  seg 95t throttle 1
+  seg 1t throttle 1 jump yaw -1
+  seg 60t throttle 1
+end
+
+# Forward wavedash from a standstill, dodge at tick 106.
+test wavedash_from_rest
+  car 0 -3000 17 rot 0 90 0
+  seg 2t jump
+  seg 8t pitch 1
+  seg 95t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 60t throttle 1
+end
+
+# Jump off the side wall while driving along it low, air roll upright, forward dodge
+# just before landing on the floor (RocketSim lands at tick ~128).
+test wavedash_off_wall
+  car 4079 -1500 300 rot 0 90 90 vel 0 1000 0
+  seg 10t throttle 1
+  seg 3t throttle 1 jump
+  seg 45t roll -1
+  seg 67t
+  seg 1t jump pitch -1
+  seg 60t throttle 1
+end
+
+# Three wavedashes back to back (chain dash).
+test chaindash_x3
+  car 0 -4000 17 rot 0 90 0 vel 0 1000 0
+  seg 2t throttle 1 jump
+  seg 8t throttle 1 pitch 1
+  seg 95t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 9t throttle 1
+  seg 2t throttle 1 jump
+  seg 8t throttle 1 pitch 1
+  seg 95t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 9t throttle 1
+  seg 2t throttle 1 jump
+  seg 8t throttle 1 pitch 1
+  seg 95t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 9t throttle 1
+  seg 60t throttle 1
+end
+
+# Chain dash without the nose-up tilt.
+test chaindash_flat_x3
+  car 0 -4000 17 rot 0 90 0 vel 0 1000 0
+  seg 2t throttle 1 jump
+  seg 103t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 9t throttle 1
+  seg 2t throttle 1 jump
+  seg 103t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 9t throttle 1
+  seg 2t throttle 1 jump
+  seg 103t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 9t throttle 1
+  seg 60t throttle 1
+end
+
+# ---------------------------------------------------------------- half flips
+# Back flip from reversing, cancelled after K ticks, air roll, drive back.
+# RocketSim's cancel stops the rotation near 100 deg, so several K are worth
+# recording.
+
+# Half flip, cancel 8 ticks after the dodge, roll right.
+test halfflip_cancel_8
+  car 0 0 17 rot 0 90 0
+  seg 60t throttle -1
+  seg 12t throttle -1 jump
+  seg 6t throttle -1
+  seg 1t throttle -1 jump pitch 1
+  seg 7t throttle -1 pitch 1
+  seg 20t throttle 1 pitch -1
+  seg 60t throttle 1 pitch -1 roll 1
+  seg 90t throttle 1 boost
+end
+
+# Half flip, cancel 20 ticks after the dodge, roll right.
+test halfflip_cancel_20
+  car 0 0 17 rot 0 90 0
+  seg 60t throttle -1
+  seg 12t throttle -1 jump
+  seg 6t throttle -1
+  seg 1t throttle -1 jump pitch 1
+  seg 19t throttle -1 pitch 1
+  seg 20t throttle 1 pitch -1
+  seg 60t throttle 1 pitch -1 roll 1
+  seg 90t throttle 1 boost
+end
+
+# Half flip, cancel 35 ticks after the dodge, roll right.
+test halfflip_cancel_35
+  car 0 0 17 rot 0 90 0
+  seg 60t throttle -1
+  seg 12t throttle -1 jump
+  seg 6t throttle -1
+  seg 1t throttle -1 jump pitch 1
+  seg 34t throttle -1 pitch 1
+  seg 20t throttle 1 pitch -1
+  seg 60t throttle 1 pitch -1 roll 1
+  seg 90t throttle 1 boost
+end
+
+# Half flip, cancel after 20 ticks, roll left.
+test halfflip_cancel_20_rollleft
+  car 0 0 17 rot 0 90 0
+  seg 60t throttle -1
+  seg 12t throttle -1 jump
+  seg 6t throttle -1
+  seg 1t throttle -1 jump pitch 1
+  seg 19t throttle -1 pitch 1
+  seg 20t throttle 1 pitch -1
+  seg 60t throttle 1 pitch -1 roll -1
+  seg 90t throttle 1 boost
+end
+
+# Diagonal half flip (back dodge with yaw 0.4), cancel after 20 ticks.
+test halfflip_diag_20
+  car 0 0 17 rot 0 90 0
+  seg 60t throttle -1
+  seg 12t throttle -1 jump
+  seg 6t throttle -1
+  seg 1t throttle -1 jump pitch 1 yaw 0.4
+  seg 19t throttle -1 pitch 1 yaw 0.4
+  seg 20t throttle 1 pitch -1
+  seg 60t throttle 1 pitch -1 roll 1
+  seg 90t throttle 1 boost
+end
+
+# Half flip from a standstill (no reverse speed).
+test halfflip_from_rest_20
+  car 0 0 17 rot 0 90 0
+  seg 2t
+  seg 12t throttle -1 jump
+  seg 6t throttle -1
+  seg 1t throttle -1 jump pitch 1
+  seg 19t throttle -1 pitch 1
+  seg 20t throttle 1 pitch -1
+  seg 60t throttle 1 pitch -1 roll 1
+  seg 90t throttle 1 boost
+end
+
+# Half flip from 1300 uu/s reversing.
+test halfflip_fast_reverse_20
+  car 0 0 17 rot 0 90 0 vel 0 -1300 0
+  seg 10t throttle -1
+  seg 12t throttle -1 jump
+  seg 6t throttle -1
+  seg 1t throttle -1 jump pitch 1
+  seg 19t throttle -1 pitch 1
+  seg 20t throttle 1 pitch -1
+  seg 60t throttle 1 pitch -1 roll 1
+  seg 90t throttle 1 boost
+end
+
+# ---------------------------------------------------------------- air roll and air control
+# Placed in the air (z 1000, rising 300) with no input on the ground. Combined
+# axes and saturation of the angular velocity (5.5 rad/s in RocketSim); the
+# single-axis rates are the sens_air_* tests.
+
+# Pitch and roll together at full input.
+test airroll_pitch_roll
+  car 0 0 1000 rot 0 90 0 vel 0 0 300
+  seg 120t pitch 1 roll 1
+  seg 60t
+end
+
+# Yaw and roll together at full input.
+test airroll_yaw_roll
+  car 0 0 1000 rot 0 90 0 vel 0 0 300
+  seg 120t yaw 1 roll 1
+  seg 60t
+end
+
+# All three axes at full input (saturation).
+test airroll_all
+  car 0 0 1000 rot 0 90 0 vel 0 0 300
+  seg 120t pitch 1 yaw 1 roll 1
+  seg 60t
+end
+
+# Pitch and roll at half input.
+test airroll_pitch_roll_half
+  car 0 0 1000 rot 0 90 0 vel 0 0 300
+  seg 120t pitch 0.5 roll 0.5
+  seg 60t
+end
+
+# A free-air-roll style mixed input.
+test airroll_free
+  car 0 0 1000 rot 0 90 0 vel 0 0 300
+  seg 120t pitch 0.7 yaw -0.7 roll 0.7
+  seg 60t
+end
+
+# Air roll right, then straight to left: the reversal.
+test airroll_reverse
+  car 0 0 1000 rot 0 90 0 vel 0 0 300
+  seg 60t roll 1
+  seg 60t roll -1
+  seg 30t
+end
+
+# Air roll right, then released: the roll damping.
+test airroll_release
+  car 0 0 1000 rot 0 90 0 vel 0 0 300
+  seg 60t roll 1
+  seg 90t
+end
+
+# ---------------------------------------------------------------- stalls
+# Tornado-spin style stall: a dodge with roll and opposite yaw, so the dodge
+# direction cancels (no impulse) but the dodge still happens. The car falls
+# at 300 uu/s, placed in the air (flip available, no jump used).
+
+# Stall: roll -1, yaw +1.
+test stall_roll_left_yaw_right
+  car 0 0 1200 rot 0 90 0 vel 0 0 -300
+  seg 30t roll -1 yaw 1
+  seg 1t jump roll -1 yaw 1
+  seg 60t roll -1 yaw 1
+  seg 90t
+end
+
+# Stall: roll +1, yaw -1.
+test stall_roll_right_yaw_left
+  car 0 0 1200 rot 0 90 0 vel 0 0 -300
+  seg 30t roll 1 yaw -1
+  seg 1t jump roll 1 yaw -1
+  seg 60t roll 1 yaw -1
+  seg 90t
+end
+
+# Imperfect stall: roll -1 with yaw 0.6 (dodge direction doesn't cancel).
+test stall_partial
+  car 0 0 1200 rot 0 90 0 vel 0 0 -300
+  seg 30t roll -1 yaw 0.6
+  seg 1t jump roll -1 yaw 0.6
+  seg 60t roll -1 yaw 0.6
+  seg 90t
+end
+
+# Stall while flying sideways at 1000: what happens to the horizontal speed.
+test stall_moving
+  car 0 0 1200 rot 0 90 0 vel 1000 0 -300
+  seg 30t roll -1 yaw 1
+  seg 1t jump roll -1 yaw 1
+  seg 60t roll -1 yaw 1
+  seg 90t
+end
+
+# Stall, then jump again 30 ticks later (nothing left to use?).
+test stall_then_jump
+  car 0 0 1200 rot 0 90 0 vel 0 0 -300
+  seg 30t roll -1 yaw 1
+  seg 1t jump roll -1 yaw 1
+  seg 30t roll -1 yaw 1
+  seg 3t jump
+  seg 60t
+end
+
+# Stall 50 ticks after a full ground jump.
+test stall_after_jump
+  car 0 -3000 17 rot 0 90 0
+  seg 24t jump
+  seg 26t roll -1 yaw 1
+  seg 1t jump roll -1 yaw 1
+  seg 60t roll -1 yaw 1
+  seg 90t
+end
+
+# ---------------------------------------------------------------- walls: sticking, jumps, dodges, wall dash, powerslide
+# Car placed on the +x side wall (x 4079 = 4096 - 17), wheels on the wall:
+# nose up is `rot 90 0 0`, driving along +y is `rot 0 90 90` (steer +1 then
+# turns down the wall). Above the curved foot of the wall (z >= 300).
+
+# At rest on the wall, no input: how it slides and when it falls off.
+test wallstick_nothrottle
+  car 4079 0 600 rot 90 0 0
+  seg 180t
+end
+
+# At rest on the wall, throttle 1 (sticky force with throttle).
+test wallstick_throttle
+  car 4079 0 600 rot 90 0 0
+  seg 180t throttle 1
+end
+
+# Driving along the wall at 1000, then coasting: sliding down.
+test wallstick_horizontal_coast
+  car 4079 -1500 600 rot 0 90 90 vel 0 1000 0
+  seg 180t
+end
+
+# One-tick jump off the wall, nose up.
+test walljump_tap_noseup
+  car 4079 0 600 rot 90 0 0 vel 0 0 500
+  seg 10t throttle 1
+  seg 1t throttle 1 jump
+  seg 150t
+end
+
+# Full (24-tick) jump off the wall, nose up.
+test walljump_hold_noseup
+  car 4079 0 600 rot 90 0 0 vel 0 0 500
+  seg 10t throttle 1
+  seg 24t throttle 1 jump
+  seg 150t
+end
+
+# One-tick jump off the wall while driving along it.
+test walljump_tap_horizontal
+  car 4079 -1500 600 rot 0 90 90 vel 0 1000 0
+  seg 10t throttle 1
+  seg 1t throttle 1 jump
+  seg 150t
+end
+
+# Jump off the wall (nose up), fwd dodge 12 ticks after the press.
+test walldodge_noseup_fwd
+  car 4079 0 600 rot 90 0 0 vel 0 0 500
+  seg 10t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t
+  seg 1t jump pitch -1
+  seg 90t
+end
+
+# Jump off the wall (nose up), back dodge 12 ticks after the press.
+test walldodge_noseup_back
+  car 4079 0 600 rot 90 0 0 vel 0 0 500
+  seg 10t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t
+  seg 1t jump pitch 1
+  seg 90t
+end
+
+# Jump off the wall (nose up), left dodge 12 ticks after the press.
+test walldodge_noseup_left
+  car 4079 0 600 rot 90 0 0 vel 0 0 500
+  seg 10t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t
+  seg 1t jump yaw -1
+  seg 90t
+end
+
+# Jump off the wall (nose up), right dodge 12 ticks after the press.
+test walldodge_noseup_right
+  car 4079 0 600 rot 90 0 0 vel 0 0 500
+  seg 10t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t
+  seg 1t jump yaw 1
+  seg 90t
+end
+
+# Jump off the wall (driving along it), fwd dodge 12 ticks after the press.
+test walldodge_horiz_fwd
+  car 4079 -1500 600 rot 0 90 90 vel 0 1000 0
+  seg 10t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t
+  seg 1t jump pitch -1
+  seg 90t
+end
+
+# Jump off the wall (driving along it), back dodge 12 ticks after the press.
+test walldodge_horiz_back
+  car 4079 -1500 600 rot 0 90 90 vel 0 1000 0
+  seg 10t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t
+  seg 1t jump pitch 1
+  seg 90t
+end
+
+# Jump off the wall (driving along it), left dodge 12 ticks after the press.
+test walldodge_horiz_left
+  car 4079 -1500 600 rot 0 90 90 vel 0 1000 0
+  seg 10t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t
+  seg 1t jump yaw -1
+  seg 90t
+end
+
+# Jump off the wall (driving along it), right dodge 12 ticks after the press.
+test walldodge_horiz_right
+  car 4079 -1500 600 rot 0 90 90 vel 0 1000 0
+  seg 10t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t
+  seg 1t jump yaw 1
+  seg 90t
+end
+
+# Dodge forward almost straight off the wall (jump 2 ticks, dodge 2 later).
+test walldodge_noseup_direct
+  car 4079 0 600 rot 90 0 0 vel 0 0 500
+  seg 10t throttle 1
+  seg 2t throttle 1 jump
+  seg 2t
+  seg 1t jump pitch -1
+  seg 90t
+end
+
+# Wall dash up the wall: three jump + quick forward dodge cycles.
+test walldash_up_x3
+  car 4079 0 400 rot 90 0 0 vel 0 0 600
+  seg 20t throttle 1
+  seg 2t throttle 1 jump
+  seg 4t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 40t throttle 1
+  seg 2t throttle 1 jump
+  seg 4t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 40t throttle 1
+  seg 2t throttle 1 jump
+  seg 4t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 40t throttle 1
+end
+
+# Faster wall dash: dodge 2 ticks after the jump, 25-tick cycle.
+test walldash_up_quick_x3
+  car 4079 0 400 rot 90 0 0 vel 0 0 600
+  seg 20t throttle 1
+  seg 2t throttle 1 jump
+  seg 2t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 25t throttle 1
+  seg 2t throttle 1 jump
+  seg 2t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 25t throttle 1
+  seg 2t throttle 1 jump
+  seg 2t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 25t throttle 1
+end
+
+# Wall dash along the wall.
+test walldash_horizontal_x3
+  car 4079 -2500 800 rot 0 90 90 vel 0 800 0
+  seg 20t throttle 1
+  seg 2t throttle 1 jump
+  seg 4t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 40t throttle 1
+  seg 2t throttle 1 jump
+  seg 4t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 40t throttle 1
+  seg 2t throttle 1 jump
+  seg 4t throttle 1
+  seg 1t throttle 1 jump pitch -1
+  seg 40t throttle 1
+end
+
+# Powerslide on the wall at 1000, turning down.
+test wallslide_down
+  car 4079 -2000 800 rot 0 90 90 vel 0 1000 0
+  seg 30t throttle 1
+  seg 120t throttle 1 steer 1 handbrake
+  seg 60t throttle 1
+end
+
+# Powerslide on the wall at 1000, turning up.
+test wallslide_up
+  car 4079 -2000 800 rot 0 90 90 vel 0 1000 0
+  seg 30t throttle 1
+  seg 120t throttle 1 steer -1 handbrake
+  seg 60t throttle 1
+end
+
+# Powerslide on the wall at 1000, no steer.
+test wallslide_straight
+  car 4079 -2000 800 rot 0 90 90 vel 0 1000 0
+  seg 30t throttle 1
+  seg 120t throttle 1 handbrake
+  seg 60t throttle 1
+end
+
+# ---------------------------------------------------------------- ceiling and surface transitions
+# Car placed upside down on the ceiling (z 2026 = 2044 - 18, `rot 0 Y 180`).
+# RocketSim's car falls off within ~27 ticks even with throttle.
+
+# On the ceiling at rest with throttle: when it falls off.
+test ceiling_rest_throttle
+  car 0 0 2026 rot 0 90 180
+  seg 120t throttle 1
+end
+
+# On the ceiling at rest, no input.
+test ceiling_rest_nothrottle
+  car 0 0 2026 rot 0 90 180
+  seg 120t
+end
+
+# On the ceiling at 1500 with throttle.
+test ceiling_drive_fast
+  car 0 -1000 2026 rot 0 90 180 vel 0 1500 0
+  seg 120t throttle 1
+end
+
+# Flying up upside down onto the ceiling (lands ~tick 61 in RocketSim).
+test ceiling_land_flat
+  car 0 0 1700 rot 0 90 180 vel 0 500 800
+  seg 150t throttle 1
+end
+
+# Onto the ceiling nose first (pitched 20 deg).
+test ceiling_land_angled
+  car 0 0 1700 rot 20 90 180 vel 0 500 800
+  seg 150t throttle 1
+end
+
+# One-tick jump off the ceiling.
+test ceiling_jump_tap
+  car 0 0 2026 rot 0 90 180 vel 0 500 0
+  seg 4t throttle 1
+  seg 1t throttle 1 jump
+  seg 150t
+end
+
+# Full jump off the ceiling.
+test ceiling_jump_hold
+  car 0 0 2026 rot 0 90 180 vel 0 500 0
+  seg 4t throttle 1
+  seg 24t throttle 1 jump
+  seg 150t
+end
+
+# Jump off the ceiling, forward dodge 30 ticks later (flip available?).
+test ceiling_jump_flip
+  car 0 0 2026 rot 0 90 180 vel 0 500 0
+  seg 4t throttle 1
+  seg 1t throttle 1 jump
+  seg 29t
+  seg 1t jump pitch -1
+  seg 90t pitch -1
+end
+
+# Up the wall onto the ceiling without boost.
+test surftrans_wall_to_ceiling_slow
+  car 4079 0 800 rot 90 0 0 vel 0 0 900
+  seg 240t throttle 1
+end
+
+# Along the ceiling into the side wall at 1800.
+test surftrans_ceiling_to_wall
+  car 3600 0 2026 rot 0 0 180 vel 1800 0 0
+  seg 120t throttle 1
+end
+
+# Along the ceiling into the side wall at 900.
+test surftrans_ceiling_to_wall_slow
+  car 3600 0 2026 rot 0 0 180 vel 900 0 0
+  seg 150t throttle 1
+end
+
+# ---------------------------------------------------------------- landings
+# Landing with forward speed, with and without powerslide (speed kept on
+# landing is what the labs grade).
+
+# Landing flat at 1500.
+test landing_flat
+  car 0 -3000 250 rot 0 90 0 vel 0 1500 -300
+  seg 120t
+end
+
+# Landing flat at 1500 holding powerslide.
+test landing_flat_powerslide
+  car 0 -3000 250 rot 0 90 0 vel 0 1500 -300
+  seg 120t handbrake
+end
+
+# Landing nose down at 1500.
+test landing_nose_down
+  car 0 -3000 250 rot -20 90 0 vel 0 1500 -500
+  seg 120t
+end
+
+# Landing nose down at 1500 holding powerslide.
+test landing_nose_down_powerslide
+  car 0 -3000 250 rot -20 90 0 vel 0 1500 -500
+  seg 120t handbrake
+end
+
+# Landing sideways at 1500.
+test landing_sideways
+  car 0 -3000 250 rot 0 0 0 vel 0 1500 -300
+  seg 120t
+end
+
+# Landing sideways at 1500 holding powerslide.
+test landing_sideways_powerslide
+  car 0 -3000 250 rot 0 0 0 vel 0 1500 -300
+  seg 120t handbrake
+end
+
+# ---------------------------------------------------------------- landing on the ball
+# The car dropped onto the ball (ballhit_wheels_on_ball covers wheels on a
+# resting ball). The hitbox centre is 13.88 uu ahead of the car's origin.
+
+# Upside down, roof onto a resting ball.
+test ballland_roof
+  car 0 -13.88 300 rot 0 90 180 vel 0 0 -500
+  ball 0 0 93
+  seg 120t
+end
+
+# Nose first (pitched 45 deg down) onto a resting ball.
+test ballland_nose
+  car 0 -120 330 rot -45 90 0 vel 0 0 -500
+  ball 0 0 93
+  seg 120t
+end
+
+# Level car falling as a ball rolls under it at 1500.
+test ballland_rolling
+  car 0 -2051.25 230 rot 0 90 0
+  ball 0 -2700 93 vel 0 1500 0
+  seg 120t
+end
+
+# ---------------------------------------------------------------- car-car
+# A second car (a bot Octane the recorder spawns; car2 / car2input). It's
+# assumed on the other team (demolitions); the phys.csv header logs both
+# teams. Car 1 drives +y into car 2.
+
+# Into a parked car broadside at 1000.
+test carcar_bump_1000
+  car 0 -2000 17 rot 0 90 0 vel 0 1000 0
+  car2 0 -1000 17 rot 0 0 0
+  settle 2.0
+  seg 180t throttle 1
+end
+
+# Into a parked car broadside at 1400.
+test carcar_bump_1400
+  car 0 -2000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 -1000 17 rot 0 0 0
+  settle 2.0
+  seg 180t throttle 1
+end
+
+# Into the end of a parked car (60 uu off centre): spin.
+test carcar_bump_offset
+  car 60 -2000 17 rot 0 90 0 vel 0 1000 0
+  car2 0 -1000 17 rot 0 0 0
+  settle 2.0
+  seg 180t throttle 1
+end
+
+# Head on, both at 1000 with throttle.
+test carcar_headon_1000
+  car 0 -2000 17 rot 0 90 0 vel 0 1000 0
+  car2 0 -500 17 rot 0 -90 0 vel 0 -1000 0
+  car2input throttle 1
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# Into a parked car supersonic: demolition (other team) or bump (same team).
+test carcar_demo
+  car 0 -3000 17 rot 0 90 0 vel 0 2300 0
+  car2 0 -1000 17 rot 0 0 0
+  settle 2.0
+  seg 120t throttle 1 boost
 end
 
 # ---------------------------------------------------------------- drift physics
