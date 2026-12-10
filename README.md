@@ -4,6 +4,18 @@ A native Linux desktop app, written in Rust, for practicing Rocket League mechan
 
 [docs/BRIEF.md](docs/BRIEF.md) holds the full spec, milestones and decisions.
 
+![Mid-speedflip in replay: the real Octane, dodging diagonally after a jump](docs/screenshots/speedflip.png)
+
+<img src="docs/screenshots/replay.png" width="480" align="right" alt="Replay of a free-play session: per-tick state and inputs, jump/dodge/cancel markers for each speedflip, see-through stadium walls and the timeline">
+
+The second screenshot shows the replay of a free-play session of speedflips:
+- the per-tick car state and the inputs RocketSim received;
+- markers for every jump, dodge (with its angle) and cancel (ticks after the dodge);
+- the see-through stadium;
+- a timeline you can scrub.
+
+<br clear="right">
+
 ## Status
 
 | Milestone | State |
