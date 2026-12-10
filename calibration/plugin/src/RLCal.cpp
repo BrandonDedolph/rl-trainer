@@ -466,6 +466,10 @@ private:
             in.Pitch = s.pitch;
             in.Yaw = s.yaw;
             in.Roll = s.roll;
+            // A dodge's direction comes from these, not from pitch/yaw, when
+            // the input is overridden. Stick forward (pitch -1) = front flip.
+            in.DodgeForward = -s.pitch;
+            in.DodgeStrafe = s.yaw;
             in.Handbrake = s.handbrake;
             in.Jump = s.jump;
             in.ActivateBoost = s.boost;

@@ -189,3 +189,153 @@ test ground_parallel_into_wall
   seg 1.0 throttle 1 aim 3500 0 17
   seg 4.0 throttle 1 boost aim 4096 1500 800
 end
+
+# ---------------------------------------------------------------- flips and air roll
+# Flip = jump (held 0.1 s), release 0.1 s, second jump with the stick held.
+# Stick: pitch -1 = forward, pitch +1 = back, yaw +1 = right, yaw -1 = left.
+
+test flip_front
+  car 0 -3500 17 rot 0 90 0
+  seg 1.0 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 0.10 throttle 1
+  seg 0.10 throttle 1 jump pitch -1
+  seg 1.5 throttle 1
+  seg 1.0
+end
+
+test flip_back
+  car 0 -3500 17 rot 0 90 0
+  seg 1.0 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 0.10 throttle 1
+  seg 0.10 throttle 1 jump pitch 1
+  seg 1.5 throttle 1
+  seg 1.0
+end
+
+test flip_left
+  car 0 -3500 17 rot 0 90 0
+  seg 1.0 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 0.10 throttle 1
+  seg 0.10 throttle 1 jump yaw -1
+  seg 1.5 throttle 1
+  seg 1.0
+end
+
+test flip_right
+  car 0 -3500 17 rot 0 90 0
+  seg 1.0 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 0.10 throttle 1
+  seg 0.10 throttle 1 jump yaw 1
+  seg 1.5 throttle 1
+  seg 1.0
+end
+
+test flip_diag_front_left
+  car 0 -3500 17 rot 0 90 0
+  seg 1.0 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 0.10 throttle 1
+  seg 0.10 throttle 1 jump pitch -1 yaw -1
+  seg 1.5 throttle 1
+  seg 1.0
+end
+
+test flip_diag_front_right
+  car 0 -3500 17 rot 0 90 0
+  seg 1.0 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 0.10 throttle 1
+  seg 0.10 throttle 1 jump pitch -1 yaw 1
+  seg 1.5 throttle 1
+  seg 1.0
+end
+
+test flip_diag_back_left
+  car 0 -3500 17 rot 0 90 0
+  seg 1.0 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 0.10 throttle 1
+  seg 0.10 throttle 1 jump pitch 1 yaw -1
+  seg 1.5 throttle 1
+  seg 1.0
+end
+
+test flip_diag_back_right
+  car 0 -3500 17 rot 0 90 0
+  seg 1.0 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 0.10 throttle 1
+  seg 0.10 throttle 1 jump pitch 1 yaw 1
+  seg 1.5 throttle 1
+  seg 1.0
+end
+
+test flip_front_boosting
+  car 0 -4000 17 rot 0 90 0
+  seg 1.5 throttle 1 boost
+  seg 0.10 throttle 1 boost jump
+  seg 0.10 throttle 1 boost
+  seg 0.10 throttle 1 boost jump pitch -1
+  seg 1.5 throttle 1
+  seg 1.0
+end
+
+test half_flip
+  # Back flip, cancel with stick forward, air roll upright, drive back.
+  car 0 0 17 rot 0 90 0
+  seg 0.8 throttle -1
+  seg 0.10 throttle -1 jump
+  seg 0.10 throttle -1
+  seg 0.10 throttle -1 jump pitch 1
+  seg 0.15 throttle 1 pitch 1
+  seg 0.25 throttle 1 pitch -1
+  seg 0.45 throttle 1 pitch -1 roll 1
+  seg 1.5 throttle 1 boost
+  seg 1.0
+end
+
+test air_roll_left_jump
+  car 0 -3000 17 rot 0 90 0
+  seg 1.0 throttle 1
+  seg 0.20 throttle 1 jump
+  seg 0.10 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 1.2 roll -1
+  seg 2.0 throttle 1
+end
+
+test air_roll_right_jump
+  car 0 -3000 17 rot 0 90 0
+  seg 1.0 throttle 1
+  seg 0.20 throttle 1 jump
+  seg 0.10 throttle 1
+  seg 0.10 throttle 1 jump
+  seg 1.2 roll 1
+  seg 2.0 throttle 1
+end
+
+test aerial_air_roll
+  # Jump, nose up, boost into the air, then air roll while boosting.
+  car 0 -3000 17 rot 0 90 0
+  seg 0.4 throttle 1
+  seg 0.20 throttle 1 jump pitch 1
+  seg 0.30 boost pitch 1
+  seg 1.5 boost roll 1
+  seg 1.0 roll -1
+  seg 2.0
+end
+
+test aerial_pitch_yaw
+  # Free rotation in the air without roll: pitch then yaw while boosting.
+  car 0 -3000 17 rot 0 90 0
+  seg 0.4 throttle 1
+  seg 0.20 throttle 1 jump pitch 1
+  seg 0.30 boost pitch 1
+  seg 0.8 boost yaw 1
+  seg 0.8 boost pitch -1
+  seg 2.0
+end
