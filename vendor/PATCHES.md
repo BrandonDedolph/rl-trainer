@@ -526,3 +526,34 @@ mean 7.2, open median 0.10).
 
 `tests/rocketsim_patches.rs`: `ball_at_rest_is_not_frozen` (stock RocketSim:
 vz 0 after a tick in the air).
+
+## #33 No restitution velocity threshold
+
+**Files:** `RocketSim/src/Sim/Arena/Arena.cpp` (solver setup).
+
+**Change:** `btContactSolverInfo::m_restitutionVelocityThreshold` = 0. Bullet
+2.83 added the threshold (default 0.2 BT = 10 uu/s): contacts approaching
+slower than that get no restitution. Rocket League's Bullet predates it
+(RocketSim already tunes the solver "closer to older Bullet" there).
+
+**Why:** a ball settling on the floor (`ball_drop_lateral` tick 765,
+`ball_drop_spin` 764) lands at vz −5.75 and leaves at +3.44 = 0.6 × 5.75
+(BALL_RESTITUTION 0.6, pre-gravity velocity); RocketSim stopped it dead
+(finding 6, "vz 0 in the sim vs 3.4 real"). The same small bounces happen
+when the ball sits on the roof after a touch:
+
+| one-step ball error rms | after #32 | #33 |
+|---|---|---|
+| `ball_drop_lateral` / `ball_drop_spin` | 0.14 / 0.14 uu/s | 0.01 / 0.01 |
+| `ballhit_rest_on_car` / `dribble_carry` / `drop_on_roof` | 0.27 / 0.20 / 0.28 | 0.01 / 0.01 / 0.01 |
+| `ballhit_dodge_diag` / `jump_late` | 0.20 / 0.28 | 0.01 / 0.01 |
+
+Car suite: one-step velocity error 0.881 → 0.882 (`half_flip`'s landing
+segment 24.88 → 24.90 uu/s, `wall_to_wall_corner_fast` 0.80 → 0.79; car-world
+restitution only acts when the body itself hits the world); the rest
+unchanged.
+
+`tests/rocketsim_patches.rs`: `slow_ball_still_bounces` (ball_drop_lateral
+row 764; stock RocketSim: vz 0). `throttle_acts_on_its_own_tick` now parks
+the ball: `Arena::default_standard` spawns it over a car at the origin, and
+since #32 it no longer hangs there asleep.

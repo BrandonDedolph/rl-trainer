@@ -82,6 +82,9 @@ fn throttle_acts_on_its_own_tick() {
     // 120-tick settle, which ends lower and pitched with a few uu/s of rest
     // jitter, so the result depended on the jitter phase (patch #9 moved it).
     let rest: Row = ([0.0, 0.0, 17.0], [0.0000027, 0.0002131, 0.0000027, 1.0], [0.0, 0.0, 0.131], [0.0, 0.05071, 0.0]);
+    // The ball spawns at the centre, over this car; asleep before #32, it
+    // now lands on the roof. Park it.
+    arena.pin_mut().set_ball(BallState { pos: Vec3::new(0.0, 3000.0, 93.15), ..Default::default() });
     step_from_row(&mut arena, id, &rest, CarControls { throttle: 1.0, ..Default::default() });
     let v = arena.pin_mut().get_car(id).vel;
     let speed = (v.x * v.x + v.y * v.y).sqrt();
@@ -345,4 +348,27 @@ fn ball_at_rest_is_not_frozen() {
     step_from_row(&mut arena, id, &row, throttle);
     let b = arena.pin_mut().get_ball();
     assert!(dist(b.vel, [0.0, 1716.67, 506.75]) < 0.2, "hit: {:?}", b.vel);
+}
+
+/// #33: no restitution velocity threshold. Recorded: ball_drop_lateral row
+/// 764, the ball settling on the floor at vz -5.75 bounces to +3.44 (0.6 x);
+/// stock RocketSim stopped it (vz 0: Bullet 3 drops restitution below
+/// 10 uu/s).
+#[test]
+fn slow_ball_still_bounces() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let ball = BallState {
+        pos: Vec3::new(2870.43, 0.0, 93.11),
+        vel: Vec3::new(506.671, 0.0, -5.751),
+        ang_vel: Vec3::new(0.0, 5.55691, 0.0),
+        ..Default::default()
+    };
+    arena.pin_mut().set_ball(ball);
+    arena.pin_mut().step(1);
+    let b = arena.pin_mut().get_ball();
+    assert!(dist(b.vel, [506.691, 0.0, 3.441]) < 0.05, "{:?}", b.vel);
 }

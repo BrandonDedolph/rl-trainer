@@ -473,6 +473,11 @@ Arena::Arena(GameMode gameMode, const ArenaConfig& config, float tickRate) : _mu
 		auto& solverInfo = _bulletWorld.getSolverInfo();
 		solverInfo.m_splitImpulsePenetrationThreshold = 1.0e30f;
 		solverInfo.m_erp2 = 0.8f;
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #33): Bullet 2's
+		// restitution has no velocity threshold (added in Bullet 2.83, default
+		// 0.2 BT = 10 uu/s): a ball landing at 5.75 uu/s bounces at 0.6 x that in
+		// the game.
+		solverInfo.m_restitutionVelocityThreshold = 0;
 	}
 
 	bool loadArenaStuff = gameMode != GameMode::THE_VOID;
