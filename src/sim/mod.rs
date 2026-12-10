@@ -16,7 +16,7 @@ use rl_trainer::{
 
 use crate::{
     Settings,
-    pad::{self, BevyPad},
+    pad::Pads,
     view::{AppMode, ViewSet, ViewState},
 };
 use attempts::Attempts;
@@ -181,16 +181,13 @@ impl Sim {
     }
 }
 
-/// One sim tick. The pad is read here, once per tick (brief §7).
-fn step(
-    mut sim: ResMut<Sim>,
-    mut attempts: ResMut<Attempts>,
-    settings: Res<Settings>,
-    pads: Query<(&Gamepad, Option<&Name>)>,
-) {
-    let (input, raw) = match pad::active(&pads) {
-        Some(gp) => {
-            let pad = BevyPad(gp);
+/// One sim tick. The pad is read here, once per tick (brief §7), right
+/// before the tick uses it.
+fn step(mut sim: ResMut<Sim>, mut attempts: ResMut<Attempts>, settings: Res<Settings>, mut pads: ResMut<Pads>) {
+    // The freshest input: everything gilrs has up to now.
+    pads.poll();
+    let (input, raw) = match pads.active() {
+        Some(pad) => {
             let reset_down = settings.input.reset.pressed(&pad);
             if reset_down && !sim.reset_was_down {
                 attempts.end(End::Reset);

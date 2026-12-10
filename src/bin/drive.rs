@@ -10,7 +10,7 @@ use std::io::{self, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
-use gilrs::{Axis, Button, Gamepad, GamepadId, Gilrs};
+use gilrs::{GamepadId, Gilrs};
 use rocketsim_rs::{
     cxx::UniquePtr,
     flat_ext::{PACKET_SIZE_BYTES, PacketCodec, RlviserMessage},
@@ -18,7 +18,7 @@ use rocketsim_rs::{
 };
 use rl_trainer::{
     config::Config,
-    input::{InputMap, Pad, PadAxis, PadButton, TickInput, rl_dodge_controls},
+    input::{InputMap, TickInput, gilrs_pad::GilrsPad, rl_dodge_controls},
 };
 
 const TICK_RATE: f64 = 120.0;
@@ -27,48 +27,6 @@ const ROCKETSIM_PORT: u16 = 34254;
 /// If we fall further behind than this (e.g. the process was suspended),
 /// drop the backlog instead of fast-forwarding the sim.
 const MAX_CATCH_UP: Duration = Duration::from_millis(100);
-
-/// gilrs view of a gamepad for the shared input mapping.
-struct GilrsPad<'a>(Gamepad<'a>);
-
-impl Pad for GilrsPad<'_> {
-    fn button(&self, b: PadButton) -> f32 {
-        use PadButton as P;
-        let b = match b {
-            P::South => Button::South,
-            P::East => Button::East,
-            P::North => Button::North,
-            P::West => Button::West,
-            P::LeftTrigger => Button::LeftTrigger,
-            P::LeftTrigger2 => Button::LeftTrigger2,
-            P::RightTrigger => Button::RightTrigger,
-            P::RightTrigger2 => Button::RightTrigger2,
-            P::Select => Button::Select,
-            P::Start => Button::Start,
-            P::Mode => Button::Mode,
-            P::LeftThumb => Button::LeftThumb,
-            P::RightThumb => Button::RightThumb,
-            P::DPadUp => Button::DPadUp,
-            P::DPadDown => Button::DPadDown,
-            P::DPadLeft => Button::DPadLeft,
-            P::DPadRight => Button::DPadRight,
-        };
-        // Analog triggers report through button_data on gilrs.
-        self.0.button_data(b).map_or(0.0, |d| d.value())
-    }
-
-    fn axis(&self, a: PadAxis) -> f32 {
-        use PadAxis as P;
-        self.0.value(match a {
-            P::LeftStickX => Axis::LeftStickX,
-            P::LeftStickY => Axis::LeftStickY,
-            P::RightStickX => Axis::RightStickX,
-            P::RightStickY => Axis::RightStickY,
-            P::LeftZ => Axis::LeftZ,
-            P::RightZ => Axis::RightZ,
-        })
-    }
-}
 
 struct Viser {
     socket: UdpSocket,
