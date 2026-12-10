@@ -82,8 +82,11 @@ fn spawn_lights(mut commands: Commands) {
     commands.insert_resource(ClearColor(Color::srgb(0.45, 0.6, 0.8)));
 }
 
+/// A collision mesh: triangles (vertex indices) and vertices.
+type CmfMesh = (Vec<[i32; 3]>, Vec<[f32; 3]>);
+
 /// Read a RocketSim `.cmf`: i32 tri count, i32 vert count, tris (3 x i32), verts (3 x f32).
-fn read_cmf(path: &Path) -> io::Result<(Vec<[i32; 3]>, Vec<[f32; 3]>)> {
+fn read_cmf(path: &Path) -> io::Result<CmfMesh> {
     let bytes = fs::read(path)?;
     let mut pos = 0;
     let mut i32_at = |bytes: &[u8]| -> io::Result<i32> {
