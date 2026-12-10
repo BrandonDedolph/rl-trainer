@@ -4,6 +4,11 @@
 //! --bin speedflip -- --search` redoes it) and pinned here so they are stable
 //! ghosts and regression tests. Only the right-hand spawns and the centre are
 //! searched; the left-hand spawns are their mirror images.
+//!
+//! Provisional: searched before RocketSim was patched for the real game's
+//! cancel lag (about 4 ticks after a dodge with full flip torque whatever
+//! the stick says), so the 1–3-tick cancels here over-rotate in game. To be
+//! searched again on the patched physics (docs/SPEEDFLIP.md).
 
 use super::script::{Side, SpeedflipParams};
 use crate::kickoff::Spawn;

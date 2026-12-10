@@ -202,12 +202,13 @@ fn main() {
     let centre_only = args.iter().any(|a| a == "--centre-only");
 
     // ------------------------------------------------------------ kickoffs
+    // The user flips left: every spawn with a left flip, their own pads unmirrored.
     let cases = [
         Case { spawn: Spawn::Center, side: Side::Left },
         Case { spawn: Spawn::DiagonalRight, side: Side::Left },
-        Case { spawn: Spawn::DiagonalRight, side: Side::Right },
+        Case { spawn: Spawn::DiagonalLeft, side: Side::Left },
         Case { spawn: Spawn::OffCenterRight, side: Side::Left },
-        Case { spawn: Spawn::OffCenterRight, side: Side::Right },
+        Case { spawn: Spawn::OffCenterLeft, side: Side::Left },
     ];
     let cases: Vec<Case> = cases.into_iter().filter(|c| !centre_only || c.spawn == Spawn::Center).collect();
     let results: Vec<CaseResult> = std::thread::scope(|sc| {
@@ -348,6 +349,50 @@ fn main() {
     println!("\nranked by ms the user gains moving that part alone to its best:");
     for (g, n) in &ranked {
         println!("  {g:6.1}  {n}");
+    }
+
+    // Fixes in order: from the user's median, move one part at a time to the
+    // coached flip's value, each time the one that gains most given the
+    // fixes before it (single-part gains don't add up: some parts pay only
+    // together).
+    let run = Runner { spawn: c.spawn, controls: &controls, map: &map, cfg: &cfg, threads };
+    let errors = robust::samples(200, robust::HUMAN, 99);
+    let mean_ms = |p: &SpeedflipParams| run.robustness(p, &errors).mean_ms();
+    println!(
+        "\nfixes in order, centre (ms done exactly / mean under ±2 ticks ±5°): user median {:.1} / {:.1}",
+        user_t,
+        mean_ms(&user)
+    );
+    let mut cur = user;
+    let mut todo: Vec<&Dim> = ds.iter().filter(|d| ((d.get)(&cur) - (d.get)(&r.opt)).abs() > 1e-3).collect();
+    let mut prev = user_t;
+    while !todo.is_empty() {
+        let cands: Vec<SpeedflipParams> = todo
+            .iter()
+            .map(|d| {
+                let mut q = cur;
+                (d.set)(&mut q, (d.get)(&r.opt));
+                q
+            })
+            .collect();
+        let scores = run.objective(&cands, &[]);
+        let k = (0..cands.len()).min_by(|&a, &b| scores[a].total_cmp(&scores[b])).unwrap();
+        let d = todo.remove(k);
+        let t = if scores[k] < 1000.0 { ms(scores[k]) } else { f32::NAN };
+        println!(
+            "  {:28} {:7.2} -> {:7.2}: {:.1} ({:+.1}) / {:.1}{}",
+            d.name,
+            (d.get)(&cur),
+            (d.get)(&r.opt),
+            t,
+            t - prev,
+            mean_ms(&cands[k]),
+            if scores[k] < 1000.0 { "" } else { "  (not a clean speedflip yet)" }
+        );
+        cur = cands[k];
+        if t.is_finite() {
+            prev = t;
+        }
     }
 
     // The proper-flip checks on the optimum and the user median.

@@ -57,8 +57,11 @@ pub struct HumanError {
     pub cancel_deg: f32,
 }
 
+/// Sets one interval's shift on a [`HumanError`].
+pub type SetShift = fn(&mut HumanError, i32);
+
 /// The timing fields of [`HumanError`], by name, for one-at-a-time windows.
-pub const TIMING: [(&str, fn(&mut HumanError, i32)); 8] = [
+pub const TIMING: [(&str, SetShift); 8] = [
     ("go->jump", |e, v| e.jump_tick = v),
     ("jump hold", |e, v| e.jump_hold = v),
     ("jump->dodge", |e, v| e.dodge_delay = v),

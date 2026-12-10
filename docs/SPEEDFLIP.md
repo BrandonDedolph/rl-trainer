@@ -89,90 +89,93 @@ centre time as the median of the 64 transplanted attempts (2534.9 vs
 | after landing | full throttle; steering left (free-play targets) |
 | boost | mostly off in these flips (tank 29 at the jump, button off at the jump in most). Not representative of a kickoff, so the transplant holds boost |
 
-### Kickoff results (ms until the car is 200 uu from the ball)
+## Verdict: pending a re-run on patched physics
 
-| spawn, flip side | user best | user median | optimum | classic-style optimum |
+**Don't act on the earlier recommendations about cancelling early.** The
+in-game run of the `speedflip_*` tests (calibration/tests/tests.rlcal) found
+a RocketSim error that the searched optima all exploit:
+
+| test | RocketSim touch tick | real game |
+|---|---|---|
+| `speedflip_user_median` (cancel 8 ticks after the dodge) | 306 | 305 |
+| `speedflip_opt_center_left` (cancel 1 tick after) | 296 | 310 (+14) |
+| `speedflip_opt_diag_*` | 227 | 236 (+9) |
+| `speedflip_opt_offcenter_*` | 257 | 260 (+3) |
+
+For about 4 ticks after a dodge, the real game applies the full flip torque
+whatever the stick says. RocketSim lets a cancel act from the first tick
+(`flipcancel_front_1`: 1.87 rad/s error on each of the 2 ticks after the
+dodge). So a cancel 1–3 ticks after the dodge looks best in RocketSim, but
+in the game it over-rotates and lands badly. The user's own 8-tick cancel
+matches the game. A physics patch for this lag is being made. The optima,
+the per-part table and the fixes will be searched again on the patched
+physics.
+
+What still stands:
+- the measurements of what the user does (above);
+- the user's median on the centre kickoff (in-game touch tick within one of
+  RocketSim's);
+- the search method and the robustness measure below.
+
+### Search, with landings held flat
+
+`cargo run --release --bin speedflip -- --search` (`--user-style`, `--only
+<spawn side>`, `--threads 6`) now:
+- holds the first wheel's landing within 20° of flat (it was 40°, and the
+  non-centre optima landed 27–40° off flat);
+- searches the user's left flip from the left-hand spawns on its own, because
+  RocketSim isn't exactly mirror-symmetric (diag_right's right flip, mirrored
+  to diag_left, lands at 23°);
+- starts from several points;
+- then searches the **coached** flip: the lowest *mean* time to ball under
+  human error.
+
+The pinned flips are in `src/labs/speedflip/ideal.rs`: `ideal()` for the
+fastest, `coached()` for the coached one. `speedflip --robust` reports both
+for every spawn and side.
+
+### Robustness: how much a flip forgives
+
+Humans can't hit inputs to the tick (brief §17.2). `labs::speedflip::robust`
+replays each flip 400 times with:
+- each interval of the input (go → jump, the jump's length, jump → dodge,
+  dodge → cancel, the cancel's length, the air roll's press and length)
+  shifted by a random −2..+2 ticks (or −1..+1);
+- the stick angle at the dodge and at the cancel off by up to ±5°.
+
+It reports:
+- the mean, p90 and worst time lost;
+- the share that were still clean speedflips;
+- per input, the shift that loses at most 5 ms (its forgiveness window).
+
+**Provisional results** (RocketSim before the cancel-lag patch, so the early
+cancels in them are suspect):
+
+| spawn, flip | fastest | its mean loss (±2 ticks) | coached | its mean loss |
 |---|---|---|---|---|
-| centre, left | 2468 | 2535 | **2451** (2453 with landings ≤ 20°) | 2460 (2481 ≤ 20°) |
-| diagonal, right from diag_right | 1894 | 1909 | **1872** | 1874 |
-| diagonal, left from diag_right | 1934 | 2062 | 1902 | 1897 |
-| off-centre, left from offcenter_right | 2152 | 2237 | **2123** | 2117 |
-| off-centre, right from offcenter_right | 2289 | 2458 | 2240 | 2210 |
+| centre | 2452 ms | 643 ms | 2459 ms | 3 ms |
+| diag_left, left | 1868 | 905 | 1891 | 12 |
+| diag_right, left | 1889 | 736 | 1896 | 6 |
+| offcenter_right, left | 2129 | 781 | 2153 | 1.5 |
+| offcenter_left, left | 2152 | 711 | 2164 (classic style) | 5 |
 
-The left-hand spawns are mirror images (checked by `mirror_symmetry`).
+Every fastest flip cancels 1 tick after the dodge. One tick earlier, the
+cancel lands on the dodge's own tick, and the dodge reads the stick back
+(a back-flip, 1–2 s lost). The coached flips all cancel at 3 ticks. Under
+the real game's 4-tick lag both are probably wrong: expect the re-run to put
+the cancel at 5 ticks or later.
 
-Gaps between the user and the optimum:
-- **Centre:** the median attempt is 82 ms behind, the best attempt 15 ms.
-- **Diagonal:** the median is 36 ms behind on its better side, the best 22 ms.
-- **Off-centre:** the median is 114 ms behind, the best 29 ms.
-
-The spread (centre p10–p90: 2493–2640 ms) is worth as much as the technique
-gap.
-
-**Style.** "Classic" here means stick toward the flip and air roll only after
-the dodge. Tuned, the user's style is as fast:
-- 8 ms faster at centre (28 ms with flat landings);
-- a tie on the diagonals;
-- 6–30 ms slower off-centre.
-
-No reason to switch.
-
-### Each part: gain from the user's median, sensitivity, window
-
-Centre, others at the user's median (2534.9 ms). The window is the range
-within 5 ms of the best. Each gain is for that part alone.
-
-| part | user | best alone | gain ms | window at user | at the joint optimum |
-|---|---|---|---|---|---|
-| stick angle at the dodge | 17° right | 32° right | 28.5 (with landings ≤ 20°, only together with the cancel) | 32° | 30–40° right (dodge 26–31° left) |
-| cancel strength (raw stick back) | 0.88 | 0.60 | 13.0 | 0.60–0.65 | 0.70 (pitch 0.92) |
-| stick during the first jump | x −0.08 | −1.0 (away from the flip) | 10.9 | −1.0..−0.6 | −0.4..−1.0 |
-| cancel timing | 8 ticks | 3 | 9.1 (about 3 ms a tick near 8) | 1–6 | 1 |
-| air roll release | +102 | +119 | 3.3 | ≥ +100 | ≥ +110 |
-| pre-aim | 12 | 14 | 2.4 | 11–14 | 0–2 |
-| cancel hold | 104 | 116 | 2.3 | ≥ 102 | 75 |
-| cancel release (sudden vs eased) | 2 | any | 2.3 | 0–40 | 0–12 |
-| air roll press | −15 (at the jump) | −7 | 2.1 | −19..−7 | −17..0 |
-| jump → dodge | 14 | 12 | 2.0 | 12–14 | 12–15 |
-| cancel stick x | 0.47 | 0.5 | 1.5 | 0.5 | −0.5..0.2 |
-| jump hold | 7 | 7 | 0 | 6–7 | 1–12 |
-| go → jump (searched) | 72 | 72 | 0 | 67–76 | 44–67 |
-| pre-steer | 0 | any | 0 | any (the chase corrects after landing) | any |
-
-Joint optimum: 82 ms over the median. The single-part gains add to about
-70 ms; the rest comes from combining them.
-
-**Recommendations, biggest first:**
-1. Dodge less diagonally. Push the stick further right (30–40°, about 1 to
-   2 o'clock) while holding air roll left. The dodge then goes 26–31° left,
-   not 37°.
-2. Cancel earlier and softer:
-   - within 1–3 ticks of the dodge (yours is 8);
-   - the stick about 0.6–0.7 back, not fully back.
-
-   With landings held flat, (1) pays only together with (2).
-3. During the first jump, turn the stick right (away from the flip) until it
-   goes to the dodge position (about 11 ms).
-4. Keep doing the rest; it's within 5 ms:
-   - air roll from the jump to about 100+ ticks after the dodge;
-   - the first jump held 7 ticks;
-   - 12–14 ticks jump to dodge;
-   - holding the cancel about 0.9 s and letting go suddenly.
-5. On a kickoff, hold boost through the flip (the free-play data can't show
-   it).
+The method is the result that carries over. A flip that is a few ms slower
+done exactly can be hundreds of ms faster on average for a human. Coach the
+most forgiving flip, not the fastest one.
 
 ### Uncertainty
 
-- RocketSim is validated per tick against the real game (physcmp), but
-  kickoff time to ball hasn't been compared yet. The in-game tests
-  `speedflip_user_median` and `speedflip_opt_*` (calibration/tests/tests.rlcal)
-  are there to compare the touch tick in game with RocketSim's, which is in
-  each test's comment.
 - These are free-play flips put on a kickoff:
   - the go→jump tick is searched, not the user's;
   - boost and throttle are held;
-  - after landing a ball chase steers.
-- The pinned optima other than the centre land 27–40° off flat on the first
-  wheel. The user's real p90 is 36°, and the limit was 40°.
-- The windows and gains come from one-dimensional sweeps around a coordinate
-  search's result, not a proven global optimum.
+  - after landing, a ball chase steers.
+- The error model is a default human (±2 ticks per interval, ±5°), not yet the
+  user's own measured spread.
+- The windows and gains come from coordinate searches and one-dimensional
+  sweeps, not a proven global optimum.
