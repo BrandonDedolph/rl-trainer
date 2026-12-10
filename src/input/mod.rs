@@ -101,6 +101,7 @@ pub struct InputMap {
     pub rear_view: Binding,
     pub swivel_x: Binding,
     pub swivel_y: Binding,
+    pub replay: Binding,
     controls: Controls,
 }
 
@@ -109,7 +110,7 @@ impl InputMap {
         let Bindings {
             throttle, reverse, steer, pitch, jump, boost, powerslide,
             air_roll, air_roll_right, air_roll_left, reset,
-            ball_cam, rear_view, camera_swivel_x, camera_swivel_y,
+            ball_cam, rear_view, camera_swivel_x, camera_swivel_y, replay,
         } = &cfg.bindings;
         Ok(Self {
             throttle: Binding::parse(throttle)?,
@@ -127,6 +128,7 @@ impl InputMap {
             rear_view: Binding::parse(rear_view)?,
             swivel_x: Binding::parse(camera_swivel_x)?,
             swivel_y: Binding::parse(camera_swivel_y)?,
+            replay: Binding::parse(replay)?,
             controls: cfg.controls.clone(),
         })
     }
@@ -180,6 +182,25 @@ impl InputMap {
             roll: quantize(roll_raw),
         };
         TickInput { controls, dodge }
+    }
+
+    /// The bound controls as the pad reports them, before any input rule
+    /// (for recordings).
+    pub fn raw(&self, gp: &impl Pad) -> crate::record::RawPad {
+        use crate::record::RawPad as R;
+        let bit = |b: Binding, flag: u8| if b.pressed(gp) { flag } else { 0 };
+        R {
+            steer: self.steer.value(gp),
+            pitch: self.pitch.value(gp),
+            throttle: self.throttle.value(gp),
+            reverse: self.reverse.value(gp),
+            buttons: bit(self.jump, R::JUMP)
+                | bit(self.boost, R::BOOST)
+                | bit(self.powerslide, R::POWERSLIDE)
+                | bit(self.air_roll, R::AIR_ROLL)
+                | bit(self.air_roll_left, R::AIR_ROLL_LEFT)
+                | bit(self.air_roll_right, R::AIR_ROLL_RIGHT),
+        }
     }
 }
 

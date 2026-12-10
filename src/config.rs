@@ -54,6 +54,37 @@ pub struct Bindings {
     pub camera_swivel_x: String,
     #[serde(default)]
     pub camera_swivel_y: String,
+    /// Trainer-only: open the replay of the last attempt (and leave it).
+    #[serde(default = "default_replay")]
+    pub replay: String,
+}
+
+fn default_replay() -> String {
+    "Start".to_owned()
+}
+
+impl Bindings {
+    /// (action, control) for every binding, in declaration order.
+    pub fn pairs(&self) -> Vec<(&'static str, &str)> {
+        vec![
+            ("throttle", &self.throttle),
+            ("reverse", &self.reverse),
+            ("steer", &self.steer),
+            ("pitch", &self.pitch),
+            ("jump", &self.jump),
+            ("boost", &self.boost),
+            ("powerslide", &self.powerslide),
+            ("air_roll", &self.air_roll),
+            ("air_roll_right", &self.air_roll_right),
+            ("air_roll_left", &self.air_roll_left),
+            ("reset", &self.reset),
+            ("ball_cam", &self.ball_cam),
+            ("rear_view", &self.rear_view),
+            ("camera_swivel_x", &self.camera_swivel_x),
+            ("camera_swivel_y", &self.camera_swivel_y),
+            ("replay", &self.replay),
+        ]
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
