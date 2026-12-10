@@ -411,6 +411,16 @@ open-loop (283/268 → 112/100 uu). Still worse open-loop: wall_to_ceiling
 (10 → 17); their divergence starts at single ticks where the car body hits a
 ramp (open question under #11).
 
+### #11 re-checked after #40-#43
+
+Reverting #11 on top of #40-#43 (run 20261209-204625): one step, the four
+ramp tests get about 10× worse (`wall_to_ceiling` sum of squares 21.9 → 261;
+`wall_side_perp_fast`, `sweep_wall_stiffness_0/1` alike). Open loop it is now
+mixed the other way: `wall_to_ceiling` 112 → 61 uu, but
+`wall_side_perp_fast` 32 → 72 and `sweep_wall_stiffness_1` 18 → 37. Its
+earlier open-loop cost came from the body-on-ramp ticks that #40-#41 fixed.
+**Kept.**
+
 ## #20 Side friction along the wheel's axle
 
 **Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`calcFrictionImpulses`).
@@ -797,3 +807,23 @@ final position 3.6 → 2.6 uu). Suite one-step velocity error 0.317 → 0.316 uu
 
 `tests/rocketsim_patches.rs`: `boost_throttle_on_landing_tick`
 (`aerial_boost` ticks 443-445; without the patch 4.38 uu/s off).
+
+## Open questions (after #43)
+
+- **Goal-post corner body contact** (`half_flip` ticks 612-618 and 684-705,
+  ~8200 of the remaining 8780 one-step sum of squares in run
+  20261209-204625). The game pushes the body off the rounded vertical edge
+  where the back wall meets the post (impulse along about (+0.74, +0.60,
+  +0.27): the edge's 45° normal plus friction), while RocketSim's box is
+  4.3-4.6 uu from that mesh edge and gets no contact; tick 618 is 48 uu/s
+  off. Raising #13's breaking threshold to 3× fixes part of it and breaks
+  other ticks, so it is not a threshold. The arena mesh, or the car's
+  collision box near its corners, may differ from the game's there.
+  In-game tests `goalpost_corner_*` / `goalpost_wall_slide_past` isolate it.
+- **Ramp facet changes**: on ticks where a wheel's contact moves to the next
+  mesh facet the game pushes 1-2% more (0.5-1.5 uu/s); no single scale on
+  the spring, pushback, friction or sticky force explains it (regression
+  84 → 77).
+- `ground_parallel_into_wall` and `wall_to_ceiling` open loop still diverge
+  (263, 112 uu) from these small per-tick errors; one step they are at
+  0.05-0.1 uu/s on most ticks.
