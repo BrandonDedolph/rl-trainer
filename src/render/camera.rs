@@ -19,7 +19,7 @@ use super::{BallVisual, CarVisual};
 use crate::{
     Settings,
     pad::{self, BevyPad},
-    sim::Sim,
+    view::ViewState,
 };
 
 /// Full right-stick deflection swivels this far (radians).
@@ -46,8 +46,8 @@ pub struct RlCamera {
     chassis: ChassisSpring,
     swivel: Vec2,
     ball_cam_was_down: bool,
-    /// `Sim::teleports` when the camera last started over.
-    teleports: u64,
+    /// `ViewState::cut` when the camera last started over.
+    cut: Option<u64>,
 }
 
 /// Horizontal FOV (degrees) for a view of `aspect` -> Bevy's vertical FOV (radians).
@@ -94,9 +94,8 @@ fn model_settings(s: &rl_trainer::config::CameraSettings) -> camera_model::Setti
 #[allow(clippy::too_many_arguments)]
 fn update_camera(
     time: Res<Time>,
-    fixed: Res<Time<Fixed>>,
     settings: Res<Settings>,
-    sim: Res<Sim>,
+    view: Res<ViewState>,
     pads: Query<(&Gamepad, Option<&Name>)>,
     window: Query<&Window, With<PrimaryWindow>>,
     car: Query<&Transform, (With<CarVisual>, Without<RlCamera>)>,
@@ -107,7 +106,9 @@ fn update_camera(
         return;
     };
     let s = &settings.camera;
-    let dt = time.delta_secs().min(0.1);
+    // Real time for the swivel (a camera control); game time for the model.
+    let real_dt = time.delta_secs().min(0.1);
+    let mut dt = view.dt.min(0.1);
     let aspect = window.single().map(|w| w.width() / w.height().max(1.0)).unwrap_or(16.0 / 9.0);
 
     // Camera inputs (read every frame, not per tick: they don't affect physics).
@@ -129,36 +130,46 @@ fn update_camera(
         rear = input.rear_view.pressed(&pad);
     }
 
+    // After a reset or a scrub the camera starts over (as the game's does
+    // after a reset); don't carry smoothing or chassis bounce across the
+    // jump. A replay hands over the ticks before the cut to re-run first, so
+    // the view arrives already settled.
+    let ms = model_settings(s);
+    if cam.cut != Some(view.cut) {
+        cam.cut = Some(view.cut);
+        cam.model = None;
+        cam.chassis.reset();
+        let tick_dt = 1.0 / TICK_RATE;
+        for snap in &view.warmup {
+            let c = &snap.car;
+            let m = c.rot_mat;
+            let rot = Rot::from_axes(rl_vec(m.forward), rl_vec(m.right), rl_vec(m.up));
+            let (loc, vel) = (rl_vec(c.pos), rl_vec(c.vel));
+            let chassis = cam.chassis.update(loc, rot, vel, tick_dt);
+            let sample = car_sample(loc, rot, vel, c, chassis);
+            let ball_cam = cam.ball_cam;
+            let model = cam.model.get_or_insert_with(|| camera_model::Camera::new(ms, Some(aspect)));
+            model.set_ballcam(ball_cam, &sample);
+            model.update(&sample, rl_vec(snap.ball.pos), tick_dt);
+        }
+        if !view.warmup.is_empty() {
+            dt = view.alpha * tick_dt;
+        }
+    }
+
     // The car as the camera sees it, in Rocket League's frame. Position and
     // rotation are the rendered (interpolated) ones.
-    let a = fixed.overstep_fraction();
-    let (c0, c1) = (&sim.prev.car, &sim.curr.car);
-    let vel = |c: &rocketsim_rs::sim::CarState| Vec3::new(c.vel.x, c.vel.y, c.vel.z);
+    let a = view.alpha;
+    let (c0, c1) = (&view.prev.car, &view.curr.car);
     let up = swap_yz(car.rotation * Vec3::Y);
     let loc = swap_yz(car.translation);
     let rot = Rot::from_axes(swap_yz(car.rotation * Vec3::X), swap_yz(car.rotation * Vec3::Z), up);
-    let vel = vel(c0).lerp(vel(c1), a);
-    // After a reset the game's camera starts fresh behind the car; don't
-    // carry smoothing (or chassis bounce) across the teleport.
-    if cam.teleports != sim.teleports {
-        cam.teleports = sim.teleports;
-        cam.model = None;
-        cam.chassis.reset();
-    }
+    let vel = rl_vec(c0.vel).lerp(rl_vec(c1.vel), a);
     // The game's chassis spring runs on the rendered car each frame too.
     let chassis = cam.chassis.update(loc, rot, vel, dt);
-    let sample = CarSample {
-        loc,
-        rot,
-        vel,
-        on_ground: c1.is_on_ground && !c1.is_jumping,
-        ground_normal: Vec3::new(c1.ground_normal.x, c1.ground_normal.y, c1.ground_normal.z),
-        supersonic: c1.is_supersonic,
-        chassis,
-    };
+    let sample = car_sample(loc, rot, vel, c1, chassis);
     let ball_loc = swap_yz(ball.translation);
 
-    let ms = model_settings(s);
     let model = cam.model.get_or_insert_with(|| camera_model::Camera::new(ms, Some(aspect)));
     model.settings = ms;
     model.aspect = Some(aspect);
@@ -168,7 +179,7 @@ fn update_camera(
     let mut pov = model.update(&sample, ball_loc, dt);
 
     // Swivel (right stick) and rear view turn the view around the focus.
-    let k = 1.0 - (-s.swivel_speed * dt).exp();
+    let k = 1.0 - (-s.swivel_speed * real_dt).exp();
     cam.swivel = cam.swivel.lerp(swivel_target, k);
     let yaw_extra = cam.swivel.x + if rear { PI } else { 0.0 };
     pov.rot = Rot::new(
@@ -183,6 +194,25 @@ fn update_camera(
     *tf = Transform::from_translation(swap_yz(loc)).looking_to(swap_yz(fwd), swap_yz(up));
     if let Projection::Perspective(p) = proj.as_mut() {
         p.fov = vertical_fov_for(pov.fov, aspect);
+    }
+}
+
+const TICK_RATE: f32 = crate::sim::TICK_RATE as f32;
+
+fn rl_vec(v: rocketsim_rs::math::Vec3) -> Vec3 {
+    Vec3::new(v.x, v.y, v.z)
+}
+
+/// What the camera model reads from the car (Rocket League frame).
+fn car_sample(loc: Vec3, rot: Rot, vel: Vec3, state: &rocketsim_rs::sim::CarState, chassis: Rot) -> CarSample {
+    CarSample {
+        loc,
+        rot,
+        vel,
+        on_ground: state.is_on_ground && !state.is_jumping,
+        ground_normal: rl_vec(state.ground_normal),
+        supersonic: state.is_supersonic,
+        chassis,
     }
 }
 

@@ -11,6 +11,25 @@ pub struct Config {
     pub camera: CameraSettings,
     #[serde(default)]
     pub arena: ArenaSettings,
+    #[serde(default)]
+    pub assets: AssetSettings,
+}
+
+/// Where the models extracted from the user's own Rocket League install live
+/// (`scripts/extract_assets.sh`). Missing files fall back to placeholders.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct AssetSettings {
+    /// Folder holding arena.glb, octane.glb, wheel.glb, ball.glb, car.json.
+    pub path: String,
+    /// Draw the stands around the field (false = just the field).
+    pub stadium: bool,
+}
+
+impl Default for AssetSettings {
+    fn default() -> Self {
+        Self { path: "data/assets".into(), stadium: true }
+    }
 }
 
 /// How the arena is drawn. The floor is always opaque; walls, ramps, goals
@@ -73,6 +92,37 @@ pub struct Bindings {
     pub camera_swivel_x: String,
     #[serde(default)]
     pub camera_swivel_y: String,
+    /// Trainer-only: open the replay of the last attempt (and leave it).
+    #[serde(default = "default_replay")]
+    pub replay: String,
+}
+
+fn default_replay() -> String {
+    "Start".to_owned()
+}
+
+impl Bindings {
+    /// (action, control) for every binding, in declaration order.
+    pub fn pairs(&self) -> Vec<(&'static str, &str)> {
+        vec![
+            ("throttle", &self.throttle),
+            ("reverse", &self.reverse),
+            ("steer", &self.steer),
+            ("pitch", &self.pitch),
+            ("jump", &self.jump),
+            ("boost", &self.boost),
+            ("powerslide", &self.powerslide),
+            ("air_roll", &self.air_roll),
+            ("air_roll_right", &self.air_roll_right),
+            ("air_roll_left", &self.air_roll_left),
+            ("reset", &self.reset),
+            ("ball_cam", &self.ball_cam),
+            ("rear_view", &self.rear_view),
+            ("camera_swivel_x", &self.camera_swivel_x),
+            ("camera_swivel_y", &self.camera_swivel_y),
+            ("replay", &self.replay),
+        ]
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
