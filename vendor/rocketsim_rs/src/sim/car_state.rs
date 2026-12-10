@@ -87,6 +87,10 @@ pub struct CarState {
     /// the average contact normal of the wheels touching the world (world up
     /// when none are). Output only.
     pub ground_normal: Vec3,
+    /// RLCAL PATCH (#8 amendment, vendor/PATCHES.md): a wheel touched the
+    /// world (not a car or the ball) this tick. `set_car` reads it, with
+    /// `wheels_with_contact`, as the previous tick's contact.
+    pub wheels_have_world_contact: bool,
 }
 
 unsafe impl cxx::ExternType for CarState {

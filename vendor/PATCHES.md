@@ -238,6 +238,41 @@ top of a car placed at the origin; settling knocks it up and it lands on the
 roof on the second jump tick (−40 uu/s). That was a test artefact, not physics;
 physcmp places the recorded ball.
 
+### #8 amendment: `set_car` resets the last-tick contact
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`SetState`, `_UpdateWheels`),
+`Car.h`; bindings `src/sim/car_state.rs`, `ext.rs`, `glam_ext.rs`,
+`flat_ext.rs`, `serde_utils.rs` (`CarState::wheels_have_world_contact`,
+appended after `ground_normal` on both sides, as #2 did).
+
+**Change:** #8's gates (`Car::_prevNumWheelsInContact`,
+`_prevWheelsHaveWorldContact`) weren't part of `CarState`, so `SetState`
+left them alone: after `set_car` or a kickoff reset they still held the
+car's contact from before the teleport. Now `SetState` sets them from the
+new state as if it were the tick just simulated: the number of
+`wheels_with_contact`, and whether one of them touched the world (the new
+field). A state that says `is_on_ground` with fewer than three wheels
+touching (a default `CarState`: spawns, kickoffs) counts as four wheels on
+the world, as a fresh car starts. The new field is written each tick; it
+defaults to true and isn't serialized.
+
+**Why:** a car put into a state must step the same as a fresh car put into
+it (exact re-simulation from mid-recording, M2). Before, a car that was
+airborne before a reset skipped the first tick's sticky force: vz 3.09 vs
+0.38 uu/s on the first tick after a kickoff reset (M2 measured 2.84 vs 0.14).
+The world-contact flag is needed: with `wheels_with_contact` alone, a car
+riding on the ball (`ballhit_jump` ticks 276-283, run 20261209-221613)
+counted as on the world and got the sticky force: one-step sum of squares
+31.1 → 148.9.
+
+physcmp's one-step numbers are unchanged on every run (it reads the state
+back from the sim before setting the recorded kinematics, so the gates
+already held the sim's own last tick).
+
+`tests/rocketsim_patches.rs`: `set_car_resets_previous_tick_contact` (a
+mid-drive state, and a kickoff, set after 20 airborne ticks step exactly as
+in a fresh arena; the new field round-trips).
+
 ## #9 Wheel pushback: half the penetration correction
 
 **Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`rayCast`).

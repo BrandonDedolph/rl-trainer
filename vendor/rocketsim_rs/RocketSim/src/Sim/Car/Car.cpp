@@ -33,6 +33,20 @@ void Car::SetState(const CarState& state) {
 
 	_internalState = state;
 	_internalState.tickCountSinceUpdate = 0;
+
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #8, amendment): the
+	// previous-tick contact gates come from the new state, as if it were the
+	// tick just simulated. A state that claims to be on the ground with fewer
+	// than three wheels touching (a default CarState: spawns, kickoffs) counts
+	// as four wheels down, like a fresh car. Wheels touching only a car or the
+	// ball don't count as world contact (wheelsHaveWorldContact).
+	int numWheels = 0;
+	for (int i = 0; i < 4; i++)
+		numWheels += state.wheelsWithContact[i];
+	if (state.isOnGround && numWheels < 3)
+		numWheels = 4;
+	_prevNumWheelsInContact = numWheels;
+	_prevWheelsHaveWorldContact = numWheels > 0 && state.wheelsHaveWorldContact;
 }
 
 void Car::Demolish(float respawnDelay) {
@@ -416,6 +430,7 @@ void Car::_UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int 
 	bool wheelsHaveWorldContact = false;
 	for (int i = 0; i < _bulletVehicle.m_wheelInfo.size(); i++)
 		wheelsHaveWorldContact |= _bulletVehicle.m_wheelInfo[i].m_isInContactWithWorld;
+	_internalState.wheelsHaveWorldContact = wheelsHaveWorldContact; // RLCAL PATCH (#8 amendment)
 
 	// RLCAL PATCH (#1): handbrake ramp and steering moved to
 	// _UpdateHandbrakeAndSteer, which runs before updateVehicleFirst.

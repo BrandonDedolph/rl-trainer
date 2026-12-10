@@ -440,3 +440,58 @@ fn boost_throttle_on_landing_tick() {
     let err = dist(st.vel, [0.0, 2068.6409, -449.631]);
     assert!(err < 0.3, "{:?} ({err} uu/s off)", st.vel);
 }
+
+/// #8 amendment: `set_car` sets the previous-tick contact gates from the new
+/// state, so a car put into a state steps the same as a fresh car put into
+/// it, whatever it did before (here: airborne, which left the gates at zero
+/// wheels and turned off the first tick's sticky force).
+#[test]
+fn set_car_resets_previous_tick_contact() {
+    if !meshes() {
+        return;
+    }
+    let one_tick = |airborne_first: bool, state: Option<rocketsim_rs::sim::CarState>, kickoff: bool| {
+        let mut arena = Arena::default_standard();
+        let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+        if airborne_first {
+            let mut st = arena.pin_mut().get_car(id);
+            st.pos = Vec3::new(0.0, 0.0, 800.0);
+            st.is_on_ground = false;
+            st.wheels_with_contact = [false; 4];
+            arena.pin_mut().set_car(id, st).unwrap();
+            arena.pin_mut().step(20);
+        }
+        if kickoff {
+            arena.pin_mut().reset_to_random_kickoff(Some(3));
+        }
+        if let Some(st) = state {
+            arena.pin_mut().set_car(id, st).unwrap();
+        }
+        let before = arena.pin_mut().get_car(id);
+        arena.pin_mut().step(1);
+        (before, arena.pin_mut().get_car(id))
+    };
+
+    // A mid-drive state, four wheels down (sticky force on).
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    arena.pin_mut().set_car_controls(id, CarControls { throttle: 1.0, ..Default::default() }).unwrap();
+    arena.pin_mut().step(60);
+    let mid = arena.pin_mut().get_car(id);
+    assert!(mid.wheels_with_contact.iter().all(|w| *w));
+    assert!(mid.wheels_have_world_contact);
+    // The new field survives a round trip (C++ and Rust layouts agree).
+    let mut st = mid;
+    st.wheels_have_world_contact = false;
+    arena.pin_mut().set_car(id, st).unwrap();
+    assert!(!arena.pin_mut().get_car(id).wheels_have_world_contact);
+
+    let (_, fresh) = one_tick(false, Some(mid), false);
+    let (_, reset) = one_tick(true, Some(mid), false);
+    assert_eq!((fresh.pos, fresh.vel, fresh.ang_vel), (reset.pos, reset.vel, reset.ang_vel));
+
+    // Kickoff after flying: same first tick as a kickoff in a fresh arena.
+    let (_, fresh) = one_tick(false, None, true);
+    let (_, reset) = one_tick(true, None, true);
+    assert_eq!((fresh.pos, fresh.vel, fresh.ang_vel), (reset.pos, reset.vel, reset.ang_vel));
+}

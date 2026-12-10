@@ -106,6 +106,12 @@ struct CarState : public PhysState {
 	// none are). Rocket League's camera follows it. Output only; not serialized.
 	Vec groundNormal = Vec(0, 0, 1);
 
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #8, amendment): whether a
+	// wheel touched the world (not a car or the ball) this tick. SetState uses
+	// it, with wheelsWithContact, as the previous tick's contact for the
+	// sticky-force gate. Not serialized.
+	bool wheelsHaveWorldContact = true;
+
 	CarState() : PhysState() {
 		pos.z = RLConst::CAR_SPAWN_REST_Z;
 	}
