@@ -31,7 +31,7 @@ priority order.
 ## Batch 0: check the new plugin features (about 1 min)
 
 ```sh
-calibration/rcon.py --wait "rlcal_run boost_min_time_tap boostpad_small_dx0 flipreset_control flipwindow_hold_173 ceiling_rest_throttle carcar_bump_1000"
+calibration/rcon.py --wait "rlcal_run boost_min_time_tap boostpad_small_dx0 flipreset_control flipwindow_hold_173 ceiling_rest_throttle reset_4w_1000 carcar_bump_1000"
 ```
 
 Then check in the run folder (and physcmp's output for it):
@@ -43,6 +43,7 @@ Then check in the run folder (and physcmp's output for it):
 | `flipreset_control` | `carflags` | first rows have `jumped` 1 and `double_jumped` 1; the dodge press at tick 51 does nothing (`dodging` stays 0, no rotation). If it flips, setting the flags doesn't remove the game's flip and the `flipreset_` tests need another way in. |
 | `flipwindow_hold_173` | `seg Nt` | `jump` is 1 on exactly 24 rows, then the dodge press is on the row 173 after the first jump row. `has_flip`, `jump_active`, `jump_t`, `jump_idle_t`, `dodge_active`, `dodge_t` hold plausible values (not all nan or 0); note what `jump_idle_t` counts. |
 | `ceiling_rest_throttle` | ceiling placement | the car starts with `wheels` 4 (ceiling contact) and falls off later. |
+| `reset_4w_1000` | `wball_n`, `wball_mask`, `wworld_mask` (wheel contact with the ball) | the ball passes across the upside-down car's wheels around tick 21-43 after go: `wball_n` goes 2, (4), 2 there, with `w<i>_contact` 1 on the same wheels and `wworld_mask` 0 (nothing touches the world). Which bits light first says the game's wheel order (back pair first; PATCHES.md expects 0 FL, 1 FR, 2 BL, 3 BR). If `wball_n` stays 0 while `w<i>_contact` is 1, the contact's `Actor` isn't the ball's address (maybe its collision component): the w*_contact columns still tell, since the car is in the air. |
 | `carcar_bump_1000` | `car2` | a bot spawns (once, takes a few seconds), sits still at (0, −1000) during the settle, `c2_valid` is 1, `bump_n` > 0 around the hit, and the bot is gone after the run. The phys.csv header's `# car2 ... team=` says which team it joined (`carcar_demo` only demolishes across teams). If the bot drives on its own while running, its `SetVehicleInput` override isn't taking: the c2_* input columns then don't describe what it did. If `SpawnBot` fails the run stops with `error: no second car`; skip batch 3. |
 
 Fix whatever fails before batch 2 (only the affected group needs to wait).
@@ -101,6 +102,61 @@ Run batch 2's first three rows again (65 tests). Two recordings of the same
 test give the game's own run-to-run spread (brief §12), which tells later
 agents what physcmp error counts as matching.
 
+## Batch 5: ball contact, flip resets first (about 4.5 min)
+
+87 tests in the last section of `tests.rlcal` ("ball contact: flip resets,
+pushes, shots"), none recorded yet. They answer how the game handles a
+flip reset from the ball (3 or 4 wheels? one tick enough?), whether
+wheel-only contact pushes the ball, whether a reset flip expires, the
+extra hit impulse's cadence in continuous contact, shot power against
+relative speed, spin and bounces, the goal frame, and 50/50s. Each test's
+comment gives RocketSim's prediction (reset tick, ball dv, touch ticks);
+reproduce one with `cargo run --release --bin rlcal_sim -- <test>`.
+Needs batch 0's `reset_4w_1000` check (the `wball_*` columns). Three runs,
+so a cut-short run still keeps the resets:
+
+```sh
+calibration/rcon.py --wait "rlcal_run $(names reset_ resetwin_ push_)"
+calibration/rcon.py --wait "rlcal_run $(names dribble_ shotpower_ spin_ post_)"
+calibration/rcon.py --wait "rlcal_run $(names fifty_)"
+```
+
+| Order | Groups | Tests | Run time |
+|---|---|---|---|
+| 1 | `reset_` (3 vs 4 wheels, 1 tick vs many, speeds, upright, rising/falling) | 17 | 49 s |
+| 2 | `resetwin_` (dodge 0.5/1.5/3 s after a reset; controls) | 8 | 34 s |
+| 3 | `push_` (wheel-only vs hitbox drops) | 8 | 22 s |
+| 4 | `dribble_` (roof, flick, musty, air dribble) | 5 | 15 s |
+| 5 | `shotpower_` (0-4600 head on, 30/60 deg, dodge shots) | 21 | 52 s |
+| 6 | `spin_` (off-centre hits, spin into floor/wall) | 8 | 28 s |
+| 7 | `post_` (posts, crossbar, corner, ceiling) | 13 | 37 s |
+| 8 | `fifty_` (car2; same tick, ±1, ±2 ticks) | 7 | 25 s + bot spawn |
+| | total | 87 | 262 s ≈ 4.5 min |
+
+What to read first, per group (physcmp's `flags:` line and the phys.csv
+columns `wball_n`, `wball_mask`, `hit_n`, `touch_n`, `jumped`,
+`double_jumped`, `has_flip`, `dodging`, and the ball's velocity):
+
+- `reset_`: does the dodge after the contact flip? RocketSim resets every
+  test with 3+ wheels on one tick and none of the 2- and 1-wheel ones;
+  `reset_3w_long` (3 wheels for 18 ticks, never 4) and `reset_3w_1t`
+  settle "3" against "4". Check `wball_n` reached the wheel count the comment
+  expects: the game's suspension or wheel positions may differ by a few uu,
+  so read the reset against the recorded count, not the comment's.
+  `reset_falling_4w`/`reset_rising_4w` show whether the game's suspension
+  damping uses the car's absolute velocity, as RocketSim's does (only the
+  falling one resets there). (The older `flipreset_*` tests drop the ball
+  onto the wheels at 1000; in RocketSim that reaches the hitbox on ticks
+  26-27, so they don't isolate wheel contact.)
+- `push_` and every `reset_`: the ball's velocity change on ticks with
+  `wball_n` > 0 and `hit_n` 0 is exactly 0 in RocketSim. Anything else is a
+  push from the wheels (suspension: along the contact normal; friction:
+  `push_pass_throttle`, `push_pass_upright`) that RocketSim lacks.
+- `resetwin_`: RocketSim flips at 0.5, 1.5 and 3.0 s (the reset flip never
+  expires), like the never-jumped car (`resetwin_nojump_3p0`).
+- `dribble_`: `hit_n` per tick, and the ball dv on each: RocketSim adds the
+  extra impulse every other tick of a continuous contact.
+
 ## Session time
 
 | | Time |
@@ -109,7 +165,8 @@ agents what physcmp error counts as matching.
 | Batch 0 and checking it | 5 min |
 | Batches 1–3 | 12 min |
 | Batch 4 | 4 min |
-| **Total** | **about 30 min** (20 without batch 4 and with a quick setup) |
+| Batch 5 | 5 min |
+| **Total** | **about 35 min** (25 without batch 4 and with a quick setup) |
 
 ## After the session
 
@@ -173,3 +230,8 @@ phys.csv:
   start=N` or `# boost=refilled every tick`, and `# car2 body=... team=...`.
 - The four wheel groups are always written (nan without a VehicleSim), so a
   missing VehicleSim no longer shifts the columns after them.
+- Wheel contact with the ball, after the bump columns (before the c2_*
+  ones): `wball_n` (wheels whose `WheelContactData.Actor` is the ball),
+  `wball_mask` (bit i = wheel i, as the w<i>_* columns) and `wworld_mask`
+  (wheels with `bHasContactWithWorldGeometry`). For the flip-reset tests,
+  where the existing `w<i>_contact` can't tell the ball from the world.

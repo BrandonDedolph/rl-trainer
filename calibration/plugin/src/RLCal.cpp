@@ -1283,6 +1283,10 @@ private:
             vs.IsNull() ? NAN : vs.GetOutputThrottle(), vs.IsNull() ? NAN : vs.GetOutputSteer(),
             vs.IsNull() ? NAN : vs.GetOutputBrake(), vs.IsNull() ? NAN : vs.GetOutputHandbrake());
         std::string line(b);
+        // Which wheels' contact is the ball (the contact's Actor) or world
+        // geometry (bHasContactWithWorldGeometry): bit i = wheel i.
+        int wheel_ball_mask = 0, wheel_world_mask = 0;
+        const uintptr_t ball_addr = ball.IsNull() ? 0 : ball.memory_address;
         {
             // Always 4 wheel groups so the columns stay aligned with the header.
             ArrayWrapper<WheelWrapper> wheels = vs.IsNull() ? ArrayWrapper<WheelWrapper>(0) : vs.GetWheels();
@@ -1291,6 +1295,9 @@ private:
                 if (i >= nw) { line += ",nan,nan,nan,nan,nan,nan"; continue; }
                 WheelWrapper w = wheels.Get(i);
                 WheelContactData c = w.GetContact();
+                if (c.bHasContact && ball_addr && reinterpret_cast<uintptr_t>(c.Actor) == ball_addr)
+                    wheel_ball_mask |= 1 << i;
+                if (c.bHasContact && c.bHasContactWithWorldGeometry) wheel_world_mask |= 1 << i;
                 std::snprintf(b, sizeof b, ",%d,%.4f,%.4f,%.5f,%.5f,%.4f", c.bHasContact ? 1 : 0,
                               w.GetSuspensionDistance(), w.GetSpinSpeed(), w.GetSteer2(),
                               w.GetFrictionCurveInput(), c.Normal.Z);
@@ -1305,6 +1312,10 @@ private:
                       pad_loc_.Y, pad_loc_.Z, pad_picked_, bumps_, bump_car_, bump_loc_.X, bump_loc_.Y, bump_loc_.Z,
                       bump_normal_.X, bump_normal_.Y, bump_normal_.Z);
         line += b;
+        int wheel_ball_n = 0;
+        for (int i = 0; i < 4; ++i) wheel_ball_n += (wheel_ball_mask >> i) & 1;
+        std::snprintf(b, sizeof b, ",%d,%d,%d", wheel_ball_n, wheel_ball_mask, wheel_world_mask);
+        line += b;
         if (test().car2) line += car2_columns();
         clear_events();
         phys_ += line + "\n";
@@ -1316,7 +1327,8 @@ private:
     static constexpr const char* kExtraHeader =
         ",has_flip,can_jump,on_wall,dodging,jump_active,jump_t,jump_idle_t,djump_active,djump_t,"
         "dodge_active,dodge_t,dodge_idle_t,time_off_ground,time_below_ss"
-        ",pad_n,pad_x,pad_y,pad_z,pad_picked,bump_n,bump_car,bump_x,bump_y,bump_z,bump_nx,bump_ny,bump_nz";
+        ",pad_n,pad_x,pad_y,pad_z,pad_picked,bump_n,bump_car,bump_x,bump_y,bump_z,bump_nx,bump_ny,bump_nz"
+        ",wball_n,wball_mask,wworld_mask";
     static constexpr const char* kCar2Header =
         ",c2_valid,c2_x,c2_y,c2_z,c2_qx,c2_qy,c2_qz,c2_qw,c2_vx,c2_vy,c2_vz,c2_avx,c2_avy,c2_avz"
         ",c2_on_ground,c2_wheels,c2_throttle,c2_steer,c2_boost,c2_handbrake,c2_supersonic";
@@ -1552,6 +1564,8 @@ private:
            << "# pad_*: VehiclePickup_TA.SetPickedUp calls (count, last pad location, its new bPickedUp) and\n"
            << "# bump_*: Car_TA.ApplyCarImpactForces calls (count, caller 1 ours 2 other, last location and normal)\n"
            << "# since the previous row; boost_amount is 0-1\n"
+           << "# wball_n/wball_mask: wheels whose contact is the ball (bit i = wheel i, as w<i>_*);\n"
+           << "# wworld_mask: wheels touching world geometry\n"
            << kPhysHeader;
         for (int i = 0; i < 4; ++i)
             ph << ",w" << i << "_contact,w" << i << "_susp,w" << i << "_spin,w" << i << "_steer,w" << i
