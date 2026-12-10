@@ -79,4 +79,4 @@ In replay:
 
 ## Licenses
 
-RocketSim, rocketsim-rs, RLViser and UModel are MIT-licensed; see `LICENSES/`. Rocket League's assets belong to Psyonix and are only read from your local install.
+RocketSim, rocketsim-rs, RLViser and UModel are MIT-licensed. RLViser's licence is in `LICENSES/` because its rendering code is adapted here; UModel is downloaded and built locally, never committed. Rocket League's assets belong to Psyonix and are only read from your local install.
