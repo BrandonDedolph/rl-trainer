@@ -234,6 +234,15 @@ void Car::_FinishPhysicsTick(const MutatorConfig& mutatorConfig) {
 void Car::_BulletSetup(GameMode gameMode, btDynamicsWorld* bulletWorld, const MutatorConfig& mutatorConfig) {
 	// Set up rigidbody and collision shapes
 	_childHitboxShape = btBoxShape((config.hitboxSize * UU_TO_BT) / 2);
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #31): Bullet 3's btBoxShape
+	// sizes its core with the default 0.04 margin and then lowers the margin to
+	// 0.1 x the smallest half extent (Octane: 0.0387), so the box came out
+	// 0.067 uu smaller than the hitbox on every face. Rocket League's box is
+	// the full hitbox (Bullet 2 lowers the margin first): size the core from
+	// the margin the box ended up with.
+	btScalar hitboxMargin = _childHitboxShape.getMargin();
+	_childHitboxShape.setImplicitShapeDimensions(
+		btVector3((config.hitboxSize * UU_TO_BT) / 2) - btVector3(hitboxMargin, hitboxMargin, hitboxMargin));
 	_compoundShape = btCompoundShape(false, 1);
 
 	btTransform hitboxOffsetTransform = btTransform();

@@ -285,3 +285,30 @@ fn ball_hit_impulse_from_tick_start_state() {
     let e = hit.extra_hit_vel;
     assert!(dist(e, [0.0, 178.9, 116.0]) < 0.3, "extra hit impulse {e:?}");
 }
+
+/// #31: the car's hitbox is full size, so the ball touches the roof from
+/// 1.905 uu away (the contact breaking threshold) as in the game: over the
+/// recorded roof touches (ballhit_rest_on_car, ballhit_dribble_carry) every
+/// tick starting at most 1.9045 uu above the hitbox's top touches and none
+/// from 1.9047 up. Stock RocketSim's box was 0.067 uu small on every face
+/// (contact only below 1.838 uu).
+#[test]
+fn hitbox_full_size_for_ball_contact() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let mut car = arena.pin_mut().get_car(id);
+    car.pos = Vec3::new(0.0, 0.0, 300.0);
+    car.rot_mat = RotMat { forward: Vec3::new(1.0, 0.0, 0.0), right: Vec3::new(0.0, 1.0, 0.0), up: Vec3::new(0.0, 0.0, 1.0) };
+    // Top of the Octane hitbox: offset 20.755 + half height 19.32955.
+    let top = 300.0 + 20.755 + 19.32955;
+    for (gap, want) in [(1.85, true), (1.90, true), (1.91, false)] {
+        arena.pin_mut().set_car(id, car).unwrap();
+        let ball = BallState { pos: Vec3::new(13.0, 0.0, top + 91.25 + gap), vel: Vec3::new(0.0, 0.0, -1.0), ..Default::default() };
+        arena.pin_mut().set_ball(ball);
+        arena.pin_mut().step(1);
+        assert_eq!(arena.pin_mut().get_car(id).ball_hit_info.is_valid, want, "gap {gap}");
+    }
+}

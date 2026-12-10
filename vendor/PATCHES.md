@@ -430,3 +430,61 @@ by hitting two ticks late.
 
 `tests/rocketsim_patches.rs`: `ball_hit_impulse_from_tick_start_state`
 (drop_on_roof tick 425; stock RocketSim gives (0, 183.2, 118.7)).
+
+## #31 The car's hitbox is full size
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_BulletSetup`).
+
+**Change:** after building the hitbox `btBoxShape`, its core (implicit
+dimensions) is set to half the hitbox size minus the margin the shape ended
+up with. Bullet 3.24's `btBoxShape` constructor sizes the core with the
+default 0.04 margin and only then lowers the margin to 0.1 × the smallest
+half extent (`setSafeMargin`; Octane 0.0387, the margin correction of
+`btBoxShape::setMargin` doesn't run there), so every face sat 0.00134 BT
+(0.067 uu) inside the configured hitbox. Bullet 2, which Rocket League
+uses, lowers the margin first. The inertia now also comes from the full box
+(+0.2 %; keeping the old inertia gives the same one-step numbers, car suite
+end position mean 8.0 instead of 7.2).
+
+**Why:** the recorded hit locations (Car_TA.OnHitBall) put the roof at
+40.08 uu above the car's origin in its frame (the hitbox: 20.755 + 19.33 =
+40.085; RocketSim's box was at 40.018), and edge hits fit a rounded edge of
+radius ≈ 2 uu on that full box. With the ball resting and bouncing on the
+roof (`ballhit_rest_on_car`, `ballhit_dribble_carry`, 1100 ticks over the
+roof), the game reports a touch on every tick that starts with the ball at
+most 1.9045 uu above the full box and on none from 1.9047 up: exactly
+RocketSim's car-ball contact breaking threshold (0.02 × the ball's bounding
+radius 91.25 + 4 uu = 1.905 uu, measured in RocketSim by bisection). On the
+shrunk box RocketSim needed the ball within 1.838 uu, so it missed most of
+the light touches that keep a dribbled ball up.
+
+| one-step ball error, rms (on touch ticks) | after #30 | #31 |
+|---|---|---|
+| `ballhit_rest_on_car` | 5.03 (17.19) uu/s | 0.27 (0.01) |
+| `ballhit_dribble_carry` | 8.87 (27.86) | 0.20 (0.01) |
+| `ballhit_drop_on_roof` | 0.28 (0.05) | 0.28 (0.02) |
+| driving/boost hits (7 tests) | 0.20–2.02 (1.97–2.83) | 0.19–2.02 (1.89–2.78) |
+
+Ball-only tests unchanged. Car suite (207 tests, run 20261209-204625),
+because the body's contact with the ramps changes too:
+
+| | after #30 | #31 |
+|---|---|---|
+| one-step velocity error, rms of segment rms | 0.996 uu/s | 0.881 |
+| one-step angular velocity error | 0.0191 rad/s | 0.0187 |
+| final position error per test, median / mean | 0.40 / 7.7 uu | 0.40 / 7.2 |
+| open-loop position error, median of segment rms | 0.10 uu | 0.10 |
+
+Biggest final-position changes: `wall_to_ceiling` 128 → 83 uu,
+`wall_side_perp_fast` 78 → 49, `sweep_wall_stiffness_1` 100 → 87; worst
+`sweep_circle_stiffness_0/1` and `circle_boost_left` 4.6 → 6.8.
+
+Open loop on the roof is chaotic either way: the ball hovers at the
+threshold, `ballhit_rest_on_car`'s third touch (tick 196) comes from 1.89 uu,
+0.015 uu inside it, and a 0.02 uu open-loop car offset decides it. Ball
+open-loop position rms `ballhit_rest_on_car` 17.8 → 125, `ballhit_dribble_carry`
+2.0 → 26; every one-step tick of both is within 0.3 uu/s.
+
+`tests/rocketsim_patches.rs`: `hitbox_full_size_for_ball_contact` (ball
+1.85 and 1.90 uu above the roof touches, 1.91 doesn't; stock RocketSim
+touches only below 1.838).
