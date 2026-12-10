@@ -1111,6 +1111,8 @@ private:
         // own SetVehicleInput isn't hooked.
         CarWrapper car2 = find_car2();
         if (!car2.IsNull()) {
+            BoostWrapper boost2 = car2.GetBoostComponent();  // always full, like ours by default
+            if (!boost2.IsNull()) boost2.SetCurrentBoostAmount(1.0f);
             if (phase_ == Phase::Settle || !test().car2) place_car2(car2, false);
             car2.SetInput((phase_ == Phase::Run && test().car2) ? car2_controls() : ControllerInput{});
         }
