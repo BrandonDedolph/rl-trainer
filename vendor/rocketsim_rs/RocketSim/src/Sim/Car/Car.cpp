@@ -123,6 +123,14 @@ void Car::_PreTickUpdate(GameMode gameMode, float tickTime, const MutatorConfig&
 		_internalState.isOnGround = numWheelsInContact >= 3;
 	}
 
+	{ // RLCAL PATCH (#2): ground normal for the camera
+		btVector3 sum = btVector3(0, 0, 0);
+		for (int i = 0; i < _bulletVehicle.m_wheelInfo.size(); i++)
+			if (_bulletVehicle.m_wheelInfo[i].m_raycastInfo.m_isInContact)
+				sum += _bulletVehicle.m_wheelInfo[i].m_raycastInfo.m_contactNormalWS;
+		_internalState.groundNormal = sum.isZero() ? Vec(0, 0, 1) : Vec(sum.safeNormalized());
+	}
+
 	float forwardSpeed_UU = _bulletVehicle.getForwardSpeed() * BT_TO_UU;
 	_UpdateWheels(tickTime, mutatorConfig, numWheelsInContact, forwardSpeed_UU);
 

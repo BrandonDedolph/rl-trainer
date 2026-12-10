@@ -83,6 +83,10 @@ pub struct CarState {
     pub demo_respawn_timer: f32,
     pub ball_hit_info: BallHitInfo,
     pub last_controls: CarControls,
+    /// RLCAL PATCH (#2, vendor/PATCHES.md): the game's Vehicle_TA.GetGroundNormal,
+    /// the average contact normal of the wheels touching the world (world up
+    /// when none are). Output only.
+    pub ground_normal: Vec3,
 }
 
 unsafe impl cxx::ExternType for CarState {

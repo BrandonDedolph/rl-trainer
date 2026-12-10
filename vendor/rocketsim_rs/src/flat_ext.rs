@@ -308,6 +308,7 @@ impl FromFlat<&flat::CarState> for CarState {
                 .as_ref()
                 .map_or_else(BallHitInfo::default, |hit| BallHitInfo::from_flat(&**hit)),
             last_controls: CarControls::from_flat(state.last_controls),
+            ground_normal: Vec3::new(0., 0., 1.),
         }
     }
 }

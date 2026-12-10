@@ -101,6 +101,11 @@ struct CarState : public PhysState {
 	// Controls from last tick, set to this->controls after simulation
 	CarControls lastControls = CarControls();
 
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #2): Vehicle_TA.GetGroundNormal,
+	// the average contact normal of the wheels touching the world (world up when
+	// none are). Rocket League's camera follows it. Output only; not serialized.
+	Vec groundNormal = Vec(0, 0, 1);
+
 	CarState() : PhysState() {
 		pos.z = RLConst::CAR_SPAWN_REST_Z;
 	}

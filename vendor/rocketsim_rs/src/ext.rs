@@ -670,6 +670,7 @@ impl Default for CarState {
             demo_respawn_timer: 0.,
             ball_hit_info: BallHitInfo::default(),
             last_controls: CarControls::default(),
+            ground_normal: Vec3::new(0., 0., 1.),
         }
     }
 }

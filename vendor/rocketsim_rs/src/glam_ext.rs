@@ -522,6 +522,7 @@ pub struct CarStateA {
     pub demo_respawn_timer: f32,
     pub ball_hit_info: BallHitInfoA,
     pub last_controls: CarControls,
+    pub ground_normal: Vec3A,
 }
 
 impl Default for CarStateA {
@@ -561,6 +562,7 @@ impl Default for CarStateA {
             demo_respawn_timer: 0.,
             ball_hit_info: BallHitInfoA::default(),
             last_controls: CarControls::default(),
+            ground_normal: Vec3A::Z,
         }
     }
 }
@@ -602,6 +604,7 @@ impl From<CarState> for CarStateA {
             demo_respawn_timer: value.demo_respawn_timer,
             ball_hit_info: value.ball_hit_info.into(),
             last_controls: value.last_controls,
+            ground_normal: value.ground_normal.into(),
         }
     }
 }
@@ -643,6 +646,7 @@ impl From<CarStateA> for CarState {
             demo_respawn_timer: value.demo_respawn_timer,
             ball_hit_info: value.ball_hit_info.into(),
             last_controls: value.last_controls,
+            ground_normal: value.ground_normal.into(),
         }
     }
 }

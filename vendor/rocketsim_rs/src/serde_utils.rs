@@ -105,6 +105,7 @@ pub struct CarStateDerive {
     ball_hit_info: BallHitInfo,
     #[serde(with = "CarControlsDerive")]
     last_controls: CarControls,
+    ground_normal: Vec3,
 }
 
 #[derive(Serialize, Deserialize)]

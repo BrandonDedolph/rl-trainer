@@ -55,3 +55,26 @@ per tick, the size of the game's own state rounding. What's left: the first tick
 after the recorder teleports the car (~1 uu/s; suspension not settled in
 RocketSim) and driving onto the curved ramp at the field's edge (~1 uu/s,
 vertical), which needs its own tests.
+
+## #2 Expose the ground normal (`CarState::ground_normal`)
+
+**Files:** `RocketSim/src/Sim/Car/Car.h`, `Car.cpp`; bindings `src/sim/car_state.rs`,
+`ext.rs`, `glam_ext.rs`, `flat_ext.rs`, `serde_utils.rs` (the field is appended
+to the end of `CarState` on both sides; `Vec` is 16-byte aligned on both).
+
+**Change:** output only. Each tick, the average contact normal of the wheels
+touching the world, or world up when none are. Not serialized; setting it
+does nothing. Physics output is byte-identical with and without it (physcmp
+over run 20261209-203713).
+
+**Why:** Rocket League's car camera follows Vehicle_TA.GetGroundNormal, not
+the car's up axis (the car body pitches on its suspension; the ground
+doesn't). Recorded in game: exactly (0, 0, 1) on the floor, (-0.707, 0,
+-0.707) on the 45° wall-to-ceiling curve, (-1, 0, 0) on the side wall, and
+(0, 0, 1) in the air. Feeding the camera model the car's up axis instead
+cost 1.6 uu mean, 4.8 uu max over the camera validation recordings
+(run 20261209-195440); with the recorded normal it is 0.08 uu.
+
+`tests/rocketsim_patches.rs` checks floor, wall and air normals, a
+Rust-to-C++ round trip of other CarState fields (layout), and patch #1's
+first-tick throttle.
