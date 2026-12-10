@@ -271,13 +271,18 @@ already held the sim's own last tick).
 
 M2 (`src/record`): recordings store the new field (format v2; v1 files load
 with it taken from `wheels_with_contact`), and the app's settle tick after
-resets (`resim::settle_after_reset`) is gone. `tests/recording.rs`: attempts
-after a kickoff reset of an airborne car and after a goal reset with the car
-in the air re-simulate bit for bit. From a frame in the middle of an attempt
-they match to 1e-4 uu/s, not bit for bit: `CarState` is in uu and Bullet in
-metres, and `x * 50 / 50` isn't `x` in f32 for about one component in five
-(some uu values have two metre values), so no `set_car` can restore the exact
-Bullet state. Without the new field that first tick was 2.7 uu/s off.
+resets (`resim::settle_after_reset`, one tick stepped and the state put
+back) is gone. What remains of it is `resim::snap`, the put-back without
+the tick: `CarState` is in uu and Bullet in metres, and `x * 50 / 50` isn't
+`x` in f32 (the diagonal kickoff's y = -2560 reads back as -2559.9998), so a
+spawn put back from its recorded frame landed a metre-ulp away and the
+attempt diverged; after one round trip the state is stable.
+`tests/recording.rs`: from every kickoff spot, attempts after a kickoff reset
+of an airborne car and after a goal reset with the car in the air
+re-simulate bit for bit. From a frame in the middle of an attempt they
+match to 1e-4 uu/s, not bit for bit (the uu round trip, and Bullet state
+the fresh arena doesn't have); without the new field that first tick was
+2.7 uu/s off.
 
 `tests/rocketsim_patches.rs`: `set_car_resets_previous_tick_contact` (a
 mid-drive state, and a kickoff, set after 20 airborne ticks step exactly as

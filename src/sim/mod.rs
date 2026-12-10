@@ -124,13 +124,15 @@ impl Sim {
         self.teleports += 1;
     }
 
-    /// After a reset: the arena tick count restarts at 0, as in the fresh
-    /// arena an attempt is re-simulated in (RocketSim's ball-hit bookkeeping
-    /// stores arena ticks; a reset clears the car's hit record, so this
-    /// changes nothing else). The car's hidden last-tick wheel contact
-    /// (RLCAL patch #8) needs nothing: the reset's `SetState` sets it from
-    /// the spawn state.
+    /// After a reset: snap the state to one a recording reproduces exactly
+    /// (`record::resim::snap`), and restart the arena tick count at 0, as in
+    /// the fresh arena an attempt is re-simulated in (RocketSim's ball-hit
+    /// bookkeeping stores arena ticks; a reset clears the car's hit record,
+    /// so this changes nothing else). The car's hidden last-tick wheel
+    /// contact (RLCAL patch #8) needs nothing: the reset's `SetState` sets it
+    /// from the spawn state.
     fn settle(&mut self) {
+        rl_trainer::record::resim::snap(self.arena.pin_mut(), self.car_id);
         self.arena.pin_mut().reset_tick_count();
     }
 
@@ -173,9 +175,11 @@ impl Sim {
         let (p0, p1) = (self.prev.car.pos, self.curr.car.pos);
         let teleported = (p1.x - p0.x).hypot(p1.y - p0.y).hypot(p1.z - p0.z) > TELEPORT_UU;
         if teleported {
+            self.settle();
+            // The settled state starts the next attempt.
+            self.curr = self.snapshot();
             self.prev = self.curr;
             self.teleports += 1;
-            self.settle();
         }
         (self.frame(controls, &input, raw), teleported)
     }

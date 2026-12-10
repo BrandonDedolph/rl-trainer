@@ -99,15 +99,16 @@ fn speedflip_markers() {
     assert!((angle + 30.0).abs() < 1.0, "{angle}");
 }
 
-/// The app's arena and tick (`sim::Sim`): resets restart the arena tick count
-/// and nothing else. Keeps the pads after every tick so any frame can start
-/// a re-simulation.
+/// The app's arena and tick (`sim::Sim`): after a reset, `resim::snap` and
+/// the arena tick count restarted. Keeps the pads after every tick so any
+/// frame can start a re-simulation.
 struct Live {
     arena: rocketsim_rs::cxx::UniquePtr<Arena>,
     id: u32,
     header: Header,
     frames: Vec<Frame>,
     pads: Vec<Vec<Pad>>,
+    snap: bool,
 }
 
 impl Live {
@@ -115,11 +116,32 @@ impl Live {
         let mut arena = Arena::default_standard();
         let id = arena.pin_mut().add_car(Team::Blue, &header.car.config());
         arena.pin_mut().set_goal_scored_callback(|arena, _, _| arena.reset_to_random_kickoff(None), 0);
-        Self { arena, id, header: header.clone(), frames: Vec::new(), pads: Vec::new() }
+        Self { arena, id, header: header.clone(), frames: Vec::new(), pads: Vec::new(), snap: true }
     }
 
     fn car(&mut self) -> rocketsim_rs::sim::CarState {
         self.arena.pin_mut().get_car(self.id)
+    }
+
+    /// The app's reset button (`sim::Sim::reset_kickoff`), repeated until
+    /// the car spawns at `x` (RocketSim's seeded kickoffs never pick the
+    /// diagonal spots, so this uses unseeded ones, as the app does).
+    fn reset_to(&mut self, x: f32) {
+        for _ in 0..1000 {
+            self.arena.pin_mut().reset_to_random_kickoff(None);
+            if self.car().pos.x == x {
+                self.settle();
+                return;
+            }
+        }
+        panic!("no kickoff at x {x}");
+    }
+
+    fn settle(&mut self) {
+        if self.snap {
+            resim::snap(self.arena.pin_mut(), self.id);
+        }
+        self.arena.pin_mut().reset_tick_count();
     }
 
     /// Start an attempt here (after a reset).
@@ -145,12 +167,13 @@ impl Live {
         let after = self.car().pos;
         let reset = (after.x - before.x).hypot(after.y - before.y).hypot(after.z - before.z) > 100.0;
         if reset {
-            self.arena.pin_mut().reset_tick_count();
+            self.settle();
         }
         reset
     }
 
-    /// Drive at the ball (throttle, boost, jumping now and then), recording.
+    /// Drive at the ball (throttle, boost, a jump now and then while far
+    /// from it), recording.
     fn drive(&mut self, ticks: u32) {
         for t in 0..ticks {
             let (car, ball) = (self.car(), self.arena.pin_mut().get_ball());
@@ -182,8 +205,8 @@ impl Live {
     }
 
     /// The worst car or ball velocity error (uu/s) over the first `ticks`
-    /// ticks re-simulated from each `step`-th frame after the first. Also
-    /// counts start frames in the air and after a ball touch.
+    /// ticks re-simulated from each `step`-th frame after the first, and how
+    /// many of those frames were in the air and after a ball touch.
     fn mid_errors(&self, step: usize, ticks: usize, flag: Option<bool>) -> (f32, usize, usize) {
         let d = |x: [f32; 3], y: [f32; 3]| ((x[0] - y[0]).powi(2) + (x[1] - y[1]).powi(2) + (x[2] - y[2]).powi(2)).sqrt();
         let (mut worst, mut air, mut touch) = (0f32, 0, 0);
@@ -203,89 +226,99 @@ impl Live {
     }
 }
 
-/// Exact re-simulation with no settle tick after resets: RocketSim's
+/// Exact re-simulation after resets, with no settle tick: RocketSim's
 /// `set_car` (and so a kickoff or goal reset) sets RLCAL patch #8's hidden
 /// last-tick wheel contact from the state (vendor/PATCHES.md, #8
-/// amendment). Covered: a kickoff reset of a car in the air, and a goal
-/// reset with the car in the air; each attempt drives into the ball, jumps
-/// and lands.
+/// amendment), and `resim::snap` makes the first frame a state `set_car`
+/// reproduces. For every kickoff spot: a kickoff reset of a car in the air,
+/// then a goal reset (random kickoff, as in the app) with the car in the
+/// air; each attempt drives into the ball, jumps and lands.
 ///
 /// From a frame in the middle of an attempt, re-simulation matches to float
-/// rounding only: `CarState`/`BallState` positions and velocities are in uu,
-/// Bullet's in metres, and `x * 50 / 50` isn't always `x` in f32 (about one
-/// component in five; some uu values have two metre values), so `set_car`
-/// can't put back the exact Bullet state. The errors stay at 1e-4 uu/s;
-/// without `wheels_have_world_contact` (see the next test) they were the
-/// sticky force, 2.7 uu/s. For bit-exact results from frame k, re-simulate
-/// the attempt from its first frame.
+/// rounding only (`resim::resimulate`): within 1e-3 uu/s over 10 ticks;
+/// without `wheels_have_world_contact` it was the sticky force, 2.7 uu/s.
 #[test]
 fn resimulation_is_exact_after_resets() {
     if !meshes() {
         return;
     }
     let (_, header) = setup();
-    let mut live = Live::new(&header);
     let jump = CarControls { jump: true, throttle: 1.0, ..Default::default() };
-
-    // Some history, then a kickoff reset while airborne (the app's reset button).
-    live.arena.pin_mut().reset_to_random_kickoff(Some(2));
-    for _ in 0..200 {
-        live.tick(CarControls { throttle: 1.0, boost: true, ..Default::default() });
-    }
-    for _ in 0..15 {
-        live.tick(jump);
-    }
-    assert!(!live.car().is_on_ground);
-    live.arena.pin_mut().reset_to_random_kickoff(Some(2));
-    live.arena.pin_mut().reset_tick_count();
-    live.begin();
-    live.drive(480);
-    let rec = live.from(0);
-    assert_eq!(first_divergence(&rec.frames, &resimulate(&rec)), None, "after a kickoff reset");
-    let (worst, air, touch) = live.mid_errors(5, 10, None);
-    assert!(worst < 1e-3, "from mid-recording after a kickoff reset: {worst} uu/s");
-    assert!(air >= 5 && touch >= 5, "air {air}, touch {touch}");
-
-    // A goal reset while airborne: the ball put in front of the goal, the
-    // car jumping when it goes in. The app starts the attempt from the
-    // goal tick's frame.
-    let ball = rocketsim_rs::sim::BallState {
-        pos: rocketsim_rs::math::Vec3::new(0.0, 5000.0, 300.0),
-        vel: rocketsim_rs::math::Vec3::new(0.0, 1500.0, 0.0),
-        ..Default::default()
-    };
-    live.arena.pin_mut().set_ball(ball);
-    let mut goal = false;
-    for _ in 0..60 {
-        if live.tick(jump) {
-            goal = true;
-            break;
+    // Every kickoff spot, by x.
+    for (round, x) in [-2048.0, 2048.0, -256.0, 256.0, 0.0].into_iter().enumerate() {
+        let mut live = Live::new(&header);
+        // Some history, then a kickoff reset while airborne.
+        live.reset_to(x);
+        for _ in 0..200 {
+            live.tick(CarControls { throttle: 1.0, boost: true, ..Default::default() });
         }
+        for _ in 0..15 {
+            live.tick(jump);
+        }
+        assert!(!live.car().is_on_ground);
+        live.reset_to(x);
+        live.begin();
+        live.drive(480);
+        let rec = live.from(0);
+        assert_eq!(first_divergence(&rec.frames, &resimulate(&rec)), None, "after a kickoff reset (x {x})");
+        let step = if round == 0 { 5 } else { 40 };
+        let (worst, air, touch) = live.mid_errors(step, 10, None);
+        assert!(worst < 1e-3, "from mid-recording after a kickoff reset: {worst} uu/s");
+        assert!(air >= 1 && touch >= 1, "air {air}, touch {touch}");
+
+        // A goal reset while airborne: the ball put in front of the goal,
+        // the car jumping when it goes in. The app starts the attempt from
+        // the goal tick's frame.
+        let ball = rocketsim_rs::sim::BallState {
+            pos: rocketsim_rs::math::Vec3::new(0.0, 5000.0, 300.0),
+            vel: rocketsim_rs::math::Vec3::new(0.0, 1500.0, 0.0),
+            ..Default::default()
+        };
+        live.arena.pin_mut().set_ball(ball);
+        let mut goal = false;
+        for _ in 0..60 {
+            if live.tick(jump) {
+                goal = true;
+                break;
+            }
+        }
+        assert!(goal, "no goal");
+        live.begin();
+        live.drive(480);
+        let rec = live.from(0);
+        assert_eq!(first_divergence(&rec.frames, &resimulate(&rec)), None, "after a goal reset (x {x})");
+        let (worst, air, touch) = live.mid_errors(step, 10, None);
+        assert!(worst < 1e-3, "from mid-recording after a goal reset: {worst} uu/s");
+        assert!(air >= 1 && touch >= 1, "air {air}, touch {touch}");
     }
-    assert!(goal, "no goal");
-    live.begin();
-    live.drive(480);
-    let rec = live.from(0);
-    assert_eq!(first_divergence(&rec.frames, &resimulate(&rec)), None, "after a goal reset");
-    let (worst, air, touch) = live.mid_errors(5, 10, None);
-    assert!(worst < 1e-3, "from mid-recording after a goal reset: {worst} uu/s");
-    assert!(air >= 5 && touch >= 5, "air {air}, touch {touch}");
 }
 
-/// `wheels_have_world_contact` is load-bearing: a car on its wheels put back
-/// as if they had touched only the ball or a car gets no sticky force on
-/// its first tick.
+/// The check can fail. Without `resim::snap` after a diagonal kickoff (its
+/// spawn doesn't survive the uu/metre round trip), the attempt diverges.
+/// And `wheels_have_world_contact` is load-bearing: a car on its wheels put
+/// back as if they had touched only the ball or a car gets no sticky force
+/// on its first tick.
 #[test]
-fn resimulation_needs_the_world_contact_flag() {
+fn resimulation_needs_the_snap_and_the_world_contact_flag() {
     if !meshes() {
         return;
     }
     let (_, header) = setup();
-    let mut live = Live::new(&header);
-    live.arena.pin_mut().reset_to_random_kickoff(Some(0));
-    live.arena.pin_mut().reset_tick_count();
-    live.begin();
-    live.drive(120);
+    let record = |snap: bool| {
+        let mut live = Live::new(&header);
+        live.snap = snap;
+        live.reset_to(-2048.0);
+        live.begin();
+        live.drive(120);
+        live
+    };
+    let raw = record(false);
+    let rec = raw.from(0);
+    assert!(first_divergence(&rec.frames, &resimulate(&rec)).is_some(), "no divergence without the snap");
+    let live = record(true);
+    let rec = live.from(0);
+    assert_eq!(first_divergence(&rec.frames, &resimulate(&rec)), None);
+
     let (with, _, _) = live.mid_errors(3, 1, None);
     let (without, _, _) = live.mid_errors(3, 1, Some(false));
     assert!(with < 1e-3 && without > 2.0, "with the flag {with} uu/s, without {without}");

@@ -50,8 +50,34 @@ pub fn put(mut arena: Pin<&mut Arena>, car_id: u32, frame: &Frame, pads: &[Pad])
     }
 }
 
+/// Call right after a reset (kickoff or goal), before recording the
+/// attempt's first frame: puts the car and the ball back into their own
+/// state, so that the first frame is a state `set_car` and `set_ball`
+/// reproduce exactly.
+///
+/// `CarState` and `BallState` positions and velocities are in uu, Bullet's
+/// in metres (`uu = m * 50`, `m = uu * (1/50)`), and that round trip isn't
+/// the identity in f32: a spawn like the diagonal kickoff's y = -2560 reads
+/// back as -2559.9998, which `set_car` puts a metre-ulp away from the
+/// spawn. After one round trip the state is stable (a metre value that came
+/// from `uu * (1/50)` survives the next one unchanged), so re-simulating
+/// from the recorded first frame is bit for bit. This moves the spawn by at
+/// most an ulp. (No tick is needed for RLCAL patch #8's last-tick wheel
+/// contact: `set_car` and the reset set it from the state.)
+pub fn snap(mut arena: Pin<&mut Arena>, car_id: u32) {
+    let car = arena.as_mut().get_car(car_id);
+    arena.as_mut().set_car(car_id, car).expect("car exists");
+    let ball = arena.as_mut().get_ball();
+    arena.as_mut().set_ball(ball);
+}
+
 /// Re-simulate `rec` in a fresh arena: frame 0's state, then every later
 /// frame's controls. Returns the new frames (same length; frame 0 copied).
+///
+/// Bit for bit from an attempt's first frame (after [`snap`]). From a frame
+/// in the middle (a clip) it matches to float rounding (~1e-4 uu/s): the
+/// recorded uu state doesn't give back the exact metre state (see [`snap`]),
+/// and the fresh arena lacks the original's other per-tick Bullet state.
 pub fn resimulate(rec: &Recording) -> Vec<Frame> {
     let Some(first) = rec.frames.first() else {
         return Vec::new();
