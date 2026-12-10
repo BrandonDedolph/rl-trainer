@@ -484,3 +484,11 @@ contact at all (3-12 uu/s per tick while driving along the wall).
 `tests/rocketsim_patches.rs`: `body_contact_breaking_threshold`
 (`wall_side_perp_fast` ticks 530-534; without #13 33.7 uu/s and 0.90 rad/s
 off, with it 0.8 and 0.004).
+
+**#11 re-checked with #12-#13** (as #11 asked): without #11 the suite's
+one-step error is 0.384 instead of 0.380 uu/s (`wall_side_perp_fast`,
+`sweep_wall_stiffness_0/1`, `wall_to_ceiling`: 0.57/0.66/0.65/0.41 →
+0.93/0.99/0.98/0.72), so per tick #11 still fits better. Open loop is the
+reverse: final position error 78/114/99/128 uu with #11, 26/58/50/15 without
+(suite mean 7.6 → 6.2). The body contact no longer explains that; something
+on the ramps still compensates for #11 open loop (for the suspension work).
