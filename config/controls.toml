@@ -61,8 +61,9 @@ game_speed = 1.0
 # times and press-to-screen latency (set RLT_PERF_LOG=5 to also print them).
 #
 # Measured on DP-2 (3840x2160 @ 160 Hz, Hyprland, RTX 3070): uncapped
-# rendering makes ~10-30% of frames stall for two refreshes (~11-12 ms) in
-# the swapchain, whatever the present mode. Capped, it paces perfectly.
+# rendering makes ~5-30% of frames stall for two refreshes (~11-12 ms) in
+# the swapchain, whatever the present mode. Capped well below what the GPU
+# can do, it paces perfectly.
 #
 # "mailbox": no tearing and no vsync wait; the newest frame is shown at each
 # refresh. "fifo" (vsync) is smooth too but adds ~6 ms. "immediate" only
@@ -71,7 +72,9 @@ game_speed = 1.0
 present_mode = "mailbox"
 # Max frames per second; 0 = uncapped. A multiple of 120 (240, 360, 480)
 # starts a frame exactly when each sim tick falls due, so no tick waits.
-frame_cap = 360
+# 240 never stalled with the real stadium; 360 did now and then (2-5% of
+# frames in some runs). Keep it above the monitor's refresh rate.
+frame_cap = 240
 # Frames the GPU may queue ahead of the screen (1-3). 1 = least lag.
 max_frame_latency = 1
 # true: draw between the last two ticks (smooth). false: draw the newest

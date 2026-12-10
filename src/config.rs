@@ -37,7 +37,7 @@ pub struct DisplaySettings {
 
 impl Default for DisplaySettings {
     fn default() -> Self {
-        Self { present_mode: "mailbox".into(), frame_cap: 360.0, max_frame_latency: 1, interpolate: true }
+        Self { present_mode: "mailbox".into(), frame_cap: 240.0, max_frame_latency: 1, interpolate: true }
     }
 }
 
