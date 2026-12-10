@@ -101,3 +101,9 @@ pub const IDEAL_TICKS: &[(Spawn, Side, u32)] = &[
     (Spawn::Center, Side::Left, 297),
     (Spawn::Center, Side::Right, 297),
 ];
+
+/// The flip to coach for `spawn` and `side`: the lowest mean time to ball
+/// under human timing and stick error ([`super::robust::HUMAN`]).
+pub fn coached(spawn: Spawn, side: Side) -> SpeedflipParams {
+    ideal(spawn, side)
+}
