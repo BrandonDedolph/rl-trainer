@@ -3,6 +3,8 @@
 
 pub mod attempts;
 
+use std::time::Duration;
+
 use bevy::prelude::*;
 use rocketsim_rs::{
     cxx::UniquePtr,
@@ -16,6 +18,7 @@ use rl_trainer::{
 
 use crate::{
     Settings,
+    pacing::Pacing,
     pad::Pads,
     view::{AppMode, ViewSet, ViewState},
 };
@@ -183,9 +186,27 @@ impl Sim {
 
 /// One sim tick. The pad is read here, once per tick (brief §7), right
 /// before the tick uses it.
-fn step(mut sim: ResMut<Sim>, mut attempts: ResMut<Attempts>, settings: Res<Settings>, mut pads: ResMut<Pads>) {
+#[allow(clippy::too_many_arguments)]
+fn step(
+    mut sim: ResMut<Sim>,
+    mut attempts: ResMut<Attempts>,
+    settings: Res<Settings>,
+    mut pads: ResMut<Pads>,
+    real: Res<Time<Real>>,
+    virt: Res<Time<Virtual>>,
+    fixed: Res<Time<Fixed>>,
+    mut pacing: ResMut<Pacing>,
+) {
+    // This tick was due when the fixed clock passed its end; the frame's
+    // clock (`virt`) is ahead of that by the remaining overstep.
+    let since_frame = real.last_update().map_or(Duration::ZERO, |t| t.elapsed());
+    pacing.on_tick(virt.elapsed().saturating_sub(fixed.elapsed()) + since_frame);
+
     // The freshest input: everything gilrs has up to now.
     pads.poll();
+    for t in pads.take_presses() {
+        pacing.on_press(t, sim.tick + 1);
+    }
     let (input, raw) = match pads.active() {
         Some(pad) => {
             let reset_down = settings.input.reset.pressed(&pad);

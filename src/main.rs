@@ -3,6 +3,7 @@
 //! Run from the repo root (needs ./collision_meshes and ./config/controls.toml):
 //!   cargo run --release [-- --replay data/recordings/<file>.rlrec]
 
+mod pacing;
 mod pad;
 mod render;
 mod replay;
@@ -77,7 +78,7 @@ fn main() {
     })
     .add_plugins(EguiPlugin::default())
     .insert_resource(settings)
-    .add_plugins((view::ViewPlugin, pad::PadPlugin, sim::SimPlugin, render::RenderPlugin))
+    .add_plugins((view::ViewPlugin, pacing::PacingPlugin, pad::PadPlugin, sim::SimPlugin, render::RenderPlugin))
     .add_plugins((replay::ReplayPlugin, ui::HudPlugin, ui::ReplayUiPlugin));
     if let Some(path) = startup_replay {
         app.insert_resource(StartupReplay(path)).add_systems(Startup, open_startup_replay);

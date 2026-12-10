@@ -2,10 +2,13 @@
 //! - [`Pads`]: gilrs read directly, for the sim. Bevy's gamepads (bevy_gilrs)
 //!   refresh once per frame in `PreUpdate`; the sim instead drains gilrs at
 //!   the start of every 120 Hz tick, so a tick sees every event up to the
-//!   moment it runs. gilrs is set up exactly as bevy_gilrs does (no
+//!   moment it runs, and each press keeps its kernel timestamp (`pacing`).
+//!   gilrs is set up exactly as bevy_gilrs does (no
 //!   filtering except D-pad axes to buttons), so the values are the same.
 //! - [`BevyPad`]: Bevy's gamepads, for the camera and replay controls
 //!   (once per frame is fine there, and they use Bevy's just-pressed state).
+
+use std::time::SystemTime;
 
 use bevy::input::gamepad::{AxisSettings, ButtonAxisSettings, Gamepad, GamepadAxis, GamepadButton, GamepadSettings};
 use bevy::{platform::cell::SyncCell, prelude::*};
@@ -17,7 +20,7 @@ pub struct PadPlugin;
 impl Plugin for PadPlugin {
     fn build(&self, app: &mut App) {
         let gilrs = GilrsBuilder::new().with_default_filters(false).set_update_state(false).build();
-        let mut pads = Pads { gilrs: gilrs.map_err(|e| error!("gilrs: {e}")).ok().map(SyncCell::new), active: None };
+        let mut pads = Pads { gilrs: gilrs.map_err(|e| error!("gilrs: {e}")).ok().map(SyncCell::new), active: None, presses: Vec::new() };
         pads.pick();
         app.insert_resource(pads)
             // Also once a frame, so its state stays current while the sim isn't ticking (replay).
@@ -50,6 +53,8 @@ pub fn active<'a>(pads: &'a Query<(&Gamepad, Option<&Name>)>) -> Option<&'a Game
 pub struct Pads {
     gilrs: Option<SyncCell<Gilrs>>,
     active: Option<GamepadId>,
+    /// Kernel timestamps of presses on the active pad since `take_presses`.
+    presses: Vec<SystemTime>,
 }
 
 impl Pads {
@@ -66,13 +71,20 @@ impl Pads {
         let mut repick = false;
         while let Some(ev) = gilrs.next_event().filter_ev(&axis_dpad_to_button, gilrs) {
             gilrs.update(&ev);
-            if matches!(ev.event, EventType::Connected | EventType::Disconnected) {
-                repick = true;
+            match ev.event {
+                EventType::Connected | EventType::Disconnected => repick = true,
+                EventType::ButtonPressed(..) if Some(ev.id) == self.active => self.presses.push(ev.time),
+                _ => {}
             }
         }
         if repick || self.active.is_some_and(|id| !gilrs.gamepad(id).is_connected()) {
             self.pick();
         }
+    }
+
+    /// Kernel timestamps of the presses since the last call.
+    pub fn take_presses(&mut self) -> std::vec::Drain<'_, SystemTime> {
+        self.presses.drain(..)
     }
 
     pub fn active(&mut self) -> Option<GilrsPad<'_>> {

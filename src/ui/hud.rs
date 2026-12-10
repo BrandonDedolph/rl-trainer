@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
 use crate::{
+    pacing::Pacing,
     render::camera::RlCamera,
     sim::{Sim, attempts::Attempts},
     view::AppMode,
@@ -48,6 +49,7 @@ fn hud(
     sim: Res<Sim>,
     attempts: Res<Attempts>,
     stats: Res<FrameStats>,
+    pacing: Res<Pacing>,
     cam: Query<&RlCamera>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
@@ -86,6 +88,10 @@ fn hud(
             on(c.handbrake, "SLIDE"),
             if ball_cam { "ball" } else { "car" }
         ));
+        ui.separator();
+        for line in pacing.hud.lines() {
+            ui.monospace(line);
+        }
         ui.separator();
         let ticks = attempts.recorder.attempt_ticks();
         ui.monospace(format!("REC attempt {:5.1} s   ({} saved this session)", ticks as f64 / crate::sim::TICK_RATE, attempts.recent.len()));
