@@ -2010,6 +2010,41 @@ seg 0.05 jump roll -0.8 yaw 0.8
 seg 0.3 roll -0.8 yaw 0.8
 end
 
+# ---------------------------------------------------------------- goal-post corner
+# Body contacts with the rounded vertical edge where the back wall meets the
+# goal post (x = -893, y = -5120). half_flip's landing (ticks 684-705) shows a
+# steady push off that edge that RocketSim's mesh is ~4.5 uu too far to make
+# (vendor/PATCHES.md, open questions). These separate body-on-edge contact at
+# rest, sliding past it, and reversing into it at an angle.
+
+test goalpost_corner_reverse
+  # Rear bumper straddles the post edge: half on the wall, half over the goal.
+  car -893 -5030 17 rot 0 90 0
+  seg 3.0 throttle -0.3
+  seg 1.0
+end
+
+test goalpost_corner_reverse_diag
+  # Reversing into the edge at about 30 degrees to the wall.
+  car -780 -4930 17 rot 0 61 0
+  seg 3.0 throttle -0.4
+  seg 1.0
+end
+
+test goalpost_wall_slide_past
+  # Driving along the back wall, steered into it, past the post's edge.
+  car -1700 -5055 17 rot 0 0 0
+  seg 3.0 throttle 0.6 aim -500 -5200 17
+  seg 1.0
+end
+
+test goalpost_corner_ramp
+  # On the floor-wall curve beside the post, the body near the edge (as in
+  # half_flip's landing): nose up the wall, drifting into the corner.
+  car -960 -5070 36 rot 40 -90 0 vel 150 0 0
+  seg 2.0
+end
+
 # ---------------------------------------------------------------- drift physics
 # Per-tick physics comparison against RocketSim (<test>.phys.csv).
 # Start mid-field heading +y; approach speed set by throttle/boost time.
