@@ -124,14 +124,14 @@ impl Sim {
         self.teleports += 1;
     }
 
-    /// After a reset: start the attempt the way a fresh arena would, so its
-    /// recording re-simulates exactly. The arena tick count restarts at 0
-    /// (RocketSim's ball-hit bookkeeping stores arena ticks; a reset clears
-    /// the car's hit record, so this changes nothing), and the car's hidden
-    /// last-tick wheel contact is that of its spawn, not of wherever it was
-    /// before the reset (see `record::resim::settle_after_reset`).
+    /// After a reset: the arena tick count restarts at 0, as in the fresh
+    /// arena an attempt is re-simulated in (RocketSim's ball-hit bookkeeping
+    /// stores arena ticks; a reset clears the car's hit record, so this
+    /// changes nothing else). The car's hidden last-tick wheel contact
+    /// (RLCAL patch #8) needs nothing: the reset's `SetState` sets it from
+    /// the spawn state.
     fn settle(&mut self) {
-        rl_trainer::record::resim::settle_after_reset(self.arena.pin_mut(), self.car_id);
+        self.arena.pin_mut().reset_tick_count();
     }
 
     pub fn car_info(&self) -> record::CarInfo {
