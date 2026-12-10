@@ -57,7 +57,9 @@ use rocketsim_rs::sim::CarConfig;
 use serde::Deserialize;
 
 use super::{CarVisual, to_bevy};
-use crate::{Settings, config::EffectsSettings, view::ViewState};
+use rl_trainer::config::EffectsSettings;
+
+use crate::{Settings, view::ViewState};
 
 // --- the game's values -------------------------------------------------------
 
