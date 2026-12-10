@@ -97,6 +97,8 @@ const MAX_PUFFS: usize = 192;
 /// The game's puff texture is a soft smoke sprite; our flat disc needs less
 /// alpha to read the same.
 const PUFF_ALPHA_SCALE: f32 = 0.16;
+/// Puffs fade out between these distances from the camera (uu).
+const PUFF_NEAR: (f32, f32) = (50.0, 200.0);
 
 /// ss_default: ribbon life, colour, alpha over life, widths and size over life.
 const TRAIL_LIFE: f32 = 0.1;
@@ -496,16 +498,25 @@ impl FxState {
                 let alpha = curve(&PUFF_ALPHA, t) * PUFF_ALPHA_SCALE;
                 // The sprite is size x 25 uu with only x growing; draw it round.
                 let radius = 0.25 * (p.size * curve(&PUFF_SIZE, t) + PUFF_SIZE_Y);
-                g.disc(p.pos, right, up, radius, PUFF_COLOR, alpha, 8);
+                // The game's sprites fade where they meet a surface and near
+                // the camera. Instead: draw each one a radius nearer the
+                // camera (so a wall or the floor doesn't cut a hard edge
+                // through it), and fade it out close to the camera (so the
+                // camera passing through the smoke doesn't wash the screen).
+                let to_cam = cam_pos - p.pos;
+                let dist = to_cam.length();
+                let near = ((dist - PUFF_NEAR.0) / (PUFF_NEAR.1 - PUFF_NEAR.0)).clamp(0.0, 1.0);
+                let centre = p.pos + to_cam / dist.max(1.0) * radius.min(dist * 0.5);
+                g.disc(centre, right, up, radius, PUFF_COLOR, alpha * smoothstep(near), 8);
             }
             if self.flame > 0.0 {
-                self.flame_cone(&mut g, i, right, up);
+                self.flame_cone(&mut g, i, right, up, cam_pos);
             }
         }
         g
     }
 
-    fn flame_cone(&mut self, g: &mut Geo, i: &FxInput, cam_right: Vec3, cam_up: Vec3) {
+    fn flame_cone(&mut self, g: &mut Geo, i: &FxInput, cam_right: Vec3, cam_up: Vec3, cam_pos: Vec3) {
         let base = self.exhaust_world(i);
         let fwd = i.rot * Vec3::X;
         let (u, r) = (i.rot * Vec3::Y, i.rot * Vec3::Z);
@@ -521,9 +532,9 @@ impl FxState {
         let bright = self.flame * (0.8 + 0.3 * n(3));
         let axis = -fwd;
         // Outer flame: orange, from the socket's full radius to a point.
-        g.cone(base, axis, u, r, radius * 0.75, len, FLAME_OUTER, bright * 0.55);
+        g.cone(base, axis, u, r, radius * 0.75, len, FLAME_OUTER, bright * 0.55, cam_pos);
         // Hot core: shorter, narrower, white-yellow.
-        g.cone(base, axis, u, r, radius * 0.4, len * 0.55, FLAME_CORE, bright * 0.8);
+        g.cone(base, axis, u, r, radius * 0.4, len * 0.55, FLAME_CORE, bright * 0.8, cam_pos);
         // The exhaust's glow, seen from any side.
         g.disc(base + axis * 2.0, cam_right, cam_up, radius * 1.5, FLAME_OUTER, bright * 0.35, 12);
         // Keep the rng moving so successive boosts differ.
@@ -632,15 +643,23 @@ impl Geo {
     /// A cone from `base` along `axis`: full colour at the base ring and its
     /// centre, fading to nothing at the tip.
     #[allow(clippy::too_many_arguments)]
-    fn cone(&mut self, base: Vec3, axis: Vec3, u: Vec3, r: Vec3, radius: f32, len: f32, c: Vec3, alpha: f32) {
+    fn cone(&mut self, base: Vec3, axis: Vec3, u: Vec3, r: Vec3, radius: f32, len: f32, c: Vec3, alpha: f32, cam: Vec3) {
         if alpha <= 0.001 || len <= 0.0 {
             return;
         }
+        // Soft silhouette: a ring vertex fades as its side turns edge-on to
+        // the camera; looking down the axis (from behind) nothing fades.
+        let view = cam - base;
+        let across = view - axis * view.dot(axis);
+        let side_on = (across.length() / view.length().max(1e-3)).min(1.0);
+        let across = across.normalize_or_zero();
         let ring = |g: &mut Self, at: f32, rad: f32, a: f32| -> u32 {
             let first = g.pos.len() as u32;
             for s in 0..FLAME_SEGMENTS {
                 let (sin, cos) = (s as f32 / FLAME_SEGMENTS as f32 * std::f32::consts::TAU).sin_cos();
-                g.vert(base + axis * at + (u * cos + r * sin) * rad, c, a);
+                let d = u * cos + r * sin;
+                let facing = 1.0 - side_on * (1.0 - d.dot(across).abs());
+                g.vert(base + axis * at + d * rad, c, a * facing * facing);
             }
             first
         };

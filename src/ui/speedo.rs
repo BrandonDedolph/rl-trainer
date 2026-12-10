@@ -163,7 +163,7 @@ fn boost_meter(p: &egui::Painter, c: Pos2, radius: f32, boost: f32) {
             .collect();
         p.add(egui::Shape::line(pts, Stroke::new(width, BOOST_RING)));
     }
-    p.text(c + vec2(0.0, -4.0), Align2::CENTER_CENTER, format!("{:.0}", boost.floor()), FontId::proportional(40.0), TEXT);
+    p.text(c + vec2(0.0, -4.0), Align2::CENTER_CENTER, format!("{:.0}", boost.floor()), FontId::proportional(if boost >= 99.5 { 32.0 } else { 38.0 }), TEXT);
     p.text(c + vec2(0.0, 24.0), Align2::CENTER_CENTER, "BOOST", FontId::proportional(11.0), DIM);
 }
 
