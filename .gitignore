@@ -16,3 +16,6 @@
 
 # RLViser writes this when run from the repo root (M1a)
 /settings.txt
+
+# Calibration plugin build output
+/calibration/plugin/build/

@@ -22,8 +22,10 @@ case "${1:-}" in
   exec)
     exe="$(realpath "$2")"
     cd "$(dirname "$exe")"
-    # runinprefix shares the running game's wineserver without Proton's setup steps
-    exec "$PROTON" runinprefix "$exe" "${@:3}"
+    # Full "run" (not "runinprefix"): it sets up the library paths Wine needs
+    # for fonts (FreeType), otherwise GUIs draw as blank white windows. It
+    # still joins the running game's wineserver, since the prefix is the same.
+    exec "$PROTON" run "$exe" "${@:3}"
     ;;
   *)
     sed -n '2,7p' "$0"; exit 2 ;;
