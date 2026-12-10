@@ -2,16 +2,27 @@
 //! (`rl_trainer::camera_model`) and report how far it is from the game's
 //! camera, like `calibration/camref.py` does for the Python reference.
 //!
-//! `--trainer` feeds the model only what the trainer has: no visual chassis
-//! bounce. The difference between the two runs is what that costs.
+//! The chassis bounce the camera adds (`CarSample::chassis`) comes from:
+//! - default: the recorded bone rotation;
+//! - `--trainer`: zero (no chassis bounce at all);
+//! - `--spring`: `rl_trainer::chassis_spring`, driven by the recorded car
+//!   motion, as the trainer does.
 //!
-//! `cargo run --release --bin camcmp -- <run dir or test.csv>... [--trainer]`
+//! `cargo run --release --bin camcmp -- <run dir or test.csv>... [--trainer | --spring]`
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use bevy::math::Vec3;
 use rl_trainer::camera_model::{Camera, CarSample, Rot, Settings};
+use rl_trainer::chassis_spring::ChassisSpring;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Chassis {
+    Recorded,
+    Zero,
+    Spring,
+}
 
 struct Recording {
     name: String,
@@ -58,7 +69,7 @@ struct Errors {
     fov: Vec<f32>,
 }
 
-fn replay(rec: &Recording, trainer: bool) -> Option<Errors> {
+fn replay(rec: &Recording, chassis_mode: Chassis) -> Option<Errors> {
     let m = |k: &str| rec.meta.get(k).and_then(|v| v.parse::<f32>().ok());
     let s = Settings {
         fov: m("fov")?,
@@ -80,23 +91,14 @@ fn replay(rec: &Recording, trainer: bool) -> Option<Errors> {
     let mut cam = Camera::new(s, aspect);
     let mut e = Errors { pos: vec![], dir: vec![], roll: vec![], fov: vec![] };
     let mut prev_wall: Option<f32> = None;
+    let mut spring = ChassisSpring::new();
     for (n, r) in rec.rows.iter().enumerate() {
         let rot = Rot::new(i(r, "car_pitch"), i(r, "car_yaw"), i(r, "car_roll"));
         let on_ground = f(r, "on_ground") > 0.0 && f(r, "jump_active") == 0.0;
-        // The trainer has the ground normal (RocketSim patch #2) but no visual
-        // chassis bounce.
+        // The trainer has the ground normal (RocketSim patch #2).
         let ground_normal = v3(r, "gn_x", "gn_y", "gn_z");
-        let chassis =
-            if trainer { Rot::default() } else { Rot::new(i(r, "chassis_pitch"), i(r, "chassis_yaw"), i(r, "chassis_roll")) };
-        let car = CarSample {
-            loc: v3(r, "car_x", "car_y", "car_z"),
-            rot,
-            vel: v3(r, "car_vx", "car_vy", "car_vz"),
-            on_ground,
-            ground_normal,
-            supersonic: f(r, "supersonic") > 0.0,
-            chassis,
-        };
+        let loc = v3(r, "car_x", "car_y", "car_z");
+        let vel = v3(r, "car_vx", "car_vy", "car_vz");
         let ball = v3(r, "ball_x", "ball_y", "ball_z");
         let ballcam = r.get("cam_state").is_some_and(|s| s.starts_with("CameraState_BallCam"));
         // The camera's DeltaTime when logged; otherwise the 144 fps frame cap
@@ -110,6 +112,12 @@ fn replay(rec: &Recording, trainer: bool) -> Option<Errors> {
             },
         };
         prev_wall = Some(wall);
+        let chassis = match chassis_mode {
+            Chassis::Recorded => Rot::new(i(r, "chassis_pitch"), i(r, "chassis_yaw"), i(r, "chassis_roll")),
+            Chassis::Zero => Rot::default(),
+            Chassis::Spring => spring.update(loc, rot, vel, dt),
+        };
+        let car = CarSample { loc, rot, vel, on_ground, ground_normal, supersonic: f(r, "supersonic") > 0.0, chassis };
         if n == 0 {
             cam.set_ballcam(ballcam, &car);
             for _ in 0..600 {
@@ -134,7 +142,13 @@ fn replay(rec: &Recording, trainer: bool) -> Option<Errors> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let trainer = args.iter().any(|a| a == "--trainer");
+    let chassis = if args.iter().any(|a| a == "--trainer") {
+        Chassis::Zero
+    } else if args.iter().any(|a| a == "--spring") {
+        Chassis::Spring
+    } else {
+        Chassis::Recorded
+    };
     let mut files: Vec<PathBuf> = Vec::new();
     for a in args.iter().filter(|a| !a.starts_with("--")) {
         let p = PathBuf::from(a);
@@ -155,14 +169,14 @@ fn main() {
         }
     }
     if files.is_empty() {
-        eprintln!("usage: camcmp <run dir | test.csv>... [--trainer]");
+        eprintln!("usage: camcmp <run dir | test.csv>... [--trainer | --spring]");
         std::process::exit(2);
     }
     println!("{:34} {:>8} {:>7} {:>7}  {:>8} {:>6}  {:>8}  {:>7}", "test", "pos mean", "p95", "max", "dir mean", "max", "roll max", "fov max");
     let mut all = Vec::new();
     for path in files {
         let rec = load(&path);
-        let Some(mut e) = replay(&rec, trainer) else { continue };
+        let Some(mut e) = replay(&rec, chassis) else { continue };
         let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
         let max = |v: &[f32]| v.iter().copied().fold(0.0, f32::max);
         all.extend_from_slice(&e.pos);
