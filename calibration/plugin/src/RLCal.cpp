@@ -80,6 +80,9 @@ struct Segment {
     bool aim_ball = false;
     float aim_gain = 3.0f;
     std::optional<bool> ballcam;  // set at segment start
+    // Leave the game's own input alone (e.g. from a virtual gamepad) and
+    // record it, instead of overriding it.
+    bool manual = false;
 };
 
 struct Body {
@@ -100,6 +103,9 @@ struct Test {
     // stiffness, swivel_speed, transition_speed); the player's own settings
     // are restored when the run ends.
     std::map<std::string, float> camera;
+    // Input setting overrides (steering_sensitivity, air_sensitivity,
+    // dodge_threshold, deadzone), written by reflection every tick.
+    std::map<std::string, float> input;
 };
 
 std::string trim(const std::string& s) {
@@ -166,6 +172,17 @@ std::vector<Test> parse_tests(std::istream& in, std::string& err) {
                 cur->camera[k] = v;
             }
         }
+        else if (kw == "input") {
+            std::string k; float v;
+            while (ss >> k) {
+                static const char* known[] = {"steering_sensitivity", "air_sensitivity", "dodge_threshold",
+                                              "deadzone"};
+                if (std::find(std::begin(known), std::end(known), k) == std::end(known))
+                    return fail("unknown input setting '" + k + "'");
+                if (!(ss >> v)) return fail("bad value for input " + k);
+                cur->input[k] = v;
+            }
+        }
         else if (kw == "seg") {
             Segment s;
             if (!(ss >> s.duration)) return fail("seg needs a duration");
@@ -180,6 +197,7 @@ std::vector<Test> parse_tests(std::istream& in, std::string& err) {
                 else if (k == "boost") s.boost = true;
                 else if (k == "jump") s.jump = true;
                 else if (k == "handbrake") s.handbrake = true;
+                else if (k == "manual") s.manual = true;
                 else if (k == "aim") {
                     std::string first; ss >> first;
                     if (first == "ball") s.aim_ball = true;
@@ -315,6 +333,13 @@ public:
                 gameWrapper->Execute([this, args](GameWrapper*) { script_dump(args); });
             },
             "Dump UnrealScript bytecode of classes (and their supers) plus object/name tables", PERMISSION_ALL);
+        cvarManager->registerNotifier("rlcal_mark",
+            [this](std::vector<std::string> args) {
+                const float v = args.size() > 1 ? std::strtof(args[1].c_str(), nullptr) : NAN;
+                gameWrapper->Execute([this, v](GameWrapper*) { mark_ = v; });
+            },
+            "Tag the following recorded rows with a number (e.g. the raw stick value being sent)",
+            PERMISSION_ALL);
         cvarManager->registerNotifier("rlcal_list",
             [this](std::vector<std::string>) {
                 std::string err;
@@ -381,6 +406,9 @@ private:
         begin_test();
     }
 
+    std::map<std::string, float> saved_input_;
+    float mark_ = NAN;
+
     reflect::Reflector refl_;
     bool refl_ready_ = false;
 
@@ -441,7 +469,8 @@ private:
         ",st_foff_x,st_foff_y,st_foff_z,st_dist,st_rg_pitch,st_rg_yaw,st_rg_roll,st_rw_pitch,st_rw_yaw,st_rw_roll"
         ",pre_focus_x,pre_focus_y,pre_focus_z,pre_pitch,pre_yaw,pre_roll,pre_dist,pre_fov,pre_x,pre_y,pre_z"
         ",post_focus_x,post_focus_y,post_focus_z,post_pitch,post_yaw,post_roll,post_dist,post_fov,post_x,post_y,post_z"
-        ",trans_remaining,dt";
+        ",trans_remaining,dt"
+        ",vs_throttle,vs_steer,vs_brake,vs_handbrake,dodge_dir_x,dodge_dir_y,dodge_dir_z,mark";
 
     // Inputs the camera reads from the car and the camera's own state, read
     // by reflection. Columns follow kInternalsHeader; nan where unavailable.
@@ -484,6 +513,13 @@ private:
         floats_at<1>(row, blender, tr < 0 ? -1 : tr + 0x18);  // CameraTransition.RemainingTime
         uintptr_t wi = car.GetWorldInfo().memory_address;
         floats_at<1>(row, wi, off(wi, "DeltaSeconds"));  // the frame's DeltaTime
+        uintptr_t vs = ptr_at(c, "VehicleSim");
+        int ot = off(vs, "OutputThrottle");
+        floats_at<4>(row, vs, ot);  // OutputThrottle, OutputSteer, OutputBrake, OutputHandbrake
+        uintptr_t dodge = ptr_at(c, "DodgeComponent");
+        floats_at<3>(row, dodge, off(dodge, "DodgeDirection"));
+        std::snprintf(b, sizeof b, ",%.5g", mark_);
+        row += b;
         return row;
     }
 
@@ -671,6 +707,77 @@ private:
         cam.SetCameraSettings(c);
     }
 
+    // Address of each input setting the game reads, found by reflection.
+    std::map<std::string, uintptr_t> input_setting_addrs(CarWrapper& car) {
+        std::map<std::string, uintptr_t> a;
+        std::ostringstream ignore;
+        if (car.IsNull() || !ensure_reflect(ignore)) return a;
+        auto field = [&](uintptr_t obj, const char* name) -> uintptr_t {
+            int o = off(obj, name);
+            return (obj && o >= 0) ? obj + o : 0;
+        };
+        uintptr_t c = car.memory_address;
+        a["steering_sensitivity"] = field(ptr_at(c, "VehicleSim"), "SteeringSensitivity");
+        a["air_sensitivity"] = field(ptr_at(c, "AirControlComponent"), "AirControlSensitivity");
+        a["dodge_threshold"] = field(ptr_at(c, "DodgeComponent"), "DodgeInputThreshold");
+        // The replicated copy on the player (PRI_TA), which the component may copy from.
+        PriWrapper pri = car.GetPRI();
+        a["dodge_threshold_pri"] = pri.IsNull() ? 0 : field(pri.memory_address, "DodgeInputThreshold");
+        PlayerControllerWrapper pc = gameWrapper->GetPlayerController();
+        a["deadzone"] = pc.IsNull() ? 0 : field(ptr_at(pc.memory_address, "PlayerInput"), "GamepadDeadzone");
+        return a;
+    }
+    static float read_f(uintptr_t a) { return a ? reflect::read<float>(a).value_or(NAN) : NAN; }
+    static void write_f(uintptr_t a, float v) {
+        if (a && reflect::readable(a, 4)) *reinterpret_cast<float*>(a) = v;
+    }
+
+    // Applied every tick: the game may rewrite these from the profile.
+    void apply_input_overrides(CarWrapper& car) {
+        if (test().input.empty() && saved_input_.empty()) return;
+        auto addrs = input_setting_addrs(car);
+        if (saved_input_.empty())
+            for (const auto& [k, a] : addrs) saved_input_[k] = read_f(a);
+        for (const auto& [k, a] : addrs) {
+            const std::string key = k == "dodge_threshold_pri" ? "dodge_threshold" : k;
+            auto it = test().input.find(key);
+            float want = it != test().input.end() ? it->second : saved_input_[k];
+            if (!std::isnan(want) && read_f(a) != want) write_f(a, want);
+        }
+    }
+
+    void restore_input() {
+        if (saved_input_.empty()) return;
+        CarWrapper car = gameWrapper->GetLocalCar();
+        for (const auto& [k, a] : input_setting_addrs(car))
+            if (auto it = saved_input_.find(k); it != saved_input_.end() && !std::isnan(it->second))
+                write_f(a, it->second);
+        saved_input_.clear();
+    }
+
+    // The per-key deadzone entries (PlayerInput_X.GamepadDeadzones):
+    // key:type:deadzone, ';'-separated.
+    std::string gamepad_deadzones() {
+        PlayerControllerWrapper pc = gameWrapper->GetPlayerController();
+        if (pc.IsNull() || !refl_ready_) return "";
+        uintptr_t pi = ptr_at(pc.memory_address, "PlayerInput");
+        int o = off(pi, "GamepadDeadzones");
+        if (!pi || o < 0) return "";
+        uintptr_t data = reflect::read<uintptr_t>(pi + o).value_or(0);
+        int n = reflect::read<int32_t>(pi + o + 8).value_or(0);
+        std::string out;
+        // GamepadDeadzoneSettings: Key (FName, 8), Type (byte), Deadzone (float); 16 bytes.
+        for (int i = 0; i < n && i < 64 && data; ++i) {
+            uintptr_t e = data + 16ull * i;
+            int32_t name = reflect::read<int32_t>(e).value_or(0);
+            int type = reflect::read<uint8_t>(e + 8).value_or(0);
+            float dz = reflect::read<float>(e + 12).value_or(NAN);
+            out += (out.empty() ? "" : ";") + refl_.name(name) + ":" + std::to_string(type) + ":" +
+                   std::to_string(dz);
+        }
+        return out;
+    }
+
     void restore_camera() {
         if (!saved_camera_) return;
         CameraWrapper cam = gameWrapper->GetCamera();
@@ -680,6 +787,7 @@ private:
 
     void stop(const std::string& why) {
         restore_camera();
+        restore_input();
         phase_ = Phase::Idle;
         rows_.clear();
         status(why);
@@ -695,6 +803,7 @@ private:
         frames_ = 0;
         ballcam_retry_ticks_ = 0;
         rows_.clear();
+        mark_ = NAN;
         apply_camera_overrides();
         wall_start_ = std::chrono::steady_clock::now();
         status("running " + test().name + " " + std::to_string(queue_pos_ + 1) + "/" +
@@ -707,6 +816,7 @@ private:
         if (queue_pos_ < queue_.size()) begin_test();
         else {
             restore_camera();
+            restore_input();
             phase_ = Phase::Idle;
             status("done " + run_dir_.filename().string());
         }
@@ -765,6 +875,7 @@ private:
 
         BoostWrapper boost = car.GetBoostComponent();
         if (!boost.IsNull()) boost.SetCurrentBoostAmount(1.0f);
+        apply_input_overrides(car);
 
         ControllerInput in{};
         if (phase_ == Phase::Settle) {
@@ -794,6 +905,10 @@ private:
             }
             const Segment& s = test().segments[seg_];
             if (s.ballcam) drive_ballcam(car, *s.ballcam);
+            if (s.manual) {  // keep and record what the game produced
+                last_input_ = *input;
+                return;
+            }
             in.Throttle = s.throttle;
             in.Steer = s.steer;
             in.Pitch = s.pitch;
@@ -842,7 +957,7 @@ private:
         canvas.DrawString("RLCal " + std::string(phase_ == Phase::Settle ? "settle " : "REC ") +
                           test().name, 2.0f, 2.0f);
 
-        if (frames_ == 0) header(cam, canvas);
+        if (frames_ == 0) header(cam, canvas, car);
         ++frames_;
 
         const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall_start_).count();
@@ -877,7 +992,16 @@ private:
     }
 
     // Metadata as '#' comment lines, then the column header.
-    void header(CameraWrapper& cam, CanvasWrapper& canvas) {
+    std::string input_header(CarWrapper& car) {
+        apply_input_overrides(car);  // so the header shows what this test runs with
+        std::ostringstream h;
+        h << "# input";
+        for (const auto& [k, a] : input_setting_addrs(car)) h << " " << k << "=" << read_f(a);
+        h << " deadzones=" << gamepad_deadzones() << "\n";
+        return h.str();
+    }
+
+    void header(CameraWrapper& cam, CanvasWrapper& canvas, CarWrapper& car) {
         ProfileCameraSettings s = cam.GetCameraSettings();
         Vector2 size = canvas.GetSize();
         std::ostringstream h;
@@ -887,6 +1011,7 @@ private:
           << " swivel_speed=" << s.SwivelSpeed << " transition_speed=" << s.TransitionSpeed << "\n"
           << "# swivel_fast_speed=" << cam.GetSwivelFastSpeed() << " swivel_die_rate=" << cam.GetSwivelDieRate() << "\n"
           << "# screen=" << size.X << "x" << size.Y << "\n"
+          << input_header(car)
           << "# rotations are Unreal units (65536 per turn); positions uu; car angvel rad/s\n"
           << "frame,wall_s,t_s,tick,running,seg,"
              "cam_x,cam_y,cam_z,cam_pitch,cam_yaw,cam_roll,cam_fov,swivel_pitch,swivel_yaw,ballcam,cam_state,"

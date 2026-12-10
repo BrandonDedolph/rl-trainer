@@ -6,6 +6,8 @@ use rocketsim_rs::{
     sim::{Arena, BallState, CarConfig, CarControls, CarState, Team},
 };
 
+use rl_trainer::input::{TickInput, rl_dodge_controls};
+
 use crate::{
     Settings,
     pad::{self, BevyPad},
@@ -47,6 +49,7 @@ pub struct Sim {
     /// Controls applied on the last tick (for the debug panel).
     pub controls: CarControls,
     reset_was_down: bool,
+    dodge_deadzone: f32,
 }
 
 // SAFETY: rocketsim-rs marks Arena `Send` but not `Sync`. Every Arena method
@@ -71,6 +74,7 @@ impl Sim {
             curr: Snapshot { car: CarState::default(), ball: BallState::default() },
             controls: CarControls::default(),
             reset_was_down: false,
+            dodge_deadzone,
         };
         sim.reset_kickoff();
         sim
@@ -90,7 +94,9 @@ impl Sim {
         self.prev = self.curr;
     }
 
-    fn tick(&mut self, controls: CarControls) {
+    fn tick(&mut self, input: TickInput) {
+        let on_ground = self.curr.car.is_on_ground;
+        let controls = rl_dodge_controls(&input, self.controls.jump, on_ground, self.dodge_deadzone);
         self.controls = controls;
         self.arena.pin_mut().set_car_controls(self.car_id, controls).expect("car exists");
         self.arena.pin_mut().step(1);
@@ -112,7 +118,7 @@ fn step(mut sim: ResMut<Sim>, settings: Res<Settings>, pads: Query<(&Gamepad, Op
             sim.reset_was_down = reset_down;
             settings.input.read(&pad)
         }
-        None => CarControls::default(),
+        None => TickInput::default(),
     };
     sim.tick(controls);
 }

@@ -490,3 +490,1473 @@ test sweep_ballcam_transition_3
   seg 2.0 throttle 1 steer -0.6 ballcam on
   seg 2.0 throttle 1 steer -0.6 ballcam off
 end
+
+# --- Gamepad input (driven by calibration/gamepad.py; segments are 'manual':
+# the game's own processed input is recorded, not overridden) -------------
+test gamepad_probe
+car 0 0 17 rot 0 90 0
+seg 8 manual
+end
+
+test gamepad_sweep
+car 0 0 17 rot 0 90 0
+seg 95 manual
+end
+
+test gamepad_sweep_dz02
+car 0 0 17 rot 0 90 0
+input deadzone 0.2
+seg 95 manual
+end
+
+test gamepad_sweep_dz05
+car 0 0 17 rot 0 90 0
+input deadzone 0.5
+seg 95 manual
+end
+
+test gamepad_shape
+car 0 0 17 rot 0 90 0
+seg 22 manual
+end
+
+# --- Input sensitivities and dodge deadzone (scripted input; the game's
+# VehicleSim/AirControl/Dodge apply these after SetVehicleInput) ---------
+test sens_steer_100
+car 0 -3000 17 rot 0 90 0
+input steering_sensitivity 1.0
+seg 0.25 throttle 0.4 steer 0.05
+seg 0.25 throttle 0.4 steer -0.05
+seg 0.25 throttle 0.4 steer 0.1
+seg 0.25 throttle 0.4 steer -0.1
+seg 0.25 throttle 0.4 steer 0.2
+seg 0.25 throttle 0.4 steer -0.2
+seg 0.25 throttle 0.4 steer 0.3
+seg 0.25 throttle 0.4 steer -0.3
+seg 0.25 throttle 0.4 steer 0.4
+seg 0.25 throttle 0.4 steer -0.4
+seg 0.25 throttle 0.4 steer 0.5
+seg 0.25 throttle 0.4 steer -0.5
+seg 0.25 throttle 0.4 steer 0.6
+seg 0.25 throttle 0.4 steer -0.6
+seg 0.25 throttle 0.4 steer 0.7
+seg 0.25 throttle 0.4 steer -0.7
+seg 0.25 throttle 0.4 steer 0.75
+seg 0.25 throttle 0.4 steer -0.75
+seg 0.25 throttle 0.4 steer 0.8
+seg 0.25 throttle 0.4 steer -0.8
+seg 0.25 throttle 0.4 steer 0.9
+seg 0.25 throttle 0.4 steer -0.9
+seg 0.25 throttle 0.4 steer 1.0
+seg 0.25 throttle 0.4 steer -1.0
+end
+test sens_steer_135
+car 0 -3000 17 rot 0 90 0
+input steering_sensitivity 1.35
+seg 0.25 throttle 0.4 steer 0.05
+seg 0.25 throttle 0.4 steer -0.05
+seg 0.25 throttle 0.4 steer 0.1
+seg 0.25 throttle 0.4 steer -0.1
+seg 0.25 throttle 0.4 steer 0.2
+seg 0.25 throttle 0.4 steer -0.2
+seg 0.25 throttle 0.4 steer 0.3
+seg 0.25 throttle 0.4 steer -0.3
+seg 0.25 throttle 0.4 steer 0.4
+seg 0.25 throttle 0.4 steer -0.4
+seg 0.25 throttle 0.4 steer 0.5
+seg 0.25 throttle 0.4 steer -0.5
+seg 0.25 throttle 0.4 steer 0.6
+seg 0.25 throttle 0.4 steer -0.6
+seg 0.25 throttle 0.4 steer 0.7
+seg 0.25 throttle 0.4 steer -0.7
+seg 0.25 throttle 0.4 steer 0.75
+seg 0.25 throttle 0.4 steer -0.75
+seg 0.25 throttle 0.4 steer 0.8
+seg 0.25 throttle 0.4 steer -0.8
+seg 0.25 throttle 0.4 steer 0.9
+seg 0.25 throttle 0.4 steer -0.9
+seg 0.25 throttle 0.4 steer 1.0
+seg 0.25 throttle 0.4 steer -1.0
+end
+test sens_steer_200
+car 0 -3000 17 rot 0 90 0
+input steering_sensitivity 2.0
+seg 0.25 throttle 0.4 steer 0.05
+seg 0.25 throttle 0.4 steer -0.05
+seg 0.25 throttle 0.4 steer 0.1
+seg 0.25 throttle 0.4 steer -0.1
+seg 0.25 throttle 0.4 steer 0.2
+seg 0.25 throttle 0.4 steer -0.2
+seg 0.25 throttle 0.4 steer 0.3
+seg 0.25 throttle 0.4 steer -0.3
+seg 0.25 throttle 0.4 steer 0.4
+seg 0.25 throttle 0.4 steer -0.4
+seg 0.25 throttle 0.4 steer 0.5
+seg 0.25 throttle 0.4 steer -0.5
+seg 0.25 throttle 0.4 steer 0.6
+seg 0.25 throttle 0.4 steer -0.6
+seg 0.25 throttle 0.4 steer 0.7
+seg 0.25 throttle 0.4 steer -0.7
+seg 0.25 throttle 0.4 steer 0.75
+seg 0.25 throttle 0.4 steer -0.75
+seg 0.25 throttle 0.4 steer 0.8
+seg 0.25 throttle 0.4 steer -0.8
+seg 0.25 throttle 0.4 steer 0.9
+seg 0.25 throttle 0.4 steer -0.9
+seg 0.25 throttle 0.4 steer 1.0
+seg 0.25 throttle 0.4 steer -1.0
+end
+test sens_steer_300
+car 0 -3000 17 rot 0 90 0
+input steering_sensitivity 3.0
+seg 0.25 throttle 0.4 steer 0.05
+seg 0.25 throttle 0.4 steer -0.05
+seg 0.25 throttle 0.4 steer 0.1
+seg 0.25 throttle 0.4 steer -0.1
+seg 0.25 throttle 0.4 steer 0.2
+seg 0.25 throttle 0.4 steer -0.2
+seg 0.25 throttle 0.4 steer 0.3
+seg 0.25 throttle 0.4 steer -0.3
+seg 0.25 throttle 0.4 steer 0.4
+seg 0.25 throttle 0.4 steer -0.4
+seg 0.25 throttle 0.4 steer 0.5
+seg 0.25 throttle 0.4 steer -0.5
+seg 0.25 throttle 0.4 steer 0.6
+seg 0.25 throttle 0.4 steer -0.6
+seg 0.25 throttle 0.4 steer 0.7
+seg 0.25 throttle 0.4 steer -0.7
+seg 0.25 throttle 0.4 steer 0.75
+seg 0.25 throttle 0.4 steer -0.75
+seg 0.25 throttle 0.4 steer 0.8
+seg 0.25 throttle 0.4 steer -0.8
+seg 0.25 throttle 0.4 steer 0.9
+seg 0.25 throttle 0.4 steer -0.9
+seg 0.25 throttle 0.4 steer 1.0
+seg 0.25 throttle 0.4 steer -1.0
+end
+test sens_air_pitch_25_100
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.0
+settle 0.5
+seg 0.1
+seg 0.6 pitch 0.25
+seg 0.6
+end
+test sens_air_pitch_50_100
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.0
+settle 0.5
+seg 0.1
+seg 0.6 pitch 0.5
+seg 0.6
+end
+test sens_air_pitch_100_100
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.0
+settle 0.5
+seg 0.1
+seg 0.6 pitch 1.0
+seg 0.6
+end
+test sens_air_yaw_25_100
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.0
+settle 0.5
+seg 0.1
+seg 0.6 yaw 0.25
+seg 0.6
+end
+test sens_air_yaw_50_100
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.0
+settle 0.5
+seg 0.1
+seg 0.6 yaw 0.5
+seg 0.6
+end
+test sens_air_yaw_100_100
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.0
+settle 0.5
+seg 0.1
+seg 0.6 yaw 1.0
+seg 0.6
+end
+test sens_air_roll_25_100
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.0
+settle 0.5
+seg 0.1
+seg 0.6 roll 0.25
+seg 0.6
+end
+test sens_air_roll_50_100
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.0
+settle 0.5
+seg 0.1
+seg 0.6 roll 0.5
+seg 0.6
+end
+test sens_air_roll_100_100
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.0
+settle 0.5
+seg 0.1
+seg 0.6 roll 1.0
+seg 0.6
+end
+test sens_air_pitch_25_135
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.35
+settle 0.5
+seg 0.1
+seg 0.6 pitch 0.25
+seg 0.6
+end
+test sens_air_pitch_50_135
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.35
+settle 0.5
+seg 0.1
+seg 0.6 pitch 0.5
+seg 0.6
+end
+test sens_air_pitch_100_135
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.35
+settle 0.5
+seg 0.1
+seg 0.6 pitch 1.0
+seg 0.6
+end
+test sens_air_yaw_25_135
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.35
+settle 0.5
+seg 0.1
+seg 0.6 yaw 0.25
+seg 0.6
+end
+test sens_air_yaw_50_135
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.35
+settle 0.5
+seg 0.1
+seg 0.6 yaw 0.5
+seg 0.6
+end
+test sens_air_yaw_100_135
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.35
+settle 0.5
+seg 0.1
+seg 0.6 yaw 1.0
+seg 0.6
+end
+test sens_air_roll_25_135
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.35
+settle 0.5
+seg 0.1
+seg 0.6 roll 0.25
+seg 0.6
+end
+test sens_air_roll_50_135
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.35
+settle 0.5
+seg 0.1
+seg 0.6 roll 0.5
+seg 0.6
+end
+test sens_air_roll_100_135
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 1.35
+settle 0.5
+seg 0.1
+seg 0.6 roll 1.0
+seg 0.6
+end
+test sens_air_pitch_25_200
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 2.0
+settle 0.5
+seg 0.1
+seg 0.6 pitch 0.25
+seg 0.6
+end
+test sens_air_pitch_50_200
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 2.0
+settle 0.5
+seg 0.1
+seg 0.6 pitch 0.5
+seg 0.6
+end
+test sens_air_pitch_100_200
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 2.0
+settle 0.5
+seg 0.1
+seg 0.6 pitch 1.0
+seg 0.6
+end
+test sens_air_yaw_25_200
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 2.0
+settle 0.5
+seg 0.1
+seg 0.6 yaw 0.25
+seg 0.6
+end
+test sens_air_yaw_50_200
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 2.0
+settle 0.5
+seg 0.1
+seg 0.6 yaw 0.5
+seg 0.6
+end
+test sens_air_yaw_100_200
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 2.0
+settle 0.5
+seg 0.1
+seg 0.6 yaw 1.0
+seg 0.6
+end
+test sens_air_roll_25_200
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 2.0
+settle 0.5
+seg 0.1
+seg 0.6 roll 0.25
+seg 0.6
+end
+test sens_air_roll_50_200
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 2.0
+settle 0.5
+seg 0.1
+seg 0.6 roll 0.5
+seg 0.6
+end
+test sens_air_roll_100_200
+car 0 0 300 rot 0 90 0 vel 0 0 1200
+input air_sensitivity 2.0
+settle 0.5
+seg 0.1
+seg 0.6 roll 1.0
+seg 0.6
+end
+test dodge_thr_30_20
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.1414 yaw -0.1414
+seg 1.0 pitch -0.1414 yaw -0.1414
+end
+test dodge_thr_30_35
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2475 yaw -0.2475
+seg 1.0 pitch -0.2475 yaw -0.2475
+end
+test dodge_thr_30_45
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3182 yaw -0.3182
+seg 1.0 pitch -0.3182 yaw -0.3182
+end
+test dodge_thr_30_55
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3889 yaw -0.3889
+seg 1.0 pitch -0.3889 yaw -0.3889
+end
+test dodge_thr_30_65
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4596 yaw -0.4596
+seg 1.0 pitch -0.4596 yaw -0.4596
+end
+test dodge_thr_30_80
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5657 yaw -0.5657
+seg 1.0 pitch -0.5657 yaw -0.5657
+end
+test dodge_thr_50_20
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.1414 yaw -0.1414
+seg 1.0 pitch -0.1414 yaw -0.1414
+end
+test dodge_thr_50_35
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2475 yaw -0.2475
+seg 1.0 pitch -0.2475 yaw -0.2475
+end
+test dodge_thr_50_45
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3182 yaw -0.3182
+seg 1.0 pitch -0.3182 yaw -0.3182
+end
+test dodge_thr_50_55
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3889 yaw -0.3889
+seg 1.0 pitch -0.3889 yaw -0.3889
+end
+test dodge_thr_50_65
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4596 yaw -0.4596
+seg 1.0 pitch -0.4596 yaw -0.4596
+end
+test dodge_thr_50_80
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5657 yaw -0.5657
+seg 1.0 pitch -0.5657 yaw -0.5657
+end
+test dodge_thr_70_20
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.1414 yaw -0.1414
+seg 1.0 pitch -0.1414 yaw -0.1414
+end
+test dodge_thr_70_35
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2475 yaw -0.2475
+seg 1.0 pitch -0.2475 yaw -0.2475
+end
+test dodge_thr_70_45
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3182 yaw -0.3182
+seg 1.0 pitch -0.3182 yaw -0.3182
+end
+test dodge_thr_70_55
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3889 yaw -0.3889
+seg 1.0 pitch -0.3889 yaw -0.3889
+end
+test dodge_thr_70_65
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4596 yaw -0.4596
+seg 1.0 pitch -0.4596 yaw -0.4596
+end
+test dodge_thr_70_80
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5657 yaw -0.5657
+seg 1.0 pitch -0.5657 yaw -0.5657
+end
+
+# Dodge deadzone, finer: stick straight forward and 45deg forward-left.
+test dodgedz_30_fwd_20
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2000 yaw 0.0000
+seg 0.4 pitch -0.2000 yaw 0.0000
+end
+test dodgedz_30_fwd_25
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2500 yaw 0.0000
+seg 0.4 pitch -0.2500 yaw 0.0000
+end
+test dodgedz_30_fwd_30
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3000 yaw 0.0000
+seg 0.4 pitch -0.3000 yaw 0.0000
+end
+test dodgedz_30_fwd_35
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3500 yaw 0.0000
+seg 0.4 pitch -0.3500 yaw 0.0000
+end
+test dodgedz_30_fwd_40
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4000 yaw 0.0000
+seg 0.4 pitch -0.4000 yaw 0.0000
+end
+test dodgedz_30_fwd_45
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4500 yaw 0.0000
+seg 0.4 pitch -0.4500 yaw 0.0000
+end
+test dodgedz_30_fwd_50
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5000 yaw 0.0000
+seg 0.4 pitch -0.5000 yaw 0.0000
+end
+test dodgedz_30_fwd_55
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5500 yaw 0.0000
+seg 0.4 pitch -0.5500 yaw 0.0000
+end
+test dodgedz_30_fwd_60
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.6000 yaw 0.0000
+seg 0.4 pitch -0.6000 yaw 0.0000
+end
+test dodgedz_30_fwd_65
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.6500 yaw 0.0000
+seg 0.4 pitch -0.6500 yaw 0.0000
+end
+test dodgedz_30_fwd_70
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.7000 yaw 0.0000
+seg 0.4 pitch -0.7000 yaw 0.0000
+end
+test dodgedz_30_fwd_75
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.7500 yaw 0.0000
+seg 0.4 pitch -0.7500 yaw 0.0000
+end
+test dodgedz_30_diag_20
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.1414 yaw -0.1414
+seg 0.4 pitch -0.1414 yaw -0.1414
+end
+test dodgedz_30_diag_25
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.1768 yaw -0.1768
+seg 0.4 pitch -0.1768 yaw -0.1768
+end
+test dodgedz_30_diag_30
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2121 yaw -0.2121
+seg 0.4 pitch -0.2121 yaw -0.2121
+end
+test dodgedz_30_diag_35
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2475 yaw -0.2475
+seg 0.4 pitch -0.2475 yaw -0.2475
+end
+test dodgedz_30_diag_40
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2828 yaw -0.2828
+seg 0.4 pitch -0.2828 yaw -0.2828
+end
+test dodgedz_30_diag_45
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3182 yaw -0.3182
+seg 0.4 pitch -0.3182 yaw -0.3182
+end
+test dodgedz_30_diag_50
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3536 yaw -0.3536
+seg 0.4 pitch -0.3536 yaw -0.3536
+end
+test dodgedz_30_diag_55
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3889 yaw -0.3889
+seg 0.4 pitch -0.3889 yaw -0.3889
+end
+test dodgedz_30_diag_60
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4243 yaw -0.4243
+seg 0.4 pitch -0.4243 yaw -0.4243
+end
+test dodgedz_30_diag_65
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4596 yaw -0.4596
+seg 0.4 pitch -0.4596 yaw -0.4596
+end
+test dodgedz_30_diag_70
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4950 yaw -0.4950
+seg 0.4 pitch -0.4950 yaw -0.4950
+end
+test dodgedz_30_diag_75
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.3
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5303 yaw -0.5303
+seg 0.4 pitch -0.5303 yaw -0.5303
+end
+test dodgedz_50_fwd_20
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2000 yaw 0.0000
+seg 0.4 pitch -0.2000 yaw 0.0000
+end
+test dodgedz_50_fwd_25
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2500 yaw 0.0000
+seg 0.4 pitch -0.2500 yaw 0.0000
+end
+test dodgedz_50_fwd_30
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3000 yaw 0.0000
+seg 0.4 pitch -0.3000 yaw 0.0000
+end
+test dodgedz_50_fwd_35
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3500 yaw 0.0000
+seg 0.4 pitch -0.3500 yaw 0.0000
+end
+test dodgedz_50_fwd_40
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4000 yaw 0.0000
+seg 0.4 pitch -0.4000 yaw 0.0000
+end
+test dodgedz_50_fwd_45
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4500 yaw 0.0000
+seg 0.4 pitch -0.4500 yaw 0.0000
+end
+test dodgedz_50_fwd_50
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5000 yaw 0.0000
+seg 0.4 pitch -0.5000 yaw 0.0000
+end
+test dodgedz_50_fwd_55
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5500 yaw 0.0000
+seg 0.4 pitch -0.5500 yaw 0.0000
+end
+test dodgedz_50_fwd_60
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.6000 yaw 0.0000
+seg 0.4 pitch -0.6000 yaw 0.0000
+end
+test dodgedz_50_fwd_65
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.6500 yaw 0.0000
+seg 0.4 pitch -0.6500 yaw 0.0000
+end
+test dodgedz_50_fwd_70
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.7000 yaw 0.0000
+seg 0.4 pitch -0.7000 yaw 0.0000
+end
+test dodgedz_50_fwd_75
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.7500 yaw 0.0000
+seg 0.4 pitch -0.7500 yaw 0.0000
+end
+test dodgedz_50_diag_20
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.1414 yaw -0.1414
+seg 0.4 pitch -0.1414 yaw -0.1414
+end
+test dodgedz_50_diag_25
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.1768 yaw -0.1768
+seg 0.4 pitch -0.1768 yaw -0.1768
+end
+test dodgedz_50_diag_30
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2121 yaw -0.2121
+seg 0.4 pitch -0.2121 yaw -0.2121
+end
+test dodgedz_50_diag_35
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2475 yaw -0.2475
+seg 0.4 pitch -0.2475 yaw -0.2475
+end
+test dodgedz_50_diag_40
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2828 yaw -0.2828
+seg 0.4 pitch -0.2828 yaw -0.2828
+end
+test dodgedz_50_diag_45
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3182 yaw -0.3182
+seg 0.4 pitch -0.3182 yaw -0.3182
+end
+test dodgedz_50_diag_50
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3536 yaw -0.3536
+seg 0.4 pitch -0.3536 yaw -0.3536
+end
+test dodgedz_50_diag_55
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3889 yaw -0.3889
+seg 0.4 pitch -0.3889 yaw -0.3889
+end
+test dodgedz_50_diag_60
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4243 yaw -0.4243
+seg 0.4 pitch -0.4243 yaw -0.4243
+end
+test dodgedz_50_diag_65
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4596 yaw -0.4596
+seg 0.4 pitch -0.4596 yaw -0.4596
+end
+test dodgedz_50_diag_70
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4950 yaw -0.4950
+seg 0.4 pitch -0.4950 yaw -0.4950
+end
+test dodgedz_50_diag_75
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5303 yaw -0.5303
+seg 0.4 pitch -0.5303 yaw -0.5303
+end
+test dodgedz_70_fwd_20
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2000 yaw 0.0000
+seg 0.4 pitch -0.2000 yaw 0.0000
+end
+test dodgedz_70_fwd_25
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2500 yaw 0.0000
+seg 0.4 pitch -0.2500 yaw 0.0000
+end
+test dodgedz_70_fwd_30
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3000 yaw 0.0000
+seg 0.4 pitch -0.3000 yaw 0.0000
+end
+test dodgedz_70_fwd_35
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3500 yaw 0.0000
+seg 0.4 pitch -0.3500 yaw 0.0000
+end
+test dodgedz_70_fwd_40
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4000 yaw 0.0000
+seg 0.4 pitch -0.4000 yaw 0.0000
+end
+test dodgedz_70_fwd_45
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4500 yaw 0.0000
+seg 0.4 pitch -0.4500 yaw 0.0000
+end
+test dodgedz_70_fwd_50
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5000 yaw 0.0000
+seg 0.4 pitch -0.5000 yaw 0.0000
+end
+test dodgedz_70_fwd_55
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5500 yaw 0.0000
+seg 0.4 pitch -0.5500 yaw 0.0000
+end
+test dodgedz_70_fwd_60
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.6000 yaw 0.0000
+seg 0.4 pitch -0.6000 yaw 0.0000
+end
+test dodgedz_70_fwd_65
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.6500 yaw 0.0000
+seg 0.4 pitch -0.6500 yaw 0.0000
+end
+test dodgedz_70_fwd_70
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.7000 yaw 0.0000
+seg 0.4 pitch -0.7000 yaw 0.0000
+end
+test dodgedz_70_fwd_75
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.7500 yaw 0.0000
+seg 0.4 pitch -0.7500 yaw 0.0000
+end
+test dodgedz_70_diag_20
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.1414 yaw -0.1414
+seg 0.4 pitch -0.1414 yaw -0.1414
+end
+test dodgedz_70_diag_25
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.1768 yaw -0.1768
+seg 0.4 pitch -0.1768 yaw -0.1768
+end
+test dodgedz_70_diag_30
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2121 yaw -0.2121
+seg 0.4 pitch -0.2121 yaw -0.2121
+end
+test dodgedz_70_diag_35
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2475 yaw -0.2475
+seg 0.4 pitch -0.2475 yaw -0.2475
+end
+test dodgedz_70_diag_40
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.2828 yaw -0.2828
+seg 0.4 pitch -0.2828 yaw -0.2828
+end
+test dodgedz_70_diag_45
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3182 yaw -0.3182
+seg 0.4 pitch -0.3182 yaw -0.3182
+end
+test dodgedz_70_diag_50
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3536 yaw -0.3536
+seg 0.4 pitch -0.3536 yaw -0.3536
+end
+test dodgedz_70_diag_55
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.3889 yaw -0.3889
+seg 0.4 pitch -0.3889 yaw -0.3889
+end
+test dodgedz_70_diag_60
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4243 yaw -0.4243
+seg 0.4 pitch -0.4243 yaw -0.4243
+end
+test dodgedz_70_diag_65
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4596 yaw -0.4596
+seg 0.4 pitch -0.4596 yaw -0.4596
+end
+test dodgedz_70_diag_70
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.4950 yaw -0.4950
+seg 0.4 pitch -0.4950 yaw -0.4950
+end
+test dodgedz_70_diag_75
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.7
+settle 0.5
+seg 0.3 jump
+seg 0.1
+seg 0.05 jump pitch -0.5303 yaw -0.5303
+seg 0.4 pitch -0.5303 yaw -0.5303
+end
+
+# Dodge with roll (air roll): does roll count toward the deadzone / direction?
+test dodgeroll_roll_only_100
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -1
+seg 0.05 jump roll -1
+seg 0.5 roll -1
+end
+test dodgeroll_roll_only_40
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -0.4
+seg 0.05 jump roll -0.4
+seg 0.5 roll -0.4
+end
+test dodgeroll_roll_only_60
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.6
+seg 0.05 jump roll 0.6
+seg 0.5 roll 0.6
+end
+test dodgeroll_stall
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -1 yaw 1
+seg 0.05 jump roll -1 yaw 1
+seg 0.5 roll -1 yaw 1
+end
+test dodgeroll_stall_half
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -1 yaw 0.5
+seg 0.05 jump roll -1 yaw 0.5
+seg 0.5 roll -1 yaw 0.5
+end
+test dodgeroll_roll_pitch
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -1 pitch -1
+seg 0.05 jump roll -1 pitch -1
+seg 0.5 roll -1 pitch -1
+end
+test dodgeroll_roll30_yaw30
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw 0.3
+seg 0.05 jump roll 0.3 yaw 0.3
+seg 0.5 roll 0.3 yaw 0.3
+end
+test dodgeroll_roll30_yawm30
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw -0.3
+seg 0.05 jump roll 0.3 yaw -0.3
+seg 0.5 roll 0.3 yaw -0.3
+end
+
+# Dodge direction with roll vs aerial sensitivity.
+test dodgerollsens_100_A
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw -0.3
+seg 0.05 jump roll 0.3 yaw -0.3
+seg 0.3 roll 0.3 yaw -0.3
+end
+test dodgerollsens_100_B
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw -0.36
+seg 0.05 jump roll 0.3 yaw -0.36
+seg 0.3 roll 0.3 yaw -0.36
+end
+test dodgerollsens_100_C
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw -0.45
+seg 0.05 jump roll 0.3 yaw -0.45
+seg 0.3 roll 0.3 yaw -0.45
+end
+test dodgerollsens_100_D
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.5 yaw -0.5
+seg 0.05 jump roll 0.5 yaw -0.5
+seg 0.3 roll 0.5 yaw -0.5
+end
+test dodgerollsens_100_E
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.6 yaw -0.7
+seg 0.05 jump roll 0.6 yaw -0.7
+seg 0.3 roll 0.6 yaw -0.7
+end
+test dodgerollsens_100_F
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -0.3 yaw 0.3 pitch -0.3
+seg 0.05 jump roll -0.3 yaw 0.3 pitch -0.3
+seg 0.3 roll -0.3 yaw 0.3 pitch -0.3
+end
+test dodgerollsens_100_G
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 yaw 0.3 roll 0.0 pitch -0.05
+seg 0.05 jump yaw 0.3 roll 0.0 pitch -0.05
+seg 0.3 yaw 0.3 roll 0.0 pitch -0.05
+end
+test dodgerollsens_100_H
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -0.8 yaw 0.8
+seg 0.05 jump roll -0.8 yaw 0.8
+seg 0.3 roll -0.8 yaw 0.8
+end
+test dodgerollsens_135_A
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.35
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw -0.3
+seg 0.05 jump roll 0.3 yaw -0.3
+seg 0.3 roll 0.3 yaw -0.3
+end
+test dodgerollsens_135_B
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.35
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw -0.36
+seg 0.05 jump roll 0.3 yaw -0.36
+seg 0.3 roll 0.3 yaw -0.36
+end
+test dodgerollsens_135_C
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.35
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw -0.45
+seg 0.05 jump roll 0.3 yaw -0.45
+seg 0.3 roll 0.3 yaw -0.45
+end
+test dodgerollsens_135_D
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.35
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.5 yaw -0.5
+seg 0.05 jump roll 0.5 yaw -0.5
+seg 0.3 roll 0.5 yaw -0.5
+end
+test dodgerollsens_135_E
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.35
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.6 yaw -0.7
+seg 0.05 jump roll 0.6 yaw -0.7
+seg 0.3 roll 0.6 yaw -0.7
+end
+test dodgerollsens_135_F
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.35
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -0.3 yaw 0.3 pitch -0.3
+seg 0.05 jump roll -0.3 yaw 0.3 pitch -0.3
+seg 0.3 roll -0.3 yaw 0.3 pitch -0.3
+end
+test dodgerollsens_135_G
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.35
+settle 0.5
+seg 0.3 jump
+seg 0.1 yaw 0.3 roll 0.0 pitch -0.05
+seg 0.05 jump yaw 0.3 roll 0.0 pitch -0.05
+seg 0.3 yaw 0.3 roll 0.0 pitch -0.05
+end
+test dodgerollsens_135_H
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 1.35
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -0.8 yaw 0.8
+seg 0.05 jump roll -0.8 yaw 0.8
+seg 0.3 roll -0.8 yaw 0.8
+end
+test dodgerollsens_200_A
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 2.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw -0.3
+seg 0.05 jump roll 0.3 yaw -0.3
+seg 0.3 roll 0.3 yaw -0.3
+end
+test dodgerollsens_200_B
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 2.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw -0.36
+seg 0.05 jump roll 0.3 yaw -0.36
+seg 0.3 roll 0.3 yaw -0.36
+end
+test dodgerollsens_200_C
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 2.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.3 yaw -0.45
+seg 0.05 jump roll 0.3 yaw -0.45
+seg 0.3 roll 0.3 yaw -0.45
+end
+test dodgerollsens_200_D
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 2.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.5 yaw -0.5
+seg 0.05 jump roll 0.5 yaw -0.5
+seg 0.3 roll 0.5 yaw -0.5
+end
+test dodgerollsens_200_E
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 2.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll 0.6 yaw -0.7
+seg 0.05 jump roll 0.6 yaw -0.7
+seg 0.3 roll 0.6 yaw -0.7
+end
+test dodgerollsens_200_F
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 2.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -0.3 yaw 0.3 pitch -0.3
+seg 0.05 jump roll -0.3 yaw 0.3 pitch -0.3
+seg 0.3 roll -0.3 yaw 0.3 pitch -0.3
+end
+test dodgerollsens_200_G
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 2.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 yaw 0.3 roll 0.0 pitch -0.05
+seg 0.05 jump yaw 0.3 roll 0.0 pitch -0.05
+seg 0.3 yaw 0.3 roll 0.0 pitch -0.05
+end
+test dodgerollsens_200_H
+car 0 0 17 rot 0 90 0
+input dodge_threshold 0.5
+input air_sensitivity 2.0
+settle 0.5
+seg 0.3 jump
+seg 0.1 roll -0.8 yaw 0.8
+seg 0.05 jump roll -0.8 yaw 0.8
+seg 0.3 roll -0.8 yaw 0.8
+end

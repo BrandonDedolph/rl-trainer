@@ -135,38 +135,128 @@ impl InputMap {
         &self.controls
     }
 
-    /// Read the pad once and build this tick's controls.
-    pub fn read(&self, gp: &impl Pad) -> CarControls {
+    /// Read the pad once and build this tick's input.
+    ///
+    /// As in Rocket League: each axis is quantized to a signed byte
+    /// ([`quantize`]) and then scaled by the steering or aerial sensitivity
+    /// for driving and air control. The dodge decision and direction use the
+    /// quantized axes *without* sensitivity ([`DodgeInput`]).
+    pub fn read(&self, gp: &impl Pad) -> TickInput {
         let c = &self.controls;
         let dz = c.controller_deadzone;
         let stick_x = deadzone(self.steer.value(gp), dz);
         // Stick up is +1 in gilrs; RL's default "air pitch up" is stick down.
         let stick_y = deadzone(self.pitch.value(gp), dz);
 
-        let throttle = self.throttle.value(gp) - self.reverse.value(gp);
-        let steer = sens(stick_x, c.steering_sensitivity);
-        let mut yaw = sens(stick_x, c.aerial_sensitivity);
-        let pitch = sens(-stick_y, c.aerial_sensitivity);
+        let throttle = quantize(self.throttle.value(gp) - self.reverse.value(gp));
+        let pitch_raw = -stick_y;
+        let mut yaw_raw = stick_x;
 
         // Directional air roll buttons give full roll; free air roll turns yaw into roll.
-        let mut roll = f32::from(u8::from(self.air_roll_right.pressed(gp)))
+        let mut roll_raw = f32::from(u8::from(self.air_roll_right.pressed(gp)))
             - f32::from(u8::from(self.air_roll_left.pressed(gp)));
         if self.air_roll.pressed(gp) {
-            roll = yaw;
-            yaw = 0.0;
+            roll_raw = yaw_raw;
+            yaw_raw = 0.0;
         }
 
-        CarControls {
-            throttle: throttle.clamp(-1.0, 1.0),
-            steer,
-            pitch,
-            yaw,
-            roll,
+        let controls = CarControls {
+            throttle,
+            steer: sens(quantize(stick_x), c.steering_sensitivity),
+            pitch: sens(quantize(pitch_raw), c.aerial_sensitivity),
+            yaw: sens(quantize(yaw_raw), c.aerial_sensitivity),
+            roll: sens(quantize(roll_raw), c.aerial_sensitivity),
             jump: self.jump.pressed(gp),
             boost: self.boost.pressed(gp),
             handbrake: self.powerslide.pressed(gp),
+        };
+        // PlayerController_TA.PlayerMove: DodgeForward = -Pitch, DodgeRight = Yaw,
+        // each replicated as its own byte.
+        let dodge = DodgeInput {
+            forward: quantize(-pitch_raw),
+            right: quantize(yaw_raw),
+            roll: quantize(roll_raw),
+        };
+        TickInput { controls, dodge }
+    }
+}
+
+/// One tick of input: what RocketSim drives with, plus what RL dodges with.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TickInput {
+    pub controls: CarControls,
+    pub dodge: DodgeInput,
+}
+
+/// The quantized, unscaled stick values Rocket League's dodge reads.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DodgeInput {
+    pub forward: f32,
+    pub right: f32,
+    pub roll: f32,
+}
+
+impl DodgeInput {
+    /// RL: a second jump in the air dodges iff
+    /// |forward| + |right| + |roll| >= the dodge deadzone (measured in game).
+    pub fn is_flip(&self, dodge_deadzone: f32) -> bool {
+        self.forward.abs() + self.right.abs() + self.roll.abs() >= dodge_deadzone
+    }
+
+    /// RL's dodge direction (forward, right): normalize(forward, right + roll),
+    /// zero only when both are exactly zero (a stall needs exact cancellation).
+    pub fn direction(&self) -> (f32, f32) {
+        let (f, r) = (self.forward, self.right + self.roll);
+        let n = (f * f + r * r).sqrt();
+        if n > 0.0 { (f / n, r / n) } else { (0.0, 0.0) }
+    }
+}
+
+/// The controls to hand RocketSim this tick so its dodge logic reproduces
+/// Rocket League's.
+///
+/// RocketSim decides on the sensitivity-scaled pitch/yaw/roll, takes the
+/// direction from (-pitch, yaw + roll) and zeroes it when both parts are under
+/// 0.1. RL decides and steers the dodge with the unscaled bytes
+/// ([`DodgeInput`]). On the tick jump is pressed in the air, pitch/yaw/roll are
+/// replaced by values that make RocketSim reach RL's outcome. That tick's air
+/// torque differs slightly; every other tick is untouched.
+pub fn rl_dodge_controls(
+    input: &TickInput,
+    prev_jump: bool,
+    on_ground: bool,
+    dodge_deadzone: f32,
+) -> CarControls {
+    let mut c = input.controls;
+    if !c.jump || prev_jump || on_ground {
+        return c;
+    }
+    if input.dodge.is_flip(dodge_deadzone) {
+        let (f, r) = input.dodge.direction();
+        if f == 0.0 && r == 0.0 {
+            // Stall: a flip with no direction.
+            (c.pitch, c.yaw, c.roll) = (0.0, 1.0, -1.0);
+        } else {
+            // A unit vector: |f| + |r| >= 1 >= deadzone, and max(|f|, |r|) >= 0.7.
+            (c.pitch, c.yaw, c.roll) = (-f, r, 0.0);
+        }
+    } else {
+        let sum = c.pitch.abs() + c.yaw.abs() + c.roll.abs();
+        if sum >= dodge_deadzone {
+            // RocketSim would flip; RL double-jumps. Shrink below the deadzone.
+            let k = 0.99 * dodge_deadzone / sum;
+            (c.pitch, c.yaw, c.roll) = (c.pitch * k, c.yaw * k, c.roll * k);
         }
     }
+    c
+}
+
+/// Rocket League's input compression: each analog axis is sent as a signed
+/// byte, scaled by 127 when positive and 128 when negative (measured in game:
+/// steer -0.05 arrives as -6/128, +0.05 as 6/127).
+pub fn quantize(v: f32) -> f32 {
+    let v = v.clamp(-1.0, 1.0);
+    if v >= 0.0 { (v * 127.0).round() / 127.0 } else { (v * 128.0).round() / 128.0 }
 }
 
 /// Zero inside the deadzone, rescaled to reach 1.0 at full deflection.
@@ -189,6 +279,64 @@ mod tests {
         assert_eq!(deadzone(-0.05, 0.05), 0.0);
         assert!((deadzone(1.0, 0.05) - 1.0).abs() < 1e-6);
         assert!((deadzone(-0.525, 0.05) + 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn quantize_matches_game() {
+        // Pairs measured in game (RLCal sens_steer_100).
+        for (raw, game) in [(0.05, 0.04724), (0.5, 0.50394), (0.7, 0.70079), (-0.05, -0.04688),
+                            (-0.3, -0.29688), (-0.8, -0.79688), (-1.0, -1.0), (1.0, 1.0), (0.0, 0.0)] {
+            assert!((quantize(raw) - game).abs() < 5e-5, "{raw}: {} vs {game}", quantize(raw));
+        }
+    }
+
+    #[test]
+    fn dodge_rules_match_game() {
+        let d = |f: f32, r: f32, roll: f32| DodgeInput { forward: quantize(f), right: quantize(r), roll: quantize(roll) };
+        // Deadzone 0.5 (RLCal dodgedz_50_*): forward 0.45 jumps, 0.5 flips;
+        // 45deg at 0.35 jumps, at 0.40 flips.
+        assert!(!d(0.45, 0.0, 0.0).is_flip(0.5));
+        assert!(d(0.5, 0.0, 0.0).is_flip(0.5));
+        let c = std::f32::consts::FRAC_1_SQRT_2;
+        assert!(!d(0.35 * c, -0.35 * c, 0.0).is_flip(0.5));
+        assert!(d(0.40 * c, -0.40 * c, 0.0).is_flip(0.5));
+        // Roll counts (dodgeroll_roll_only_40 / _60).
+        assert!(!d(0.0, 0.0, -0.4).is_flip(0.5));
+        assert!(d(0.0, 0.0, 0.6).is_flip(0.5));
+        // Direction (dodgerollsens_*): yaw -0.3 + roll 0.3 leaves +1/... -> full right;
+        // full yaw against full roll is a stall.
+        assert_eq!(d(0.0, -0.3, 0.3).direction(), (0.0, 1.0));
+        assert_eq!(d(0.0, -0.36, 0.3).direction(), (0.0, -1.0));
+        assert_eq!(d(0.0, 1.0, -1.0).direction(), (0.0, 0.0));
+        let (f, r) = d(0.3, 0.3, -0.3).direction();
+        assert!((f - 1.0).abs() < 1e-3 && (r - 0.0079).abs() < 1e-3);
+    }
+
+    #[test]
+    fn rocketsim_reaches_rl_dodge() {
+        let mk = |pitch: f32, yaw: f32, roll: f32, sens_: f32| TickInput {
+            controls: CarControls {
+                pitch: super::sens(quantize(pitch), sens_),
+                yaw: super::sens(quantize(yaw), sens_),
+                roll: super::sens(quantize(roll), sens_),
+                jump: true,
+                ..Default::default()
+            },
+            dodge: DodgeInput { forward: quantize(-pitch), right: quantize(yaw), roll: quantize(roll) },
+        };
+        let rs_flip = |c: &CarControls, dz: f32| c.pitch.abs() + c.yaw.abs() + c.roll.abs() >= dz;
+        // Forward 0.4 with aerial sensitivity 1.35: RocketSim alone would flip, RL double-jumps.
+        let t = mk(-0.4, 0.0, 0.0, 1.35);
+        assert!(rs_flip(&t.controls, 0.5));
+        assert!(!rs_flip(&rl_dodge_controls(&t, false, false, 0.5), 0.5));
+        // Yaw -0.3 + roll 0.3: RocketSim alone stalls (both parts < 0.1); RL dodges right.
+        let c = rl_dodge_controls(&mk(0.0, -0.3, 0.3, 1.35), false, false, 0.5);
+        assert!(rs_flip(&c, 0.5) && (c.yaw + c.roll - 1.0).abs() < 1e-6 && c.pitch == 0.0);
+        // Not a jump press, or on the ground: untouched.
+        let t = mk(-0.4, 0.0, 0.0, 1.35);
+        let same = |c: CarControls| (c.pitch, c.yaw, c.roll) == (t.controls.pitch, t.controls.yaw, t.controls.roll);
+        assert!(same(rl_dodge_controls(&t, true, false, 0.5)));
+        assert!(same(rl_dodge_controls(&t, false, true, 0.5)));
     }
 
     #[test]

@@ -14,11 +14,11 @@ use gilrs::{Axis, Button, Gamepad, GamepadId, Gilrs};
 use rocketsim_rs::{
     cxx::UniquePtr,
     flat_ext::{PACKET_SIZE_BYTES, PacketCodec, RlviserMessage},
-    sim::{Arena, CarConfig, CarControls, Team},
+    sim::{Arena, CarConfig, Team},
 };
 use rl_trainer::{
     config::Config,
-    input::{InputMap, Pad, PadAxis, PadButton},
+    input::{InputMap, Pad, PadAxis, PadButton, TickInput, rl_dodge_controls},
 };
 
 const TICK_RATE: f64 = 120.0;
@@ -159,6 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let interval = Duration::from_secs_f64(1.0 / TICK_RATE);
     let mut next = Instant::now() + interval;
     let mut reset_was_down = false;
+    let mut last_jump = false;
     let mut tick: u64 = 0;
     let mut last_report = Instant::now();
     let mut ticks_since_report = 0u32;
@@ -171,7 +172,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 active = Some(ev.id);
             }
         }
-        let controls = match active.map(|id| gilrs.gamepad(id)) {
+        let tick_input = match active.map(|id| gilrs.gamepad(id)) {
             Some(gp) if gp.is_connected() => {
                 let gp = GilrsPad(gp);
                 let reset_down = input.reset.pressed(&gp);
@@ -181,8 +182,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 reset_was_down = reset_down;
                 input.read(&gp)
             }
-            _ => CarControls::default(),
+            _ => TickInput::default(),
         };
+        let car_now = arena.pin_mut().get_car(car_id);
+        let controls =
+            rl_dodge_controls(&tick_input, last_jump, car_now.is_on_ground, cfg.controls.dodge_deadzone);
+        last_jump = controls.jump;
 
         viser.poll(&mut arena);
         if !viser.paused {
