@@ -478,7 +478,14 @@ final position error median/mean 0.40/7.7 → 0.40/7.6 uu.
 `tests/rocketsim_patches.rs`: `body_contact_points_are_matched` (half flip
 landing, ticks 608-613; stock 251 uu/s off, patched 23.6).
 
-## #13 Car-world contact breaking threshold ×1.075
+## #13 Car-world contact breaking threshold ×1.075 (withdrawn)
+
+**Withdrawn after #31** (see "#13 re-fit with #31" at the end): the open
+question below is answered. The game's box is the full hitbox, which #31
+builds, and with it Bullet's own threshold (×1.00) fits best; ×1.075 on the
+full box overshoots (`wall_side_perp_fast` tick 534: 0.03 → 15.7 uu/s off).
+The code is removed; the text below is the original evidence, measured on
+the box that was 0.067 uu short per face.
 
 **Files:** `RocketSim/libsrc/bullet3-3.24/BulletCollision/CollisionDispatch/btCollisionDispatcher.cpp`
 (`getNewManifold`).
@@ -761,3 +768,71 @@ unchanged.
 row 764; stock RocketSim: vz 0). `throttle_acts_on_its_own_tick` now parks
 the ball: `Arena::default_standard` spawns it over a car at the origin, and
 since #32 it no longer hangs there asleep.
+
+## #13 re-fit with #31 (car body against the world)
+
+#13 (threshold ×1.075) and #31 (full-size box) were each fitted without the
+other, and both move the car body's distance-to-contact on the ramps: #13
+noted that a slightly bigger box with the stock threshold fit about as well.
+Together they double-correct. Re-fit with #12, #20 and #30–#33 in, sweeping
+the car-world threshold factor on the full box, and re-checking #12 (car
+suite: 207 tests, run 20261209-204625; ball: runs 20261209-221613 and
+-221849, rms over the 15 car-ball tests of the per-test one-step ball error
+and of the touch-tick error, and the worst of the 11 ball-only tests):
+
+| #31 | #13 factor | #12 | one-step dv | dav | end pos mean | car-ball one-step / touch | ball-only max |
+|---|---|---|---|---|---|---|---|
+| no | 1.075 | yes | 0.325 uu/s | 0.0170 | 5.7 uu | 2.68 / 8.47 | 0.01 |
+| no | 1.00 | yes | 0.572 | 0.0175 | 6.2 | | |
+| yes | 1.075 (merged main) | yes | 0.338 | 0.0176 | 4.6 | 0.53 / 0.54 | 0.01 |
+| yes | 1.06 | yes | 0.325 | 0.0173 | 4.6 | same | same |
+| yes | 1.05 | yes | 0.315 | 0.0171 | 4.7 | | |
+| yes | 1.02–1.04 | yes | 0.312 | 0.0169–0.0170 | 4.6–4.7 | | |
+| yes | 1.01 | yes | 0.309 | 0.0168 | 4.7 | | |
+| **yes** | **1.00 (no #13)** | **yes** | **0.311** | **0.0168** | **4.8** | **0.53 / 0.54** | **0.01** |
+| yes | 0.98 | yes | 0.318 | 0.0170 | 4.9 | | |
+| yes | 0.95 | yes | 0.564 | 0.0175 | 5.2 | | |
+| yes | 1.00 | no | 0.853 | 0.0177 | 5.1 | 0.53 / 0.54 | 0.01 |
+| yes | 1.075 | no | 0.856 | 0.0180 | 4.8 | | |
+
+(The threshold only acts on car-world manifolds, so the ball numbers don't
+move with it; the drops run 20261209-221220 is 0.181 uu/s with and without.)
+
+Per tick the window is narrow and the stock threshold sits in it:
+
+- `wall_side_perp_fast` tick 534 (the one-sided ramp kick #13 was fitted
+  on; `sweep_wall_stiffness_0/1` tick 533 the same): 0.03 uu/s off at
+  ×1.00–1.03, 0.72 at ×1.04, 15.7 uu/s and 0.90 rad/s from ×1.05 (the far
+  side's facet comes in). Tick 528: 0.69 at ×1.00, 0.60 from ×1.02. Below
+  ×1.00 the near-side point drops out (×0.98: segment 0.50 → 1.45 uu/s).
+- `aerial_pitch_yaw` tick 622 (coming down tilted onto the floor, no input):
+  0.01 uu/s at ×1.00, 4.85 uu/s and 0.37 rad/s at ×1.01 and above (a body
+  contact the game doesn't have). The landing tick 586 that #13 fixed is
+  0.00 with #31 alone.
+- `wall_to_ground` tick 620: 1.88 at ×1.00, 8.31 uu/s from ×1.03.
+- `half_flip` (landing nose first in the back wall's curve; the worst
+  segment of the suite either way): segment 8.63 → 7.78 uu/s, dav 0.203 →
+  0.150. Tick 612 is better with the larger threshold (27 vs 52 uu/s), 618,
+  635, 659-660, 712 are much worse with it (e.g. 660: 0.1 → 20.8). Its
+  remaining error isn't the threshold.
+
+So the game uses Bullet's own breaking threshold on a full-size box: ×1.01
+is a hair better in the suite rms only through half_flip, while
+`aerial_pitch_yaw` 622 rules out anything above ×1.00. #13 is withdrawn
+(its code removed); its evidence was the 0.067 uu the box was short.
+Final position errors change by open-loop chaos only (suite mean 4.6 → 4.8;
+`wall_side_perp_fast` 73 → 58, `sweep_wall_stiffness_0/1` 26/40 → 33/47,
+`aerial_pitch_yaw` 4 → 29, `half_flip` 57 → 64 uu).
+
+**#12 still needed:** without it the suite's one-step error is 0.853 uu/s
+instead of 0.311 (`half_flip` segment 7.78 → 24.7 uu/s, final 64 → 98 uu;
+`wall_to_ceiling` final 87 → 125 uu).
+
+`hitbox_roof_rest`/`hitbox_side_rest` (#13's proposed in-game test) would
+still confirm the box size directly; #31's roof hit locations (40.08 uu)
+already do for the roof.
+
+`tests/rocketsim_patches.rs`: `body_contact_breaking_threshold` (tick 534,
+kept, now passing on #31 alone: 0.06 uu/s off) and
+`body_contact_stock_threshold` (aerial_pitch_yaw 618-621 → 622: 0.01 uu/s
+off at ×1.00).
