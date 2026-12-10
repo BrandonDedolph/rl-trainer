@@ -210,6 +210,29 @@ test wall_side_perp_1500
   seg 3.0 throttle 1 aim 4096 0 1800
 end
 
+# Hitbox size (vendor/PATCHES.md #13): the car body at rest on a flat face.
+# RocketSim's Octane box puts the roof 40.09 uu above the car's origin, the
+# sides 43.35 and the nose 74.13 ahead. The recorded rest height / wall
+# distance says whether the game's box is the same or ~0.1 uu bigger per
+# face, which the body-ramp contacts can't tell apart from a larger contact
+# threshold.
+test hitbox_roof_rest
+  car 0 0 60 rot 0 0 180
+  seg 2.0
+end
+
+test hitbox_side_rest
+  car 0 0 60 rot 0 0 90
+  seg 2.0
+end
+
+# Nose pushed into the back wall beside the goal (z 1.4-40 of the body is
+# above the wall's bottom curve only if the curve is low; compare with the sim).
+test hitbox_nose_wall
+  car 2000 -4900 17 rot 0 -90 0
+  seg 3.0 throttle 0.3
+end
+
 # ---------------------------------------------------------------- flips and air roll
 # Flip = jump (held 0.1 s), release 0.1 s, second jump with the stick held.
 # Stick: pitch -1 = forward, pitch +1 = back, yaw +1 = right, yaw -1 = left.

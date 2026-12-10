@@ -279,3 +279,59 @@ fn side_friction_along_tilted_axle() {
     let err = dist(st.vel, [667.271, 1123.171, -314.641]);
     assert!(err < 1.0, "{:?} ({err} uu/s off)", st.vel);
 }
+
+/// #12: the half flip's landing, nose first into the curve at the back wall,
+/// no input (recorded: half_flip, ticks 608-612 -> 613, game velocity
+/// (-273.0, -637.5, 547.2)). Stock RocketSim keeps every tick's body contact
+/// points next to the older ones and takes out 376 uu/s instead of the game's
+/// 133 (251 uu/s off).
+#[test]
+fn body_contact_points_are_matched() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [Row; 5] = [
+        ([-862.40, -5024.51, 18.07], [0.0162141, 0.0018531, 0.8099136, -0.5863222], [-698.151, -2150.321, 110.261], [-3.10361, 3.01031, -0.33981]),
+        ([-867.30, -5038.02, 22.26], [0.1032272, 0.0377449, 0.8197636, -0.5620564], [-605.551, -1677.751, 430.971], [-4.52381, 2.78121, -1.43151]),
+        ([-871.05, -5047.15, 26.91], [0.1742283, 0.0798244, 0.8197929, -0.5396408], [-454.361, -1109.211, 546.221], [-4.93721, 2.16961, -1.08001]),
+        ([-874.84, -5056.37, 31.39], [0.1929915, 0.0908298, 0.8184798, -0.5334746], [-454.311, -1106.491, 537.301], [-4.87841, 2.20271, -0.94181]),
+        ([-877.22, -5062.14, 36.24], [0.2451540, 0.1250060, 0.8075160, -0.5217193], [-315.981, -764.481, 553.721], [-5.04501, 2.18331, -0.17451]),
+    ];
+    for r in &rows {
+        step_from_row(&mut arena, id, r, CarControls::default());
+    }
+    let st = arena.pin_mut().get_car(id);
+    let err = dist(st.vel, [-273.041, -637.521, 547.221]);
+    eprintln!("half flip landing: {:?} ({err} uu/s off)", st.vel);
+    assert!(err < 40.0, "{:?} ({err} uu/s off)", st.vel);
+}
+
+/// #13: the car body's front edge 2.1 uu from the side wall's ramp at
+/// 2300 uu/s (recorded: wall_side_perp_fast, ticks 530-533 -> 534). The game
+/// counts it as a contact: 32 uu/s along the ramp normal and a 0.85 rad/s
+/// yaw kick. With Bullet's 2.03 uu threshold RocketSim has no contact there
+/// (33.7 uu/s, 0.90 rad/s off).
+#[test]
+fn body_contact_breaking_threshold() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [(Row, f32); 4] = [
+        (([3999.98, -0.02, 71.71], [-0.0009738, -0.3388404, -0.0007526, 0.9408430], [1631.151, -1.201, 1232.6709], [0.01021, -5.49991, 0.00901]), -0.00626),
+        (([4012.50, -0.03, 82.52], [-0.0009414, -0.3840652, -0.0008065, 0.9233053], [1502.4109, -1.411, 1297.641], [-0.00031, -5.50001, -0.00081]), -0.00397),
+        (([4023.6199, -0.04, 94.42], [-0.0008713, -0.4155925, -0.0008173, 0.9095502], [1334.3409, -1.551, 1427.871], [0.00481, -5.49991, 0.00551]), -0.00328),
+        (([4034.0598, -0.05, 106.78], [-0.0007957, -0.4466990, -0.0008011, 0.8946837], [1253.1709, -1.551, 1483.001], [0.00411, -5.49991, 0.00941]), -0.00271),
+    ];
+    for (r, steer) in &rows {
+        step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: *steer, boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    let err = dist(st.vel, [1171.771, -1.561, 1512.131]);
+    let ang_err = dist(st.ang_vel, [0.31121, -5.42451, 0.85291]);
+    eprintln!("ramp body contact: {:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
+    assert!(err < 3.0 && ang_err < 0.1, "{:?} {:?} ({err} uu/s, {ang_err} rad/s off)", st.vel, st.ang_vel);
+}
