@@ -153,13 +153,13 @@ float btVehicleRL::rayCast(btWheelInfoRL& wheel) {
 		float wheelTraceLenSq = (wheel.m_raycastInfo.m_hardPointWS - wheel.m_raycastInfo.m_contactPointWS).dot(getUpVector());
 		wheel.m_raycastInfo.m_suspensionLength = wheelTraceLenSq - wheel.m_wheelsRadius;
 
-		//clamp on max suspension travel
-		float minSuspensionLen = wheel.getSuspensionRestLength() - suspensionTravel;
-		float maxSuspensionLen = wheel.getSuspensionRestLength() + suspensionTravel;
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #11): Rocket League's
+		// suspension compresses past MAX_SUSPENSION_TRAVEL (recorded down to
+		// 14.5 uu below rest), so only the extension is clamped. Was: clamped
+		// to rest +/- travel on both sides.
 		wheel.m_raycastInfo.m_suspensionLength =
-			std::clamp(
+			RS_MIN(
 				wheel.m_raycastInfo.m_suspensionLength,
-				wheel.getSuspensionRestLength() - suspensionTravel,
 				wheel.getSuspensionRestLength() + suspensionTravel
 			);
 
@@ -180,17 +180,30 @@ float btVehicleRL::rayCast(btWheelInfoRL& wheel) {
 			wheel.m_clippedInvContactDotSuspension = 10;
 		}
 
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #10): a wheel in contact
+		// but compressed less than the pushback threshold gets no pushback. Was:
+		// last tick's pushback kept and applied again.
+		wheel.m_extraPushback = 0;
+
 		if (object->isStaticObject()) { // Compute m_extraPushback when colliding with static object
 			float rayPushbackThresh = (wheel.m_suspensionRestLength1 + wheel.m_wheelsRadius) - RLConst::BTVehicle::SUSPENSION_SUBTRACTION;
 			if (wheelTraceLenSq < rayPushbackThresh) {
 
 				float wheelTraceDistDelta = wheelTraceLenSq - rayPushbackThresh;
+
+				// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #9): Rocket League's
+				// pushback corrects half the penetration that Bullet's default ERP
+				// (0.2) gives; the velocity part (stop the wheel's approach) is unchanged.
+				constexpr float RLCAL_PUSHBACK_ERP_SCALE = 0.5f;
+				btContactSolverInfo pushbackSolverInfo = m_dynamicsWorld->getSolverInfo();
+				pushbackSolverInfo.m_erp *= RLCAL_PUSHBACK_ERP_SCALE;
+
 				float collisionResult = resolveSingleCollision(
 					m_chassisBody,
 					object,
 					rayResults.m_hitPointInWorld,
 					rayResults.m_hitNormalInWorld,
-					m_dynamicsWorld->getSolverInfo(),
+					pushbackSolverInfo,
 					wheelTraceDistDelta,
 					false
 				);

@@ -237,3 +237,141 @@ the ball first: `Arena::default_standard` spawns the ball at the centre, on
 top of a car placed at the origin; settling knocks it up and it lands on the
 roof on the second jump tick (−40 uu/s). That was a test artefact, not physics;
 physcmp places the recorded ball.
+
+## #9 Wheel pushback: half the penetration correction
+
+**Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`rayCast`).
+
+**Change:** when a wheel is compressed more than 2.5 uu (SUSPENSION_SUBTRACTION)
+against static geometry, RocketSim adds an "extra pushback" impulse from
+Bullet's `resolveSingleCollision`: a velocity part (stop the contact point
+moving into the surface) plus a penetration part, ERP × depth / dt with
+Bullet's default ERP 0.2. The penetration part now uses half that ERP (0.1);
+the velocity part is unchanged.
+
+**Why:** on the curved ramps between floor, walls and ceiling the wheels
+compress 6–14 uu and this impulse dominates (larger than the suspension
+spring). Per tick, the recorded suspension compressions and contact normals
+match RocketSim's to 0.01 uu (same facets of the ramp mesh), but RocketSim
+deflected the car too hard: `wall_side_perp_fast` at 2300 uu/s, ticks
+522–545, one-step error 6–33 uu/s every tick, always too much velocity taken
+out along the ramp normal (tick 532: sim vx 1310.7, game 1334.3). With the
+penetration part halved those ticks are within 0.3–3 uu/s (tick 532: 1336.6).
+
+Fitting the two parts separately over the 11 wall tests (one-step velocity
+error, sum of squares, ramp ticks only): velocity part ×0.9 or ×1.1, or
+suspension damping ×0.9 or ×1.1, are all worse than ×1; penetration part
+×0.45 / 0.48 / **0.50** / 0.52 / 0.55 give 12.9k / 10.1k / **8.9k** / 8.2k /
+8.1k on the ramps and 271 / 122 / **82** / 102 / 257 on the walls (base:
+160k ramps, 26.8k walls). Moving the 2.5 uu threshold instead of scaling is
+much worse: at ×0.5 (with #10, #11 and a full-length wheel ray), ±0.5 uu
+gives 12k–21k on the ramps and 2.2k–3.9k on the walls instead of 6.9k and
+79; at ×1, a threshold 1–4 uu deeper gives 87k–276k on the ramps.
+
+| one-step velocity error rms, 11 wall tests, by phase | before | after |
+|---|---|---|
+| floor-to-wall ramp, lower half (contact normal z > 0) | 13.1 uu/s | 3.9 uu/s |
+| ramp, upper half (wall-to-ceiling and steeper) | 10.3 | 1.6 |
+| on the wall (normal z = 0) | 4.2 | 0.23 |
+| on the floor (incl. the approach) | 0.22 | 0.03 |
+
+Whole suite (207 tests, run 20261209-204625): one-step velocity error
+1.415 → 1.229 uu/s (rms of segment rms), angular 0.0208 → 0.0202 rad/s;
+median final position error 1.6 uu (unchanged). Final position error:
+`wall_side_perp_fast` 343 → 168 uu, `sweep_wall_stiffness_0/1` 364/348 →
+146/130, `wall_to_ceiling` 113 → 25, `wall_to_ground` 64 → 48,
+`half_flip` (landing) 213 → 93. One-step error got worse in 2 of 207
+tests, by 0.008 uu/s (`air_roll_*_jump`).
+
+Independent of the jump/suspension patches being worked on in parallel
+(relative velocity recomputed after impulses, full-length wheel ray): with
+those emulated, ×0.5 is still the best fit (×0.45 and ×0.55 worse), and
+recomputing the relative velocity changes nothing on these tests (no jumps).
+
+## #10 No stale wheel pushback
+
+**Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`rayCast`).
+
+**Change:** `m_extraPushback` is cleared on every ray hit before the
+threshold check. It was only cleared when the ray missed, so a wheel that
+stayed in contact but relaxed above the 2.5 uu threshold kept last tick's
+pushback impulse and got it again every tick until it was compressed or left
+the ground.
+
+**Why:** `wall_side_45deg` climbs the ramp at an angle; one wheel sits just
+above the threshold for ticks 651–663 and kept a pushback of 14.9 (Bullet
+units) from tick 650. One-step error on those ticks was 4–5 uu/s and
+0.22 rad/s every tick, now 0.1–3 uu/s and 0.013 rad/s. `half_flip`'s landing
+(tick 610): 71.5 → 13.5 uu/s.
+
+Whole suite after #9: one-step velocity error 1.229 → 1.208 uu/s, angular
+0.0202 → 0.0200 rad/s; 3 tests change (`wall_side_45deg` 0.62 → 0.32 uu/s,
+`half_flip` 8.62 → 8.34, `wall_back_perp` 0.42 → 0.41), none get worse.
+Final position error: `half_flip` 93 → 55 uu.
+
+## #11 Suspension compresses past max travel
+
+**Files:** `RocketSim/src/Sim/btVehicleRL/btVehicleRL.cpp` (`rayCast`).
+
+**Change:** the suspension length from the wheel ray is clamped only at full
+extension (rest + MAX_SUSPENSION_TRAVEL). It was also clamped at full
+compression (rest − 12 uu), so the spring force stopped growing there.
+
+**Why:** RLCal records each wheel's suspension offset from rest (`w{i}_susp`;
+it equals RocketSim's suspension length − rest length to 0.01 uu tick for tick
+on the ramps). In game it goes past −12: 228 wheel-ticks of the run, down to
+−14.47 (`wall_side_perp_fast` tick 545, rear wheels on the ramp at
+2300 uu/s). On those ticks (with #9 and #10) RocketSim's one-step error was
+4–7 uu/s and up to 0.14 rad/s per tick, now 0.1–2 uu/s and under 0.005 rad/s
+(`sweep_wall_stiffness_0` ticks 537–545, `wall_to_ceiling` 511–519). Any lower limit at or below −14.5 uu fits the same (2 uu below is
+already identical); the run doesn't show where the game stops, if it does.
+
+| | after #10 | after #11 |
+|---|---|---|
+| one-step error, 84 ticks where the game is past −12 uu | 8.23 uu/s, 0.251 rad/s | 7.06, 0.242 |
+| one-step error on the ramps, sum of squares (11 wall tests) | 8.7k | 7.2k |
+| whole suite, one-step velocity error | 1.208 uu/s | 1.207 |
+
+The 4 tests that change all improve one step (`wall_side_perp_fast`,
+`sweep_wall_stiffness_0/1`, `wall_to_ceiling`: 2.47/2.54/2.45/1.46 →
+2.33/2.40/2.30/1.33 uu/s) and none get worse. **Open loop it is mixed:** final
+position error `wall_side_perp_fast` 168 → 121 uu, but
+`sweep_wall_stiffness_0/1` 146/130 → 180/164 and `wall_to_ceiling` 25 → 135.
+The open-loop runs split on the ramp at the ticks where the car body itself
+hits the ramp mesh (one-step errors of 15–35 uu/s and ~0.9 rad/s that no
+patch here touches: `sweep_wall_stiffness_0` tick 533, `wall_side_perp_fast`
+528 and 534, `wall_to_ceiling` 499); without this patch the clamp happened to
+offset some of that. The body-ramp contact is the next thing to fix on the
+ramps, and this patch should be re-checked once it is.
+
+New in-game tests in `calibration/tests/tests.rlcal`: `drop_max_compression`
+and `_slow` land the car flat at 2000 and 1200 uu/s, deep enough to show a
+lower limit if the game has one before the body touches the floor;
+`wall_side_perp_1500` enters the ramp between the slow and fast tests, for
+the body-ramp contact.
+
+### #9–#11 tests
+
+`tests/rocketsim_patches.rs`: `wall_ramp_pushback_and_deep_compression`
+(four recorded ramp ticks of `wall_side_perp_fast`; fails on stock RocketSim,
+31.7 uu/s off, and without #11, 6.3 off) and `no_stale_wheel_pushback` (a
+resting car after one compressed tick; stock RocketSim kicks it up 16.7 uu/s).
+`throttle_acts_on_its_own_tick` (#1) now starts from the game's recorded rest
+state instead of RocketSim's own 120-tick settle: that settle ends with a few
+uu/s of rest jitter, and #9 shifted its phase (12.77 instead of 13.33 uu/s,
+main gives 12.57 after a 360-tick settle). From the recorded state
+it is 13.33 with and without #9–#11.
+
+### #1–#11 together (merged), whole suite (207 tests, run 20261209-204625)
+
+| | #1–#8 | #1–#11 |
+|---|---|---|
+| one-step velocity error, rms of segment rms | 1.242 uu/s | 0.996 uu/s |
+| one-step angular velocity error | 0.0200 rad/s | 0.0191 rad/s |
+| final position error per test, median / mean | 0.40 / 11.5 uu | 0.40 / 7.7 uu |
+
+With #7's full-length trace, #11 no longer worsens sweep_wall_stiffness_0/1
+open-loop (283/268 → 112/100 uu). Still worse open-loop: wall_to_ceiling
+(107 → 128), ground_parallel_into_wall (349 → 405), wall_to_wall_corner
+(10 → 17); their divergence starts at single ticks where the car body hits a
+ramp (open question under #11).
