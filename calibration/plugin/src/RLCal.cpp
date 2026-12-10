@@ -14,6 +14,8 @@
 //
 // Progress is written to data/rlcal/status.txt so tools outside the game can
 // poll it. Recordings go to data/rlcal/runs/<timestamp>/<test>.csv.
+#include "Reflect.h"
+
 #include "bakkesmod/plugin/bakkesmodplugin.h"
 #include "bakkesmod/wrappers/canvaswrapper.h"
 #include "bakkesmod/wrappers/Engine/WorldInfoWrapper.h"
@@ -92,6 +94,10 @@ struct Test {
     bool ballcam = false;
     float settle = 1.5f;
     std::vector<Segment> segments;
+    // Camera setting overrides for this test (fov, height, angle, distance,
+    // stiffness, swivel_speed, transition_speed); the player's own settings
+    // are restored when the run ends.
+    std::map<std::string, float> camera;
 };
 
 std::string trim(const std::string& s) {
@@ -147,6 +153,17 @@ std::vector<Test> parse_tests(std::istream& in, std::string& err) {
             cur->ballcam = v == "on";
         }
         else if (kw == "settle") { if (!(ss >> cur->settle)) return fail("bad settle"); }
+        else if (kw == "camera") {
+            std::string k; float v;
+            while (ss >> k) {
+                static const char* known[] = {"fov", "height", "angle", "distance", "stiffness",
+                                              "swivel_speed", "transition_speed"};
+                if (std::find(std::begin(known), std::end(known), k) == std::end(known))
+                    return fail("unknown camera setting '" + k + "'");
+                if (!(ss >> v)) return fail("bad value for camera " + k);
+                cur->camera[k] = v;
+            }
+        }
         else if (kw == "seg") {
             Segment s;
             if (!(ss >> s.duration)) return fail("seg needs a duration");
@@ -219,6 +236,7 @@ class RLCal final : public BakkesMod::Plugin::BakkesModPlugin {
     long frames_ = 0;
     std::chrono::steady_clock::time_point wall_start_;
     std::string rows_;         // CSV body, written when the test ends
+    std::optional<ProfileCameraSettings> saved_camera_;  // player's, restored at the end
 
     // GetGameEventAsServer() is null in freeplay on current builds;
     // GetCurrentGameState() returns the local match.
@@ -285,6 +303,11 @@ public:
                 });
             },
             "Log what RLCal can see", PERMISSION_ALL);
+        cvarManager->registerNotifier("rlcal_reflect",
+            [this](std::vector<std::string> args) {
+                gameWrapper->Execute([this, args](GameWrapper*) { reflect_dump(args); });
+            },
+            "Dump the camera's Unreal reflection data to data/rlcal/reflect.txt", PERMISSION_ALL);
         cvarManager->registerNotifier("rlcal_list",
             [this](std::vector<std::string>) {
                 std::string err;
@@ -351,7 +374,138 @@ private:
         begin_test();
     }
 
+    reflect::Reflector refl_;
+    bool refl_ready_ = false;
+
+    bool ensure_reflect(std::ostream& out) {
+        if (refl_ready_) return true;
+        CameraWrapper cam = gameWrapper->GetCamera();
+        if (cam.IsNull()) { out << "no camera\n"; return false; }
+        std::string log;
+        bool ok = refl_.init(cam.memory_address, "Camera", log);
+        out << log;
+        if (!ok) return false;
+        ok = refl_.probe_properties(cam.memory_address, "SwivelFastSpeed", cam.GetSwivelFastSpeed(), log);
+        out << log;
+        refl_ready_ = ok;
+        return ok;
+    }
+
+    void dump_object(std::ostream& out, uintptr_t obj) {
+        out << "\n=== " << refl_.full_name(obj) << " [" << refl_.class_name(obj) << "] @ 0x" << std::hex
+            << obj << std::dec << "\n";
+        for (const auto& p : refl_.properties(refl_.obj_class(obj)))
+            out << "  +0x" << std::hex << p.offset << std::dec << " " << p.owner << "." << p.name << " : "
+                << p.type << " = " << refl_.value(obj, p) << "\n";
+    }
+
+    // rlcal_reflect [extra name filters...]
+    void reflect_dump(const std::vector<std::string>& args) {
+        std::ofstream out(data_dir() / "reflect.txt", std::ios::trunc);
+        if (!ensure_reflect(out)) { status("reflect: failed, see reflect.txt"); return; }
+        CameraWrapper cam = gameWrapper->GetCamera();
+        dump_object(out, cam.memory_address);
+
+        // The camera's state objects and config, followed through its fields.
+        auto prop = [&](uintptr_t obj, const std::string& name) -> std::optional<reflect::Reflector::Prop> {
+            for (const auto& p : refl_.properties(refl_.obj_class(obj)))
+                if (p.name == name) return p;
+            return std::nullopt;
+        };
+        if (auto st = prop(cam.memory_address, "States")) {
+            uintptr_t data = reflect::read<uintptr_t>(cam.memory_address + st->offset).value_or(0);
+            int n = reflect::read<int32_t>(cam.memory_address + st->offset + 8).value_or(0);
+            for (int i = 0; i < n && i < 64; ++i) {
+                uintptr_t so = reflect::read<uintptr_t>(data + 8ull * i).value_or(0);
+                if (so && refl_.is_object(so)) dump_object(out, so);
+            }
+        }
+        for (const char* f : {"CameraConfig", "CameraSettings"}) {
+            if (auto p = prop(cam.memory_address, f)) {
+                uintptr_t o = reflect::read<uintptr_t>(cam.memory_address + p->offset).value_or(0);
+                if (o && refl_.is_object(o)) dump_object(out, o);
+            }
+        }
+        // Struct definitions used by camera classes.
+        for (uintptr_t ob : refl_.find_objects("Camera", 5000)) {
+            if (refl_.class_name(ob) != "ScriptStruct") continue;
+            out << "\n=== struct " << refl_.full_name(ob) << "\n";
+            for (uintptr_t c : refl_.children(ob)) {
+                reflect::Reflector::Prop p;
+                p.name = refl_.obj_name(c);
+                p.type = refl_.class_name(c);
+                p.offset = reflect::read<int32_t>(c + refl_.layout().prop_offset).value_or(-1);
+                p.size = reflect::read<int32_t>(c + refl_.layout().prop_size).value_or(0);
+                out << "  +0x" << std::hex << p.offset << std::dec << " " << p.name << " : " << p.type
+                    << " (" << p.size << ")\n";
+            }
+        }
+        // Raw headers of a few camera functions (to locate flags/bytecode).
+        for (uintptr_t ob : refl_.find_objects("CameraState_Car_TA.Update", 50)) {
+            if (refl_.class_name(ob) != "Function") continue;
+            out << "\n=== function " << refl_.full_name(ob) << " raw:";
+            for (int off = 0x60; off < 0x180; off += 8) {
+                if (off % 0x20 == 0) out << "\n  +0x" << std::hex << off << ":";
+                out << " " << std::hex << reflect::read<uint64_t>(ob + off).value_or(0);
+            }
+            out << std::dec << "\n";
+        }
+
+        std::vector<std::string> filters = {"CameraState", "CameraSettingsActor", "CameraStateBlender"};
+        for (size_t i = 1; i < args.size(); ++i) filters.push_back(args[i]);
+        for (const auto& f : filters) {
+            for (uintptr_t ob : refl_.find_objects(f, 5000)) {
+                std::string cls = refl_.class_name(ob);
+                if (cls == "Class") {
+                    out << "\n=== class " << refl_.full_name(ob) << " children:";
+                    for (uintptr_t c : refl_.children(ob))
+                        out << " " << refl_.obj_name(c) << "(" << refl_.class_name(c) << ")";
+                    out << "\n";
+                } else if (cls == "Function" || cls == "State" || cls.find("Property") != std::string::npos) {
+                    continue;
+                } else {
+                    dump_object(out, ob);
+                }
+            }
+        }
+        out.flush();
+        status("reflect: wrote reflect.txt");
+    }
+
+    void apply_camera_overrides() {
+        CameraWrapper cam = gameWrapper->GetCamera();
+        if (cam.IsNull()) return;
+        if (!saved_camera_) {
+            saved_camera_ = cam.GetCameraSettings();
+            const auto& c = *saved_camera_;
+            cvarManager->log("rlcal: saved player camera fov=" + std::to_string(c.FOV) + " height=" +
+                             std::to_string(c.Height) + " angle=" + std::to_string(c.Pitch) + " distance=" +
+                             std::to_string(c.Distance) + " stiffness=" + std::to_string(c.Stiffness) +
+                             " swivel=" + std::to_string(c.SwivelSpeed) + " transition=" +
+                             std::to_string(c.TransitionSpeed));
+        }
+        ProfileCameraSettings c = *saved_camera_;
+        for (const auto& [k, v] : test().camera) {
+            if (k == "fov") c.FOV = v;
+            else if (k == "height") c.Height = v;
+            else if (k == "angle") c.Pitch = v;
+            else if (k == "distance") c.Distance = v;
+            else if (k == "stiffness") c.Stiffness = v;
+            else if (k == "swivel_speed") c.SwivelSpeed = v;
+            else if (k == "transition_speed") c.TransitionSpeed = v;
+        }
+        cam.SetCameraSettings(c);
+    }
+
+    void restore_camera() {
+        if (!saved_camera_) return;
+        CameraWrapper cam = gameWrapper->GetCamera();
+        if (!cam.IsNull()) cam.SetCameraSettings(*saved_camera_);
+        saved_camera_.reset();
+    }
+
     void stop(const std::string& why) {
+        restore_camera();
         phase_ = Phase::Idle;
         rows_.clear();
         status(why);
@@ -367,6 +521,7 @@ private:
         frames_ = 0;
         ballcam_retry_ticks_ = 0;
         rows_.clear();
+        apply_camera_overrides();
         wall_start_ = std::chrono::steady_clock::now();
         status("running " + test().name + " " + std::to_string(queue_pos_ + 1) + "/" +
                std::to_string(queue_.size()) + " " + run_dir_.filename().string());
@@ -376,7 +531,11 @@ private:
         write_csv();
         ++queue_pos_;
         if (queue_pos_ < queue_.size()) begin_test();
-        else { phase_ = Phase::Idle; status("done " + run_dir_.filename().string()); }
+        else {
+            restore_camera();
+            phase_ = Phase::Idle;
+            status("done " + run_dir_.filename().string());
+        }
     }
 
     // Place car and ball. Velocities only when `with_vel` (at "go").

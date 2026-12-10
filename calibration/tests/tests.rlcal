@@ -339,3 +339,154 @@ test aerial_pitch_yaw
   seg 0.8 boost pitch -1
   seg 2.0
 end
+
+# ---------------------------------------------------------------- settings sweeps
+# The same drives with one camera setting changed, to see how each setting
+# enters the camera's behaviour. The player's settings are restored after.
+
+test sweep_accel_stiffness_0
+  camera stiffness 0
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_accel_stiffness_02
+  camera stiffness 0.2
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_accel_stiffness_07
+  camera stiffness 0.7
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_accel_stiffness_1
+  camera stiffness 1
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_accel_distance_200
+  camera distance 200
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_accel_distance_350
+  camera distance 350
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_accel_height_50
+  camera height 50
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_accel_height_150
+  camera height 150
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_accel_angle_m12
+  camera angle -12
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_accel_angle_0
+  camera angle 0
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_accel_fov_90
+  camera fov 90
+  car 0 -4600 17 rot 0 90 0
+  seg 2.0 throttle 1
+  seg 2.0 throttle 1 boost
+  seg 1.0
+  seg 2.0 throttle -1
+end
+
+test sweep_circle_stiffness_0
+  camera stiffness 0
+  car 0 0 17 rot 0 0 0
+  seg 1.0 throttle 1 boost
+  seg 6.0 throttle 1 steer -1 boost
+end
+
+test sweep_wall_stiffness_0
+  camera stiffness 0
+  car -1000 0 17 rot 0 0 0
+  seg 5.0 throttle 1 boost aim 4096 0 1800
+end
+
+test sweep_circle_stiffness_1
+  camera stiffness 1
+  car 0 0 17 rot 0 0 0
+  seg 1.0 throttle 1 boost
+  seg 6.0 throttle 1 steer -1 boost
+end
+
+test sweep_wall_stiffness_1
+  camera stiffness 1
+  car -1000 0 17 rot 0 0 0
+  seg 5.0 throttle 1 boost aim 4096 0 1800
+end
+
+test sweep_ballcam_transition_1
+  camera transition_speed 1
+  car 0 -1500 17 rot 0 0 0
+  ball 0 0 93
+  seg 1.0 throttle 1 steer -0.6
+  seg 2.0 throttle 1 steer -0.6 ballcam on
+  seg 2.0 throttle 1 steer -0.6 ballcam off
+  seg 2.0 throttle 1 steer -0.6 ballcam on
+  seg 2.0 throttle 1 steer -0.6 ballcam off
+end
+
+test sweep_ballcam_transition_3
+  camera transition_speed 3
+  car 0 -1500 17 rot 0 0 0
+  ball 0 0 93
+  seg 1.0 throttle 1 steer -0.6
+  seg 2.0 throttle 1 steer -0.6 ballcam on
+  seg 2.0 throttle 1 steer -0.6 ballcam off
+  seg 2.0 throttle 1 steer -0.6 ballcam on
+  seg 2.0 throttle 1 steer -0.6 ballcam off
+end

@@ -8,7 +8,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 
 set(BAKKESMOD_SDK "$ENV{HOME}/.cache/bakkesmodsdk" CACHE PATH "BakkesModSDK checkout (cloned by build.sh)")
 
-add_library(RLCal SHARED src/RLCal.cpp)
+add_library(RLCal SHARED src/RLCal.cpp src/Reflect.cpp)
 target_include_directories(RLCal PRIVATE "${BAKKESMOD_SDK}/include")
 target_link_libraries(RLCal PRIVATE "${BAKKESMOD_SDK}/lib/pluginsdk.lib")
 target_compile_definitions(RLCal PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
