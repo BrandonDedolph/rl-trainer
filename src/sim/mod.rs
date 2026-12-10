@@ -3,6 +3,8 @@
 
 pub mod attempts;
 
+use std::time::Duration;
+
 use bevy::prelude::*;
 use rocketsim_rs::{
     cxx::UniquePtr,
@@ -16,7 +18,8 @@ use rl_trainer::{
 
 use crate::{
     Settings,
-    pad::{self, BevyPad},
+    pacing::Pacing,
+    pad::Pads,
     view::{AppMode, ViewSet, ViewState},
 };
 use attempts::Attempts;
@@ -181,16 +184,31 @@ impl Sim {
     }
 }
 
-/// One sim tick. The pad is read here, once per tick (brief §7).
+/// One sim tick. The pad is read here, once per tick (brief §7), right
+/// before the tick uses it.
+#[allow(clippy::too_many_arguments)]
 fn step(
     mut sim: ResMut<Sim>,
     mut attempts: ResMut<Attempts>,
     settings: Res<Settings>,
-    pads: Query<(&Gamepad, Option<&Name>)>,
+    mut pads: ResMut<Pads>,
+    real: Res<Time<Real>>,
+    virt: Res<Time<Virtual>>,
+    fixed: Res<Time<Fixed>>,
+    mut pacing: ResMut<Pacing>,
 ) {
-    let (input, raw) = match pad::active(&pads) {
-        Some(gp) => {
-            let pad = BevyPad(gp);
+    // This tick was due when the fixed clock passed its end; the frame's
+    // clock (`virt`) is ahead of that by the remaining overstep.
+    let since_frame = real.last_update().map_or(Duration::ZERO, |t| t.elapsed());
+    pacing.on_tick(virt.elapsed().saturating_sub(fixed.elapsed()) + since_frame);
+
+    // The freshest input: everything gilrs has up to now.
+    pads.poll();
+    for t in pads.take_presses() {
+        pacing.on_press(t, sim.tick + 1);
+    }
+    let (input, raw) = match pads.active() {
+        Some(pad) => {
             let reset_down = settings.input.reset.pressed(&pad);
             if reset_down && !sim.reset_was_down {
                 attempts.end(End::Reset);
@@ -216,6 +234,7 @@ fn step(
 /// Live: show the sim, between its last two ticks.
 fn publish_view(
     sim: Res<Sim>,
+    settings: Res<Settings>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
     mut view: ResMut<ViewState>,
@@ -227,7 +246,8 @@ fn publish_view(
     }
     view.prev = sim.prev;
     view.curr = sim.curr;
-    // How far we are between the last two ticks.
-    view.alpha = fixed.overstep_fraction();
+    // How far we are between the last two ticks; or the newest tick as is
+    // ([display] interpolate = false).
+    view.alpha = if settings.display.interpolate { fixed.overstep_fraction() } else { 1.0 };
     view.dt = time.delta_secs();
 }

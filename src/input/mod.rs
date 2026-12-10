@@ -1,7 +1,9 @@
 //! Gamepad -> `CarControls`, following Rocket League's controller settings.
 //!
-//! Backend-agnostic: anything implementing [`Pad`] works (gilrs in the `drive`
-//! binary, Bevy's gamepads in the app).
+//! Backend-agnostic: anything implementing [`Pad`] works (gilrs, [`gilrs_pad`],
+//! in both the `drive` binary and the app).
+
+pub mod gilrs_pad;
 
 use rocketsim_rs::sim::CarControls;
 

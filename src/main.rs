@@ -3,12 +3,15 @@
 //! Run from the repo root (needs ./collision_meshes and ./config/controls.toml):
 //!   cargo run --release [-- --replay data/recordings/<file>.rlrec]
 
+mod pacing;
 mod pad;
 mod render;
 mod replay;
 mod sim;
 mod ui;
 mod view;
+
+use std::num::NonZero;
 
 use bevy::{
     prelude::*,
@@ -17,7 +20,7 @@ use bevy::{
 };
 use bevy_egui::EguiPlugin;
 use rl_trainer::{
-    config::{ArenaSettings, AssetSettings, CameraSettings, Config},
+    config::{ArenaSettings, AssetSettings, CameraSettings, Config, DisplaySettings},
     input::InputMap,
     record::InputSettings,
 };
@@ -31,9 +34,22 @@ pub struct Settings {
     pub camera: CameraSettings,
     pub arena: ArenaSettings,
     pub assets: AssetSettings,
+    pub display: DisplaySettings,
     pub dodge_deadzone: f32,
     /// The input settings as recordings store them.
     pub input_settings: InputSettings,
+}
+
+fn present_mode(name: &str) -> Result<PresentMode, String> {
+    Ok(match name.to_ascii_lowercase().replace('-', "_").as_str() {
+        "mailbox" => PresentMode::Mailbox,
+        "immediate" => PresentMode::Immediate,
+        "fifo" => PresentMode::Fifo,
+        "fifo_relaxed" => PresentMode::FifoRelaxed,
+        "auto_vsync" => PresentMode::AutoVsync,
+        "auto_no_vsync" => PresentMode::AutoNoVsync,
+        other => return Err(format!("unknown present_mode {other:?}")),
+    })
 }
 
 /// `--replay <file>`: open this recording at startup.
@@ -47,6 +63,7 @@ fn main() {
         camera: cfg.camera.clone(),
         arena: cfg.arena.clone(),
         assets: cfg.assets.clone(),
+        display: cfg.display.clone(),
         dodge_deadzone: cfg.controls.dodge_deadzone,
         input_settings: InputSettings::from_config(&cfg),
     };
@@ -63,8 +80,9 @@ fn main() {
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "RL Trainer".into(),
-            // Uncapped, no vsync: lowest input-to-display latency (brief §6 M1b).
-            present_mode: PresentMode::AutoNoVsync,
+            // Frame pacing: [display] in config/controls.toml (and `pacing`).
+            present_mode: present_mode(&cfg.display.present_mode).unwrap_or_else(|e| panic!("{CONFIG_PATH}: {e}")),
+            desired_maximum_frame_latency: NonZero::new(cfg.display.max_frame_latency.clamp(1, 3)),
             ..default()
         }),
         ..default()
@@ -77,7 +95,7 @@ fn main() {
     })
     .add_plugins(EguiPlugin::default())
     .insert_resource(settings)
-    .add_plugins((view::ViewPlugin, pad::PadPlugin, sim::SimPlugin, render::RenderPlugin))
+    .add_plugins((view::ViewPlugin, pacing::PacingPlugin, pad::PadPlugin, sim::SimPlugin, render::RenderPlugin))
     .add_plugins((replay::ReplayPlugin, ui::HudPlugin, ui::ReplayUiPlugin));
     if let Some(path) = startup_replay {
         app.insert_resource(StartupReplay(path)).add_systems(Startup, open_startup_replay);
@@ -87,4 +105,16 @@ fn main() {
 
 fn open_startup_replay(path: Res<StartupReplay>, mut open: MessageWriter<replay::OpenReplay>) {
     open.write(replay::OpenReplay(replay::Source::File(path.0.clone())));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn present_mode_names() {
+        assert_eq!(present_mode("mailbox"), Ok(PresentMode::Mailbox));
+        assert_eq!(present_mode("Auto-No-Vsync"), Ok(PresentMode::AutoNoVsync));
+        assert!(present_mode("vsync please").is_err());
+    }
 }
