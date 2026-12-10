@@ -1,8 +1,10 @@
-//! Placeholder rendering: the arena from the user's collision meshes (floor
-//! opaque; walls, ramps, goals and ceiling see-through, `[arena]` in config),
-//! flat-shaded, plus a box car and a sphere ball. Real models come later via
-//! UModel (brief §5).
+//! Rendering. With the models extracted from the user's install (`assets`,
+//! `scripts/extract_assets.sh`) it draws the real Octane, ball and arena;
+//! without them, placeholders: the arena from the user's collision meshes
+//! (floor opaque; walls, ramps, goals and ceiling see-through, `[arena]` in
+//! config), flat-shaded, plus a box car and a sphere ball.
 
+pub mod assets;
 pub mod camera;
 
 use std::{fs, io, path::Path};
@@ -33,9 +35,21 @@ pub struct RenderPlugin;
 
 impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(camera::RlCameraPlugin)
-            .add_systems(Startup, (spawn_lights, spawn_arena, spawn_car_and_ball))
-            .add_systems(Update, (interpolate, draw_field_lines).after(ViewSet).before(camera::CameraSet));
+        use assets::{RealArena, RealBall, RealCar};
+        app.add_plugins((camera::RlCameraPlugin, assets::GameAssetsPlugin))
+            .add_systems(
+                Startup,
+                (
+                    spawn_lights,
+                    spawn_arena.run_if(not(resource_exists::<RealArena>)),
+                    spawn_car.run_if(not(resource_exists::<RealCar>)),
+                    spawn_ball.run_if(not(resource_exists::<RealBall>)),
+                ),
+            )
+            .add_systems(
+                Update,
+                (interpolate, draw_field_lines.run_if(not(resource_exists::<RealArena>))).after(ViewSet).before(camera::CameraSet),
+            );
     }
 }
 
@@ -303,7 +317,7 @@ fn draw_field_lines(mut gizmos: Gizmos) {
     }
 }
 
-fn spawn_car_and_ball(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+fn spawn_car(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     // Octane hitbox. RocketSim gives (length, width, height); Bevy local is (forward, up, right).
     let cfg = CarConfig::octane();
     let size = Vec3::new(cfg.hitbox_size.x, cfg.hitbox_size.z, cfg.hitbox_size.y);
@@ -334,7 +348,9 @@ fn spawn_car_and_ball(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, 
                 Transform::from_translation(offset + Vec3::new(-size.x * 0.1, size.y / 2.0 + 2.0, 0.0)),
             ));
         });
+}
 
+fn spawn_ball(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let ball_mat = materials.add(StandardMaterial { base_color: Color::srgb(0.85, 0.85, 0.85), ..default() });
     let marker_mat = materials.add(StandardMaterial { base_color: Color::from(css::RED), ..default() });
     commands

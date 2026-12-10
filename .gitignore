@@ -19,3 +19,14 @@
 
 # Calibration plugin build output
 /calibration/plugin/build/
+
+# A symlink to the main checkout's collision meshes (worktrees) isn't a directory
+/collision_meshes
+# UModel source and binary built by tools/umodel/build.sh (MIT, not vendored)
+/tools/umodel/src/
+/tools/umodel/umodel
+# Extracted game models (scripts/extract_assets.sh) live under /data/ (above)
+*.glb
+*.psk
+*.pskx
+__pycache__/

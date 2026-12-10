@@ -11,6 +11,25 @@ pub struct Config {
     pub camera: CameraSettings,
     #[serde(default)]
     pub arena: ArenaSettings,
+    #[serde(default)]
+    pub assets: AssetSettings,
+}
+
+/// Where the models extracted from the user's own Rocket League install live
+/// (`scripts/extract_assets.sh`). Missing files fall back to placeholders.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct AssetSettings {
+    /// Folder holding arena.glb, octane.glb, wheel.glb, ball.glb, car.json.
+    pub path: String,
+    /// Draw the stands around the field (false = just the field).
+    pub stadium: bool,
+}
+
+impl Default for AssetSettings {
+    fn default() -> Self {
+        Self { path: "data/assets".into(), stadium: true }
+    }
 }
 
 /// How the arena is drawn. The floor is always opaque; walls, ramps, goals

@@ -1,0 +1,136 @@
+diff -ru a/UmodelTool/Main.cpp b/UmodelTool/Main.cpp
+--- a/UmodelTool/Main.cpp	2026-12-09 23:44:08.394606968 -0600
++++ b/UmodelTool/Main.cpp	2026-12-09 23:44:08.397868173 -0600
+@@ -367,6 +367,7 @@
+ 			"    -list           list contents of package\n"
+ 			"    -export         export specified object or whole package\n"
+ 			"    -save           save specified packages\n"
++			"    -rawexports     write name/import/export tables and raw export data (rl-trainer)\n"
+ 			"\n"
+ 			"Help information:\n"
+ 			"    -help           display this help page\n"
+@@ -791,6 +792,7 @@
+ 		CMD_List,
+ 		CMD_Export,
+ 		CMD_Save,
++		CMD_RawExports,
+ 	};
+ 
+ 	static byte mainCmd = CMD_View;
+@@ -818,6 +820,7 @@
+ 			OPT_VALUE("save",    mainCmd, CMD_Save)
+ 			OPT_VALUE("pkginfo", mainCmd, CMD_PkgInfo)
+ 			OPT_VALUE("list",    mainCmd, CMD_List)
++			OPT_VALUE("rawexports", mainCmd, CMD_RawExports)
+ #if VSTUDIO_INTEGRATION
+ 			OPT_BOOL ("debug",   GUseDebugger)
+ #endif
+@@ -1159,6 +1162,60 @@
+ 		}
+ 		unguard;
+ 		return 0;
++	}
++
++	if (mainCmd == CMD_RawExports)
++	{
++		// rl-trainer: write each package's name, import and export tables as TSV,
++		// plus every export's serialized bytes (decrypted and decompressed) into
++		// exports.bin, so a script can read actor properties umodel has no class for.
++		guard(RawExports);
++		for (int packageIndex = 0; packageIndex < Packages.Num(); packageIndex++)
++		{
++			UnPackage* Package = Packages[packageIndex];
++			char Dir[1024], Path[1100];
++			appSprintf(ARRAY_ARG(Dir), "%s/%s", *GSettings.Export.ExportPath, Package->Name);
++			appSprintf(ARRAY_ARG(Path), "%s/names.tsv", Dir);
++			appMakeDirectoryForFile(Path);
++			FILE* f = fopen(Path, "w");
++			for (int i = 0; i < Package->Summary.NameCount; i++)
++				fprintf(f, "%d\t%s\n", i, Package->NameTable[i]);
++			fclose(f);
++			appSprintf(ARRAY_ARG(Path), "%s/imports.tsv", Dir);
++			f = fopen(Path, "w");
++			for (int i = 0; i < Package->Summary.ImportCount; i++)
++			{
++				const FObjectImport& Imp = Package->ImportTable[i];
++				fprintf(f, "%d\t%s\t%s\t%d\n", -i-1, *Imp.ClassName, *Imp.ObjectName, Imp.PackageIndex);
++			}
++			fclose(f);
++			appSprintf(ARRAY_ARG(Path), "%s/exports.bin", Dir);
++			FILE* bin = fopen(Path, "wb");
++			appSprintf(ARRAY_ARG(Path), "%s/exports.tsv", Dir);
++			f = fopen(Path, "w");
++			long Offset = 0;
++			TArray<byte> Buf;
++			for (int i = 0; i < Package->Summary.ExportCount; i++)
++			{
++				const FObjectExport& Exp = Package->ExportTable[i];
++				int Size = Exp.SerialSize > 0 ? Exp.SerialSize : 0;
++				if (Size)
++				{
++					Buf.SetNumUninitialized(Size);
++					Package->SetupReader(i);
++					Package->Serialize(Buf.GetData(), Size);
++					fwrite(Buf.GetData(), Size, 1, bin);
++				}
++				fprintf(f, "%d\t%s\t%s\t%d\t%ld\t%d\n", i + 1, Package->GetClassNameFor(Exp), *Exp.ObjectName,
++					Exp.PackageIndex, Offset, Size);
++				Offset += Size;
++			}
++			fclose(f);
++			fclose(bin);
++			appPrintf("Wrote %d exports of %s to %s\n", Package->Summary.ExportCount, Package->Name, Dir);
++		}
++		unguard;
++		return 0;
+ 	}
+ 
+ 	if (mainCmd == CMD_Save)
+diff -ru a/Unreal/UnrealPackage/UnPackageReader.cpp b/Unreal/UnrealPackage/UnPackageReader.cpp
+--- a/Unreal/UnrealPackage/UnPackageReader.cpp	2026-12-09 23:44:08.396568253 -0600
++++ b/Unreal/UnrealPackage/UnPackageReader.cpp	2026-12-09 23:44:08.399407485 -0600
+@@ -538,7 +538,43 @@
+ 		RocketReader->Seek(RocketReader->EncryptionStart + CompressedChunkInfoOffset);
+ 
+ 		TArray<FCompressedChunk> Chunks;
+-		*RocketReader << Chunks;
++		// rl-trainer: since ~2025 each chunk entry carries 12 more (zero) bytes after
++		// the usual {int64, int32, int64, int32}. Try that 36-byte layout first and
++		// keep it only if the chunks are contiguous; otherwise read the old layout.
++		{
++			int32 NumChunks;
++			*RocketReader << NumChunks;
++			bool bValid = NumChunks > 0 && NumChunks < 65536;
++			if (bValid)
++			{
++				Chunks.Empty(NumChunks);
++				for (int i = 0; i < NumChunks; i++)
++				{
++					int64 UncompressedOffset64, CompressedOffset64;
++					int32 Extra[3];
++					FCompressedChunk* C = new (Chunks) FCompressedChunk;
++					*RocketReader << UncompressedOffset64 << C->UncompressedSize << CompressedOffset64 << C->CompressedSize;
++					RocketReader->Serialize(Extra, sizeof(Extra));
++					C->UncompressedOffset = (int)UncompressedOffset64;
++					C->CompressedOffset = (int)CompressedOffset64;
++					if (C->UncompressedSize <= 0 || C->CompressedSize <= 0) bValid = false;
++					if (i > 0)
++					{
++						const FCompressedChunk& P = Chunks[i - 1];
++						if (C->UncompressedOffset != P.UncompressedOffset + P.UncompressedSize ||
++							C->CompressedOffset != P.CompressedOffset + P.CompressedSize)
++							bValid = false;
++					}
++					if (!bValid) break;
++				}
++			}
++			if (!bValid)
++			{
++				Chunks.Empty();
++				RocketReader->Seek(RocketReader->EncryptionStart + CompressedChunkInfoOffset);
++				*RocketReader << Chunks;
++			}
++		}
+ 
+ 		Loader = new FUE3ArchiveReader(RocketReader, COMPRESS_ZLIB, Chunks);
+ 		Loader->SetupFrom(*this);

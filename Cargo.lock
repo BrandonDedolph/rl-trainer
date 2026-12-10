@@ -4093,6 +4093,7 @@ dependencies = [
  "postcard",
  "rocketsim_rs",
  "serde",
+ "serde_json",
  "toml",
 ]
 
