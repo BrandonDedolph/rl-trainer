@@ -11,11 +11,25 @@
 #     settle SECONDS                                      # hold still so the camera settles
 #     seg SECONDS [throttle T] [steer S] [pitch P] [yaw Y] [roll R]
 #                 [boost] [jump] [handbrake] [aim X Y Z | aim ball] [gain K]
-#                 [ballcam on|off]
+#                 [ballcam on|off] [setboost N]
+#     seg TICKSt ...                                      # e.g. `seg 12t`: 12 physics ticks
+#     boost N                                             # track boost from N (0-100)
+#     carflags [jumped] [doublejumped]                    # set at go
+#     car2 X Y Z [rot P Y R] [vel X Y Z] [angvel X Y Z]   # a second car (spawned bot)
+#     car2input [throttle T] [steer S] [boost] [handbrake]  # its constant input
 #   end
 #
 # `aim` steers toward a world point using the car's own frame, so it keeps
 # working on walls and the ceiling. The ball defaults to a far corner.
+#
+# Segment lengths in seconds end on game time, which only advances once per
+# rendered frame, so they can land a tick early or late. A length in ticks
+# (`12t`) counts physics ticks exactly; use it wherever the tick matters.
+# Without `boost` the recorder refills boost every tick (pads then never
+# matter). With `boost N` it holds N during the settle, resets every pad at
+# go and leaves boost to the game; `setboost N` sets it when a segment starts.
+# `car2` spawns a bot Octane the first time it's needed and removes it when
+# the next test doesn't use one.
 
 # ---------------------------------------------------------------- driving
 
