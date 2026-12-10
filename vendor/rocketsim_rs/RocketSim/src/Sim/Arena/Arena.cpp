@@ -691,13 +691,12 @@ void Arena::Step(int ticksToSimulate) {
 
 		_bulletWorld.setWorldUserInfo(this);
 
-		{ // Ball zero-vel sleeping
-			if (ball->_rigidBody.m_linearVelocity.length2() == 0 && ball->_rigidBody.m_angularVelocity.length2() == 0) {
-				ball->_rigidBody.setActivationState(ISLAND_SLEEPING);
-			} else {
-				ball->_rigidBody.setActivationState(ACTIVE_TAG);
-			}
-		}
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #32): Rocket League
+		// doesn't freeze a ball at zero velocity: one placed at rest in the air
+		// falls on the next tick, and one at rest on the floor gets gravity on
+		// the tick a car hits it. RocketSim put it to sleep (no gravity, no
+		// floor contact) whenever its velocity was exactly zero.
+		ball->_rigidBody.setActivationState(ACTIVE_TAG);
 
 		bool ballOnly = _cars.empty();
 

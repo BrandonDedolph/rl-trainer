@@ -312,3 +312,37 @@ fn hitbox_full_size_for_ball_contact() {
         assert_eq!(arena.pin_mut().get_car(id).ball_hit_info.is_valid, want, "gap {gap}");
     }
 }
+
+/// #32: a ball at rest isn't frozen. Placed in the air with zero velocity it
+/// falls on the next tick (recorded: every RLCal test's first row, e.g.
+/// ballhit_drop_on_roof: z 500 -> 499.95, vz -5.411); at rest on the floor
+/// and hit by a car it gets that tick's gravity (ballhit_drive_1000, row 268
+/// -> 269: game (0, 1716.67, 506.75); stock RocketSim, which slept the ball,
+/// (0, 1715.4, 510.3)).
+#[test]
+fn ball_at_rest_is_not_frozen() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+
+    arena.pin_mut().set_ball(BallState { pos: Vec3::new(0.0, -2986.0, 500.0), ..Default::default() });
+    arena.pin_mut().step(1);
+    let b = arena.pin_mut().get_ball();
+    assert!((b.vel.z + 5.4167).abs() < 0.01, "air: vz {}", b.vel.z);
+
+    // The car drives a few ticks away from the ball first (suspension and
+    // ball-floor contact as in a recording), then from the recorded row.
+    let row: Row = ([0.0, -1659.2, 17.0], [-0.0033691, 0.0033744, 0.7071015, 0.707096], [0.0, 1288.2909, 0.371], [-0.00021, 0.0, 0.0]);
+    let away: Row = ([0.0, -2659.2, 17.0], row.1, row.2, row.3);
+    let throttle = CarControls { throttle: 1.0, ..Default::default() };
+    for _ in 0..4 {
+        arena.pin_mut().set_ball(BallState { pos: Vec3::new(0.0, -1500.0, 93.0), ..Default::default() });
+        step_from_row(&mut arena, id, &away, throttle);
+    }
+    arena.pin_mut().set_ball(BallState { pos: Vec3::new(0.0, -1500.0, 93.0), ..Default::default() });
+    step_from_row(&mut arena, id, &row, throttle);
+    let b = arena.pin_mut().get_ball();
+    assert!(dist(b.vel, [0.0, 1716.67, 506.75]) < 0.2, "hit: {:?}", b.vel);
+}

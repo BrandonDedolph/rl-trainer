@@ -488,3 +488,41 @@ open-loop position rms `ballhit_rest_on_car` 17.8 → 125, `ballhit_dribble_carr
 `tests/rocketsim_patches.rs`: `hitbox_full_size_for_ball_contact` (ball
 1.85 and 1.90 uu above the roof touches, 1.91 doesn't; stock RocketSim
 touches only below 1.838).
+
+## #32 A ball at rest isn't frozen
+
+**Files:** `RocketSim/src/Sim/Arena/Arena.cpp` (`Step`).
+
+**Change:** `Arena::Step` put the ball to sleep (`ISLAND_SLEEPING`: no
+gravity, no contact with the static world) on every tick it started with
+exactly zero linear and angular velocity. Now the ball is always active.
+
+**Why:**
+
+- Every RLCal test places the ball with zero velocity; on the next row it
+  has fallen one tick (`ballhit_drop_on_roof`: z 500 → 499.95, vz −5.411).
+  Asleep it would have hovered.
+- The ball tests that hit a ball at rest on the floor (all driving, boost,
+  dodge and jump hits) were all off by the same amount whatever the speed:
+  ball (−1.4, +3.6) uu/s along the contact's tangent, car (+0.23, +0.30)
+  (finding 3, "4 uu/s too much vz, car vy 0.23 too high", at 500–2200
+  uu/s). That is the tick's gravity on the ball, which the sleeping ball
+  didn't get, redistributed by the contact. `ballhit_dodge_front` tick 264,
+  where the car lands its dodge on top of the ball: ball vz 3.1 → 19.3,
+  game 19.2 (finding 2).
+
+| one-step ball error on the hit tick | after #31 | #32 |
+|---|---|---|
+| `ballhit_drive_500` / `1000` / `1400` | 3.8 / 3.8 / 3.8 uu/s | 0.02 / 0.01 / 0.01 |
+| `ballhit_boost_2200` / `_from_rest` | 3.5 / 3.8 | 0.13 / 0.01 |
+| `ballhit_dodge_front` / `_diag` | 16.2 / 2.6 (touch rms) | 0.10 / 0.06 |
+| `ballhit_jump_late` (car in the air) | 7.2 | 0.01 |
+| car one-step on the hit tick, `ballhit_drive_1000` | 0.37 | 0.00 |
+
+Ball touch-tick rms over the 7 driving/boost tests 1.89–2.78 → 0.01–0.13;
+ball open-loop position rms 2.4–4.5 → 0.6–2.8 uu. Ball-only tests and the
+car suite unchanged (207 tests: dv 0.881, dav 0.0187, end pos median 0.40,
+mean 7.2, open median 0.10).
+
+`tests/rocketsim_patches.rs`: `ball_at_rest_is_not_frozen` (stock RocketSim:
+vz 0 after a tick in the air).
