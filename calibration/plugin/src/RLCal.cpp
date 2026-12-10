@@ -23,6 +23,7 @@
 #include "bakkesmod/wrappers/GameObject/BallWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CameraWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarComponent/BoostWrapper.h"
+#include "bakkesmod/wrappers/GameObject/CarComponent/JumpComponentWrapper.h"
 #include "bakkesmod/wrappers/GameObject/CarWrapper.h"
 #include "bakkesmod/wrappers/GameObject/PriWrapper.h"
 #include "bakkesmod/wrappers/PlayerControllerWrapper.h"
@@ -35,6 +36,7 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -308,6 +310,11 @@ public:
                 gameWrapper->Execute([this, args](GameWrapper*) { reflect_dump(args); });
             },
             "Dump the camera's Unreal reflection data to data/rlcal/reflect.txt", PERMISSION_ALL);
+        cvarManager->registerNotifier("rlcal_script",
+            [this](std::vector<std::string> args) {
+                gameWrapper->Execute([this, args](GameWrapper*) { script_dump(args); });
+            },
+            "Dump UnrealScript bytecode of classes (and their supers) plus object/name tables", PERMISSION_ALL);
         cvarManager->registerNotifier("rlcal_list",
             [this](std::vector<std::string>) {
                 std::string err;
@@ -391,6 +398,95 @@ private:
         return ok;
     }
 
+    // Offset of a named property on an object's class (and supers), cached
+    // per class. -1 when absent or reflection isn't ready.
+    std::map<std::pair<uintptr_t, std::string>, int> offsets_;
+    int off(uintptr_t obj, const char* name) {
+        if (!refl_ready_ || !obj) return -1;
+        uintptr_t cls = refl_.obj_class(obj);
+        auto key = std::make_pair(cls, std::string(name));
+        if (auto it = offsets_.find(key); it != offsets_.end()) return it->second;
+        int o = -1;
+        for (const auto& p : refl_.properties(cls))
+            if (p.name == name) { o = p.offset; break; }
+        offsets_[key] = o;
+        return o;
+    }
+    uintptr_t ptr_at(uintptr_t obj, const char* name) {
+        int o = off(obj, name);
+        return o < 0 ? 0 : reflect::read<uintptr_t>(obj + o).value_or(0);
+    }
+    template <int N>
+    void floats_at(std::string& row, uintptr_t base, int o) {
+        char b[32];
+        for (int i = 0; i < N; ++i) {
+            float v = (o < 0 || !base) ? NAN : reflect::read<float>(base + o + 4 * i).value_or(NAN);
+            std::snprintf(b, sizeof b, ",%.5g", v);
+            row += b;
+        }
+    }
+    template <int N>
+    void ints_at(std::string& row, uintptr_t base, int o) {
+        char b[32];
+        for (int i = 0; i < N; ++i) {
+            if (o < 0 || !base) { row += ",nan"; continue; }
+            std::snprintf(b, sizeof b, ",%d", reflect::read<int32_t>(base + o + 4 * i).value_or(0));
+            row += b;
+        }
+    }
+
+    static constexpr const char* kInternalsHeader =
+        ",gn_x,gn_y,gn_z,supersonic,jump_active,chassis_pitch,chassis_yaw,chassis_roll"
+        ",st_blend,st_gn_x,st_gn_y,st_gn_z,st_focus_x,st_focus_y,st_focus_z"
+        ",st_foff_x,st_foff_y,st_foff_z,st_dist,st_rg_pitch,st_rg_yaw,st_rg_roll,st_rw_pitch,st_rw_yaw,st_rw_roll"
+        ",pre_focus_x,pre_focus_y,pre_focus_z,pre_pitch,pre_yaw,pre_roll,pre_dist,pre_fov,pre_x,pre_y,pre_z"
+        ",post_focus_x,post_focus_y,post_focus_z,post_pitch,post_yaw,post_roll,post_dist,post_fov,post_x,post_y,post_z"
+        ",trans_remaining,dt";
+
+    // Inputs the camera reads from the car and the camera's own state, read
+    // by reflection. Columns follow kInternalsHeader; nan where unavailable.
+    std::string internals(CarWrapper& car, CameraWrapper& cam) {
+        std::string row;
+        char b[128];
+        Vector gn = car.GetGroundNormal();
+        JumpComponentWrapper jump = car.GetJumpComponent();
+        std::snprintf(b, sizeof b, ",%.5f,%.5f,%.5f,%d,%d", gn.X, gn.Y, gn.Z, car.GetbSuperSonic() ? 1 : 0,
+                      (!jump.IsNull() && jump.GetbActive()) ? 1 : 0);
+        row += b;
+        if (!refl_ready_) {
+            std::ostringstream ignore;
+            ensure_reflect(ignore);
+        }
+        uintptr_t c = car.memory_address;
+        uintptr_t spring = ptr_at(ptr_at(c, "CarMesh"), "ChassisSpringControl");
+        ints_at<3>(row, spring, off(spring, "BoneRotation"));
+
+        uintptr_t camo = cam.memory_address;
+        uintptr_t blender = ptr_at(camo, "Blender");
+        uintptr_t st = ptr_at(blender, "CameraState");
+        bool car_state = st && off(st, "FocusInterp") >= 0;
+        uintptr_t sb = car_state ? st : 0;
+        floats_at<1>(row, sb, off(sb, "AirGroundBlend"));
+        floats_at<3>(row, sb, off(sb, "GroundNormal"));
+        int fi = off(sb, "FocusInterp"), fo = off(sb, "FocusOffsetInterp"), di = off(sb, "DistanceInterp");
+        floats_at<3>(row, sb, fi < 0 ? -1 : fi + 8);  // InterpVector.Location
+        floats_at<3>(row, sb, fo < 0 ? -1 : fo + 8);
+        floats_at<1>(row, sb, di < 0 ? -1 : di + 8);
+        ints_at<3>(row, sb, off(sb, "InterpRotationGround"));
+        ints_at<3>(row, sb, off(sb, "InterpRotationWall"));
+        for (const char* pov : {"PreProcessPOV", "PostProcessPOV"}) {  // Camera_X.CameraOrientation
+            int o = off(camo, pov);
+            floats_at<3>(row, camo, o);
+            ints_at<3>(row, camo, o < 0 ? -1 : o + 0xc);
+            floats_at<5>(row, camo, o < 0 ? -1 : o + 0x18);
+        }
+        int tr = off(blender, "Transition");
+        floats_at<1>(row, blender, tr < 0 ? -1 : tr + 0x18);  // CameraTransition.RemainingTime
+        uintptr_t wi = car.GetWorldInfo().memory_address;
+        floats_at<1>(row, wi, off(wi, "DeltaSeconds"));  // the frame's DeltaTime
+        return row;
+    }
+
     void dump_object(std::ostream& out, uintptr_t obj) {
         out << "\n=== " << refl_.full_name(obj) << " [" << refl_.class_name(obj) << "] @ 0x" << std::hex
             << obj << std::dec << "\n";
@@ -470,6 +566,84 @@ private:
         }
         out.flush();
         status("reflect: wrote reflect.txt");
+    }
+
+    // UFunction layout on this build (found from the reflect dump):
+    // Script TArray<uint8> at +0x98, FunctionFlags at +0x130, iNative at +0x138.
+    static constexpr int kScript = 0x98, kFuncFlags = 0x130, kNative = 0x138;
+
+    // rlcal_script <ClassName>...: bytecode of every function in those
+    // classes and their supers, plus the object and name tables to resolve
+    // pointers and names inside the bytecode offline.
+    void script_dump(const std::vector<std::string>& args) {
+        std::ofstream log(data_dir() / "script_log.txt", std::ios::trunc);
+        if (!ensure_reflect(log)) { status("script: reflect failed"); return; }
+        const auto& L = refl_.layout();
+        fs::path dir = data_dir() / "script";
+        fs::create_directories(dir);
+
+        // Object table.
+        {
+            std::ofstream o(dir / "objects.tsv", std::ios::trunc);
+            o << "index\taddr\tclass\tname\tnative\tflags\n";
+            int n = refl_.object_count();
+            for (int i = 0; i < n; ++i) {
+                uintptr_t ob = refl_.object_at(i);
+                if (!ob || !reflect::readable(ob, 0x60)) continue;
+                std::string cls = refl_.class_name(ob);
+                o << i << "\t" << std::hex << ob << std::dec << "\t" << cls << "\t" << refl_.full_name(ob);
+                if (cls == "Function") {
+                    o << "\t" << reflect::read<uint16_t>(ob + kNative).value_or(0) << "\t" << std::hex
+                      << reflect::read<uint64_t>(ob + kFuncFlags).value_or(0) << std::dec;
+                } else if (cls.size() > 8 && cls.compare(cls.size() - 8, 8, "Property") == 0) {
+                    o << "\t\t\toffset=" << reflect::read<int32_t>(ob + L.prop_offset).value_or(-1);
+                }
+                o << "\n";
+            }
+        }
+        // Name table.
+        {
+            std::ofstream o(dir / "names.tsv", std::ios::trunc);
+            for (int i = 0; i < 2'000'000; ++i) {
+                std::string nm = refl_.name(i);
+                if (nm.empty() && i > 200000) break;
+                o << i << "\t" << nm << "\n";
+            }
+        }
+        // Bytecode.
+        std::ofstream o(dir / "functions.txt", std::ios::trunc);
+        std::set<uintptr_t> done;
+        for (size_t a = 1; a < args.size(); ++a) {
+            for (uintptr_t cls : refl_.find_objects(args[a], 100000)) {
+                if (refl_.class_name(cls) != "Class" || refl_.obj_name(cls) != args[a]) continue;
+                for (uintptr_t c = cls; c && refl_.is_object(c) && !done.count(c);
+                     c = reflect::read<uintptr_t>(c + L.struct_super).value_or(0)) {
+                    done.insert(c);
+                    for (uintptr_t f : refl_.children(c)) {
+                        std::string fc = refl_.class_name(f);
+                        if (fc != "Function" && fc != "State") continue;
+                        uintptr_t data = reflect::read<uintptr_t>(f + kScript).value_or(0);
+                        int32_t len = reflect::read<int32_t>(f + kScript + 8).value_or(0);
+                        o << "FUNCTION " << std::hex << f << std::dec << " " << refl_.full_name(f)
+                          << " native=" << reflect::read<uint16_t>(f + kNative).value_or(0) << " flags=" << std::hex
+                          << reflect::read<uint64_t>(f + kFuncFlags).value_or(0) << std::dec << " len=" << len << "\n";
+                        for (uintptr_t p : refl_.children(f)) {
+                            o << "  LOCAL " << std::hex << p << std::dec << " " << refl_.obj_name(p) << " "
+                              << refl_.class_name(p) << " offset="
+                              << reflect::read<int32_t>(p + L.prop_offset).value_or(-1) << "\n";
+                        }
+                        o << "  CODE ";
+                        if (len > 0 && len < 1'000'000 && reflect::readable(data, len)) {
+                            const auto* b = reinterpret_cast<const uint8_t*>(data);
+                            char hx[3];
+                            for (int32_t i = 0; i < len; ++i) { std::snprintf(hx, 3, "%02x", b[i]); o << hx; }
+                        }
+                        o << "\n";
+                    }
+                }
+            }
+        }
+        status("script: wrote " + dir.string());
     }
 
     void apply_camera_overrides() {
@@ -697,7 +871,9 @@ private:
             bl.X, bl.Y, bl.Z, bv.X, bv.Y, bv.Z,
             in.Throttle, in.Steer, in.Pitch, in.Yaw, in.Roll,
             static_cast<int>(in.ActivateBoost), static_cast<int>(in.Jump), static_cast<int>(in.Handbrake));
-        rows_ += buf;
+        std::string line(buf);
+        line.pop_back();  // newline
+        rows_ += line + internals(car, cam) + "\n";
     }
 
     // Metadata as '#' comment lines, then the column header.
@@ -717,7 +893,8 @@ private:
              "car_x,car_y,car_z,car_pitch,car_yaw,car_roll,car_vx,car_vy,car_vz,car_avx,car_avy,car_avz,"
              "wheels,on_ground,on_wall,"
              "ball_x,ball_y,ball_z,ball_vx,ball_vy,ball_vz,"
-             "in_throttle,in_steer,in_pitch,in_yaw,in_roll,in_boost,in_jump,in_handbrake\n";
+             "in_throttle,in_steer,in_pitch,in_yaw,in_roll,in_boost,in_jump,in_handbrake"
+          << kInternalsHeader << "\n";
         rows_ = h.str() + rows_;
     }
 
