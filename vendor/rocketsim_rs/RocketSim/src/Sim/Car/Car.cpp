@@ -150,6 +150,9 @@ void Car::_PreTickUpdate(GameMode gameMode, float tickTime, const MutatorConfig&
 	// RLCAL PATCH (#8): Rocket League gates air control and air throttle on the
 	// wheel contact of the previous tick (the wheel forces use this tick's).
 	int airGateWheels = _prevNumWheelsInContact;
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #42): boost accelerates
+	// at the ground rate if any wheel touched last tick (was: 3+ wheels this tick)
+	_boostGroundGate = airGateWheels > 0;
 	_prevNumWheelsInContact = numWheelsInContact;
 	if (airGateWheels < 3) {
 		_UpdateAirTorque(tickTime, mutatorConfig, airGateWheels == 0);
@@ -569,7 +572,7 @@ void Car::_UpdateBoost(float tickTime, const MutatorConfig& mutatorConfig, float
 	if (_internalState.isBoosting) {
 		_internalState.boost = RS_MAX(_internalState.boost - mutatorConfig.boostUsedPerSecond * tickTime, 0);
 		_rigidBody.applyCentralForce(
-			(_internalState.isOnGround ? mutatorConfig.boostAccelGround : mutatorConfig.boostAccelAir) * UU_TO_BT
+			(_boostGroundGate ? mutatorConfig.boostAccelGround : mutatorConfig.boostAccelAir) * UU_TO_BT
 			* GetForwardDir() * CAR_MASS_BT
 		);
 		_internalState.timeSinceBoosted = 0;

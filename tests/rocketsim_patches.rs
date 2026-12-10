@@ -389,3 +389,28 @@ fn auto_roll_needs_touching_body_contact() {
     let err = dist(st.vel, [1604.9409, 111.211, 1225.991]);
     assert!(err < 1.0, "{:?} ({err} uu/s off)", st.vel);
 }
+
+/// #42: boost accelerates at the ground rate (2975/3 uu/s²) when any wheel
+/// touched last tick. Driving along the ceiling's edge on two wheels while
+/// boosting (recorded: ground_parallel_into_wall, ticks 768-769 -> 770, game
+/// velocity (850.28, -1607.76, -91.57)). RocketSim used the air rate
+/// (3175/3) for fewer than three wheels: 0.56 uu/s too fast along the car.
+#[test]
+fn boost_rate_from_last_ticks_wheel_contact() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [Row; 2] = [
+        ([3656.49, -377.90, 2008.4299], [0.9921300, 0.1136337, 0.0501313, -0.0158850], [879.7809, -1666.4409, -47.201], [-0.34641, 0.67061, 5.44791]),
+        ([3663.73, -391.54, 2007.8999], [0.9890830, 0.1395396, 0.0444128, -0.0164623], [868.7709, -1637.3109, -63.221], [-0.27391, 1.06601, 5.38871]),
+    ];
+    for r in &rows {
+        step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: -1.0, boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    assert_eq!(st.wheels_with_contact.iter().filter(|w| **w).count(), 2);
+    let err = dist(st.vel, [850.2809, -1607.761, -91.571]);
+    assert!(err < 0.3, "{:?} ({err} uu/s off)", st.vel);
+}

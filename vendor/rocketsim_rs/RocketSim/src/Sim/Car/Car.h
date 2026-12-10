@@ -211,6 +211,8 @@ private:
 	// RLCAL PATCH (#8): last tick's wheel contact, for the air/ground gates
 	int _prevNumWheelsInContact = 4;
 	bool _prevWheelsHaveWorldContact = true;
+	// RLCAL PATCH (#42): boost acceleration, ground or air, from last tick's wheel contact
+	bool _boostGroundGate = true;
 	void _UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int numWheelsInContact, float forwardSpeed_UU);
 	void _UpdateBoost(float tickTime, const MutatorConfig& mutatorConfig, float forwardSpeed_UU);
 	void _UpdateJump(float tickTime, const MutatorConfig& mutatorConfig, bool jumpPressed);

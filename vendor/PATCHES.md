@@ -698,3 +698,43 @@ segment rms; per tick, the 11 wall tests 0.225 → 0.196 uu/s rms), angular
 
 `tests/rocketsim_patches.rs`: `auto_roll_needs_touching_body_contact`
 (`wall_to_ceiling` ticks 499-503; without the patch 1.34 uu/s off, with it 0.59).
+
+## #42 Boost's ground/air rate from last tick's wheel contact
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_PreTickUpdate`, `_UpdateBoost`), `Car.h`.
+
+**Change:** boosting accelerates at the ground rate (2975/3 uu/s²) when at
+least one wheel touched on the previous tick, else at the air rate (3175/3).
+It was the ground rate only with 3+ wheels on this tick (`isOnGround`). Same
+"last tick's wheels" gate as #8's sticky force and air control.
+
+**Why:** with one or two wheels on a wall or ceiling the game boosts at the
+ground rate: `ground_parallel_into_wall` ticks 742-779 (boosting along the
+ceiling's edge on 1-2 wheels, 2000-2300 uu/s) were 0.57-0.97 uu/s off every
+tick, along the car, = 8.82 − 8.26 uu/s per tick; with the patch 0.06-0.09.
+The transitions pick last tick over this tick: `flip_front_boosting` tick 375
+(first tick off the ground after a jump) gains 8.38 uu/s along the car in the
+game: ground rate (0.03 uu/s off; this tick's wheels: 0.53). `half_flip` tick
+440 (first tick back on one wheel): air rate (0.01 off; this tick's: 0.53).
+
+| boost rate is the ground one when | sum of squares (run 20261209-204625, with #40-#41) | 11 wall tests |
+|---|---|---|
+| 3+ wheels this tick (before) | 8819.7 | 262.6 |
+| 3+ wheels last tick | 8823.7 | 261.9 |
+| 1+ wheels this tick | 8800.2 | 245.2 |
+| **1+ wheels last tick (this patch)** | **8803.3** | **244.3** |
+
+"1+ wheels last tick" is 3.1 worse in total than "this tick" only because of
+`aerial_boost` tick 445, a landing that is 3.8-4.4 uu/s off either way (the
+game loses 4.4 uu/s along the car on that tick for a reason not found yet).
+
+Whole suite (207 tests): one-step velocity error 0.317 → 0.317 uu/s (rms of
+segment rms; per tick, the 11 wall tests 0.196 → 0.189 uu/s rms), angular
+0.0170; final position median/mean 0.40/4.8 → 0.40/5.2 uu, all of it
+`half_flip` (78 → 178 uu open loop; one step it improves, 8235.6 → 8233.1:
+its open loop is decided by the chaotic body contacts in the back-wall corner,
+see the open questions below).
+
+`tests/rocketsim_patches.rs`: `boost_rate_from_last_ticks_wheel_contact`
+(`ground_parallel_into_wall` ticks 768-770, two wheels on the ceiling;
+without the patch 0.59 uu/s off, with it under 0.1).
