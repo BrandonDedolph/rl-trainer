@@ -414,3 +414,29 @@ fn boost_rate_from_last_ticks_wheel_contact() {
     let err = dist(st.vel, [850.2809, -1607.761, -91.571]);
     assert!(err < 0.3, "{:?} ({err} uu/s off)", st.vel);
 }
+
+/// #43: boost stands in for full throttle only if a wheel touched last tick.
+/// Landing flat while boosting with no throttle at 2064 uu/s (recorded:
+/// aerial_boost, ticks 443-444 -> 445, game velocity (0, 2068.64, -449.63)):
+/// the game gains only 4.44 uu/s along the car, the boost's 8.82 minus the
+/// coasting brake on four wheels (4.37). RocketSim counted the boost as
+/// throttle, so no brake (4.38 uu/s off).
+#[test]
+fn boost_throttle_on_landing_tick() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let rows: [Row; 2] = [
+        ([0.0, -807.37, 32.08], [-0.0032504, 0.0032558, 0.7071027, 0.7070960], [0.0, 2055.3909, -509.161], [0.00041, 0.0, 0.0]),
+        ([0.0, -790.17, 27.79], [-0.0032504, 0.0032558, 0.7071027, 0.7070960], [0.0, 2064.2009, -514.6509], [0.00041, 0.0, 0.0]),
+    ];
+    for r in &rows {
+        step_from_row(&mut arena, id, r, CarControls { boost: true, ..Default::default() });
+    }
+    let st = arena.pin_mut().get_car(id);
+    assert_eq!(st.wheels_with_contact.iter().filter(|w| **w).count(), 4);
+    let err = dist(st.vel, [0.0, 2068.6409, -449.631]);
+    assert!(err < 0.3, "{:?} ({err} uu/s off)", st.vel);
+}

@@ -738,3 +738,27 @@ see the open questions below).
 `tests/rocketsim_patches.rs`: `boost_rate_from_last_ticks_wheel_contact`
 (`ground_parallel_into_wall` ticks 768-770, two wheels on the ceiling;
 without the patch 0.59 uu/s off, with it under 0.1).
+
+## #43 Boost counts as throttle only if a wheel touched last tick
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateWheels`).
+
+**Change:** boosting replaces the wheels' throttle with full throttle only if
+a wheel touched on the previous tick (as #42). On the tick a boosting car
+lands with no throttle held, its wheels coast (coasting brake) instead.
+
+**Why:** `aerial_boost` lands flat at 2064 uu/s, boosting, throttle 0 (tick
+445, first tick on four wheels). The game gains 4.44 uu/s along the car:
+the air boost's 8.82 minus 4.37, which is exactly the coasting brake's limit
+on four wheels (the brake clamp 0.15 × BRAKE_TORQUE_AMOUNT, times the
+friction scale mass/3, over one tick: 1.094 uu/s per wheel).
+RocketSim counted the boost as throttle (no brake): 4.38 uu/s off; with the
+patch 0.01. On the next tick (446) the game is back to no brake (8.26 uu/s,
+the ground rate), which RocketSim already matched. With throttle held, or
+boost already on the ground, nothing changes.
+
+Whole suite: only `aerial_boost` changes (one-step sum of squares 19.6 → 0.4,
+final position 3.6 → 2.6 uu). Suite one-step velocity error 0.317 → 0.316 uu/s.
+
+`tests/rocketsim_patches.rs`: `boost_throttle_on_landing_tick`
+(`aerial_boost` ticks 443-445; without the patch 4.38 uu/s off).

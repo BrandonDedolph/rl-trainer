@@ -423,7 +423,10 @@ void Car::_UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int 
 	float realThrottle = controls.throttle;
 	float realBrake = 0;
 
-	if (controls.boost && _internalState.boost > 0)
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #43): boosting counts as
+	// full throttle only if a wheel touched last tick (_prevNumWheelsInContact
+	// is updated after this); on a landing tick the wheels coast.
+	if (controls.boost && _internalState.boost > 0 && _prevNumWheelsInContact > 0)
 		realThrottle = 1;
 
 	{ // Update throttle/brake forces
