@@ -91,6 +91,9 @@ pub struct CarState {
     /// world (not a car or the ball) this tick. `set_car` reads it, with
     /// `wheels_with_contact`, as the previous tick's contact.
     pub wheels_have_world_contact: bool,
+    /// RLCAL PATCH (#55, vendor/PATCHES.md): the wheels (as `wheels_with_contact`)
+    /// whose ray hit the ball this tick. Output only.
+    pub wheels_on_ball: [bool; 4],
 }
 
 unsafe impl cxx::ExternType for CarState {

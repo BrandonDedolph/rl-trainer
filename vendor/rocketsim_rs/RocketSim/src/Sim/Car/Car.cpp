@@ -127,10 +127,14 @@ void Car::_PreTickUpdate(GameMode gameMode, float tickTime, const MutatorConfig&
 
 	// Update wheelsWithContact
 	int numWheelsInContact = 0;
+	int numWheelsOnBall = 0; // RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #53, #55)
 	for (int i = 0; i < _bulletVehicle.m_wheelInfo.size(); i++) {
 		bool inContact = _bulletVehicle.m_wheelInfo[i].m_raycastInfo.m_isInContact;
 		_internalState.wheelsWithContact[i] = inContact;
 		numWheelsInContact += inContact;
+		bool onBall = inContact && btVehicleRL::isBallContact(_bulletVehicle.m_wheelInfo[i]);
+		_internalState.wheelsOnBall[i] = onBall;
+		numWheelsOnBall += onBall;
 	}
 
 	{ // Update isOnGround
@@ -175,8 +179,11 @@ void Car::_PreTickUpdate(GameMode gameMode, float tickTime, const MutatorConfig&
 	}
 	_UpdateFlipTime(tickTime);
 
-	if (controls.throttle && ((numWheelsInContact > 0 && numWheelsInContact < 4) || _internalState.worldContact.hasContact))
-		_UpdateAutoRoll(tickTime, mutatorConfig, numWheelsInContact);
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #53): wheels on the ball
+	// don't start the auto-roll (was: any wheel contact).
+	int autoRollWheels = numWheelsInContact - numWheelsOnBall;
+	if (controls.throttle && ((autoRollWheels > 0 && autoRollWheels < 4) || _internalState.worldContact.hasContact))
+		_UpdateAutoRoll(tickTime, mutatorConfig, autoRollWheels);
 
 	_internalState.worldContact.hasContact = false;
 
@@ -532,7 +539,10 @@ void Car::_UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int 
 					longFriction = 1; // If we aren't powersliding, it's not scaled down
 				}
 
-				bool isContactSticky = realThrottle != 0;
+				// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #52): a wheel on the
+				// ball is never sticky: its friction (engine force included) takes the
+				// non-sticky scale of the contact normal's z with throttle too.
+				bool isContactSticky = realThrottle != 0 && !btVehicleRL::isBallContact(wheel);
 
 				if (isContactSticky) {
 					// Keep current friction values
@@ -756,7 +766,9 @@ void Car::_UpdateAirTorque(float tickTime, const MutatorConfig& mutatorConfig, b
 	// which runs later this tick.
 	bool boostingThisTick = _internalState.boost > 0 &&
 		(controls.boost || (_internalState.isBoosting && _internalState.boostingTime < BOOST_MIN_TIME));
-	if (controls.throttle != 0 && !boostingThisTick)
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #54): no air throttle if a
+	// wheel touched last tick (#42's gate; was: fewer than 3 wheels).
+	if (controls.throttle != 0 && !boostingThisTick && !_boostGroundGate)
 		_rigidBody.applyCentralForce(GetForwardDir() * controls.throttle * THROTTLE_AIR_ACCEL * UU_TO_BT * CAR_MASS_BT);
 }
 
