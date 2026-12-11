@@ -5366,3 +5366,421 @@ test fifty_dodge_vs_drive
   seg 12t throttle 1 jump pitch -1
   seg 100t throttle 1
 end
+
+# ================================================================ air dribble into a flip reset
+# "Can you do aerial dribbles into a reset as a test in RL?" (and "start from
+# flat ground, hit the ball into the air and air dribble into a reset", and
+# "use the reset to flip into the ball and score without the ball hitting
+# the ground"). Open-loop scripts found in RocketSim (this repo's patched
+# vendor/) by `cargo run --release --bin airdribble_search -- <test>
+# --controller`: a feedback controller's per-tick input, run-length encoded
+# into `seg Nt` lines, so RocketSim plays exactly this (the stick on a 0.1
+# grid; the whole air phase is per-tick segments of a few ticks).
+# Predictions are `cargo run --release --bin rlcal_sim -- <test>`; tick N is
+# the Nth scripted tick after go (go = tick 0), as in the section above.
+# `airdribble_search <test> --check <file>` re-scores a script and prints
+# its robustness.
+#
+# Open loop, these are chaotic. Robustness in RocketSim ("margin" below):
+# each segment boundary moved 1 tick early and 1 late (one at a time), and
+# the start moved by up to 1 uu and 1 uu/s on each axis of the car and the
+# ball (64 samples). The timing margin is decent; the start margin is ~0:
+# even 0.1 uu / 0.1 uu/s breaks the reset, since every dribble touch
+# multiplies a start error. So in game expect the run to diverge and maybe
+# miss the reset; score it per tick one-step (teacher-forced), and read the
+# reset/flip flags (wball_n, has_flip, dodging, double_jumped) against what
+# the recorded contact actually was.
+#
+# Two known RocketSim gaps change these predictions (patches in progress;
+# regenerate the comments with rlcal_sim after they land): in game the
+# wheels push the ball (~1.4 uu/s per wheel per tick along the contact, and
+# the first wheel contact counts as a touch), and for ~4 ticks after a dodge
+# the game ignores the stick. The resets here arrive with closing speed and
+# reset on the first or second wheel-contact tick (like reset_3w_1t /
+# reset_4w_1t, which matched the game), and no script cancels within 5
+# ticks of a dodge (the stick is held in the dodge's direction after it).
+# Scoring: phys.csv `goal_n` (Ball_TA.OnHitGoal) and `bworld_n` (ball hit the
+# world; batch 0 checks both); or the ball's y past 5124 + 91 and its
+# velocity jumps.
+
+# ---------------------------------------------------------------- airdribble_reset_ground_*: from flat ground to a goal
+# Car at rest at (0, -1000) facing the orange goal, ball 400 ahead rolling
+# toward it at 289 uu/s, boost tracked from 100 (`boost 100`; it ends at
+# 15). The car drives at full throttle (no boost) and meets the ball on its
+# nose at tick 54 (dv 1097, mostly forward): the ball bounces along the
+# hood and roof as the car drives under it (touches 167, 202, 220, 229, all
+# with the car on the ground), then a full jump (24 ticks from tick 234)
+# pops it (touch 235, dv 346 up), the car pitches up and boosts after it
+# and dribbles it on the nose at ball height 220-414 (air touches 265, 298,
+# 312, 366, 402, each 1-2 ticks with the extra impulse, dv 100-370), then
+# rolls upside down under the ball (both at ~1800 uu/s toward the goal) so
+# its wheels meet it from below: FR+FL on tick 484, FR+FL+BL on 485 (flip
+# back on 485, the second wheel tick), then a forward-left dodge 8 ticks
+# later (493) hits the ball on 494 (dv 588 up and right) into the goal.
+# The ball never touches the floor or a wall after go.
+# RocketSim: hitbox 54-55 167 202-205 220-221 229-230 235-237 265-266
+#   298-299 312-313 366-367 402-403 494-495; wheels on ball 484 FR+FL, 485
+#   FR+FL+BL, 486-501 FR+FL, 502-508 FL (23 wheel-only ticks, dv 0);
+#   jumped +234 -485; reset (flip restored) 485; air jump 493 flip; ball dv
+#   on 494 (308, 131, 484) |588|; ball-world contact none after go;
+#   SCORE: goal yes, tick 550, entering at x 110 z 342 (margin 204 uu inside
+#   the crossbar, 692 inside the post); ball vel then (279, 1906, -133).
+# Margin: timing ±1 tick 32/60 reach every phase (all 32 also score). By
+#   phase: the drive, jump and pop boundaries (segments 1-4) fail the reset
+#   at ±1 tick, the dribble's (5-15) pass 5/22, the roll under the ball and
+#   the dodge (16-30) pass 25/30. Start ±1 uu / ±1 uu/s: 0/64 reach the
+#   reset (1 of 12 car-velocity-only samples scores); ±0.1: 0/12. Most
+#   start errors already lose the dribble (the ball off the nose before the
+#   second air touch); car-velocity errors keep the dribble and miss the
+#   reset.
+# In game: the wheels stay on the ball for 23 ticks after the reset (the
+#   push will move it ~20-30 uu by the dodge), and the low dribble (ball
+#   under 420 uu) leaves the reset ~250 uu above the floor.
+
+test airdribble_reset_ground_goal
+  car 0 -1000 17 rot 0 90 0
+  boost 100
+  ball 0 -600 93.15 vel 0 -289 0
+  seg 233t throttle 1
+  seg 24t throttle 1 pitch -0.1 jump
+  seg 2t throttle 1
+  seg 1t throttle 1 pitch -0.1
+  seg 36t pitch 1
+  seg 28t pitch 1 boost
+  seg 4t pitch 0.9 boost
+  seg 4t pitch 0.1 boost
+  seg 4t pitch -0.7 boost
+  seg 48t pitch -1 boost
+  seg 12t pitch 1 yaw 1 boost
+  seg 8t pitch 1 yaw 1 roll 0.1
+  seg 4t pitch 1 yaw 1 roll 0.1 boost
+  seg 8t pitch 1 yaw 1 roll 0.2 boost
+  seg 8t pitch 1 yaw 1 roll 0.3 boost
+  seg 4t pitch 0.2 yaw 1 roll 0.4 boost
+  seg 4t pitch -0.8 yaw 1 roll 0.4
+  seg 12t pitch -1 yaw 1 roll 0.4
+  seg 4t pitch -1 yaw 1 roll 0.3
+  seg 4t pitch -1 yaw 1 roll 0.2
+  seg 4t pitch -1 yaw 1 roll 0.1
+  seg 2t pitch -1 yaw 1
+  seg 2t pitch -1 yaw -1 roll -0.5
+  seg 4t pitch -1 yaw -1 roll -0.4
+  seg 4t pitch -1 yaw -1 roll -0.3
+  seg 4t pitch -1 yaw -0.8 roll -0.2
+  seg 4t pitch -1 yaw -0.7 roll -0.2
+  seg 4t pitch -1 yaw -0.6 roll -0.2
+  seg 4t pitch -1 yaw -0.7 roll -0.2
+  seg 4t pitch -1 yaw -0.8 roll -0.2
+  seg 4t pitch -1 yaw -0.4 roll -0.3
+  seg 1t pitch -1 yaw -0.7 jump
+  seg 60t pitch -1 yaw -0.7
+end
+
+# ---------------------------------------------------------------- airdribble_reset_*: from mid-air, the reset in isolation
+# The car pitched 50 deg up at (0, -1500, 900) flying at 500 uu/s along its
+# nose, the ball 0.5 uu off its nose with the same velocity (as
+# dribble_air_nose, 400 uu higher), no flip left (`carflags jumped
+# doublejumped`), boost refilled. The car dribbles, gets its wheels onto
+# the ball with the ball above 450 uu, then uses the flip. `_dodge`,
+# `_held` and `_dj` share the dribble and reset (ticks 0-176) and differ
+# only after it.
+
+# 4 wheels on one tick: the car comes down on the falling ball wheels first
+#   (car falling at 735, ball at 933 uu/s) after 14 nose touches, then a
+#   dodge 3 ticks after the reset.
+# RocketSim: hitbox 0-24, then 2-tick touches 73 96 156 164 179 ... 252 266,
+#   and 386; wheels on ball 325 FR+FL+BR+BL (1 tick), 330 FR+BR+BL, 331
+#   FR+FL+BL, 332 FR+FL+BR; reset 325 (and again 330: the wheels land on
+#   the ball during the flip); air jump 328 flip; the dodge misses the
+#   ball (next touch 386); ball hits the floor 371 at (0, 2270).
+# Margin: timing ±1 tick: reset 22/56. Start ±1 uu / ±1 uu/s: reset 0/64.
+test airdribble_reset_4w
+  car 0 -1500 900 rot 50 90 0 vel 0 321.39 383.02
+  carflags jumped doublejumped
+  ball 0 -1409.27 1040.41 vel 0 321.39 383.02
+  seg 4t pitch -0.5 boost
+  seg 16t pitch -0.4 boost
+  seg 16t pitch -0.3 boost
+  seg 8t pitch -0.2 boost
+  seg 20t pitch -0.1
+  seg 4t boost
+  seg 8t
+  seg 8t boost
+  seg 4t
+  seg 4t boost
+  seg 4t
+  seg 16t boost
+  seg 44t
+  seg 12t boost
+  seg 12t
+  seg 4t boost
+  seg 4t
+  seg 60t boost
+  seg 8t pitch 0.9 boost
+  seg 8t pitch 0.8 boost
+  seg 8t pitch 0.7 boost
+  seg 4t pitch 0.6 boost
+  seg 4t pitch 0.5 boost
+  seg 4t pitch 0.4 boost
+  seg 3t pitch 0.4
+  seg 29t pitch -1
+  seg 8t pitch -0.9
+  seg 3t pitch -0.8
+  seg 1t pitch -1 yaw -0.3 jump
+  seg 60t pitch -1 yaw -0.3
+end
+
+# tilted, 3 wheels by the ray check: FL+BL+BR on tick 326 (the ball at
+#   488, the car falling onto it), never 4; RocketSim's own wheel-contact
+#   flags show all four that tick (FR's ray grazes the sphere's edge), so
+#   read wball_n in game. The existing reset_3w_* tests settle 3 vs 4; this
+#   one is the same question in a dribble.
+# RocketSim: hitbox 0-24 and 2-tick touches 60 ... 246; wheels on ball 326
+#   FL+BR+BL, 333 BR, 334 FR+FL, 335 FL+BL, 336 BR+BL, 337 FR+FL; reset
+#   326; air jump 331 flip (misses the ball); ball hits the floor 372.
+# Margin: timing ±1 tick: reset 18/72. Start ±1 uu / ±1 uu/s: reset 0/64.
+test airdribble_reset_3w
+  car 0 -1500 900 rot 50 90 0 vel 0 321.39 383.02
+  carflags jumped doublejumped
+  ball 0 -1409.27 1040.41 vel 0 321.39 383.02
+  seg 3t pitch -0.5 boost
+  seg 15t pitch -0.4 boost
+  seg 18t pitch -0.3 boost
+  seg 9t pitch -0.2 boost
+  seg 15t pitch -0.1
+  seg 6t pitch -0.1 boost
+  seg 9t boost
+  seg 6t
+  seg 12t boost
+  seg 12t
+  seg 12t boost
+  seg 6t
+  seg 9t boost
+  seg 6t
+  seg 15t boost
+  seg 12t
+  seg 6t boost
+  seg 6t
+  seg 9t pitch -0.1 boost
+  seg 6t pitch -0.1
+  seg 6t pitch -0.1 boost
+  seg 3t pitch -0.1
+  seg 39t boost
+  seg 6t pitch 0.9 boost
+  seg 9t pitch 0.8 boost
+  seg 6t pitch 0.7 boost
+  seg 3t pitch 0.6
+  seg 6t pitch 0.5
+  seg 6t pitch 0.4
+  seg 6t pitch 0.3
+  seg 6t pitch 0.2
+  seg 2t pitch 0.1
+  seg 25t pitch -1
+  seg 9t pitch -0.9
+  seg 3t pitch -0.8
+  seg 3t pitch -0.9
+  seg 1t pitch -1 yaw -0.2 jump
+  seg 60t pitch -1 yaw -0.2
+end
+
+# reset, then a dodge into the ball 15 ticks later: 3 wheels (FR+FL+BR) on
+#   tick 171, 4 on 176 (ball at 1326, car at 1272, both rising slowly),
+#   dodge at 186 (stick forward), the nose meets the ball on 205.
+# RocketSim: hitbox 0-19 44-46 74-75 95-96 205-212 (extra impulse 205-211/2);
+#   wheels on ball 170 FR, 171 FR+FL+BR, 172-175 FR+FL, 176 4 wheels,
+#   177-181 FR+FL, 182-184 FR, 187-212 FR+FL, 213-214 FL; reset 171; air
+#   jump 186 flip; ball dv on 205 (84, 237, 422) |492|, the dodge touch
+#   205-212 |1502| in all; end ball vel (273, 1690, 783).
+# Margin: timing ±1 tick: reset 28/56, every phase 26/56 (the dribble's
+#   boundaries fail, the reset approach's and the dodge's pass). Start ±1
+#   uu / ±1 uu/s: 1/64.
+test airdribble_reset_dodge
+  car 0 -1500 900 rot 50 90 0 vel 0 321.39 383.02
+  carflags jumped doublejumped
+  ball 0 -1409.27 1040.41 vel 0 321.39 383.02
+  seg 22t pitch -1 boost
+  seg 1t pitch -0.8 boost
+  seg 1t pitch -0.7 boost
+  seg 1t pitch -0.5 boost
+  seg 1t pitch -0.4 boost
+  seg 1t pitch -0.2 boost
+  seg 1t pitch -0.1 boost
+  seg 1t boost
+  seg 1t pitch 0.1 boost
+  seg 1t pitch 0.2 boost
+  seg 1t pitch 0.3 boost
+  seg 1t pitch 0.4 boost
+  seg 2t pitch 0.5 boost
+  seg 1t pitch 0.6 boost
+  seg 2t pitch 0.7 boost
+  seg 5t pitch 0.8 boost
+  seg 1t pitch 0.9 boost
+  seg 4t pitch 0.8 boost
+  seg 2t pitch 0.7 boost
+  seg 3t pitch 0.6 boost
+  seg 2t pitch 0.5 boost
+  seg 2t pitch 0.4 boost
+  seg 2t pitch 0.3 boost
+  seg 2t pitch 0.2 boost
+  seg 3t pitch 0.1 boost
+  seg 3t boost
+  seg 7t pitch -0.1 boost
+  seg 1t pitch -0.2 boost
+  seg 12t pitch 1 yaw 1 boost
+  seg 7t pitch 1 yaw 1 roll 0.1 boost
+  seg 1t pitch 1 yaw 1 roll 0.1
+  seg 2t pitch 1 yaw 1 roll 0.1 boost
+  seg 10t pitch 1 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.9 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.7 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.5 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.2 yaw 1 roll 0.2 boost
+  seg 1t yaw 1 roll 0.3 boost
+  seg 1t pitch -0.2 yaw 1 roll 0.3 boost
+  seg 1t pitch -0.4 yaw 1 roll 0.3 boost
+  seg 1t pitch -0.6 yaw 1 roll 0.3 boost
+  seg 1t pitch -0.8 yaw 1 roll 0.3 boost
+  seg 14t pitch -1 yaw 1 roll 0.3
+  seg 10t pitch -1 yaw 1 roll 0.2
+  seg 7t pitch -1 yaw 1 roll 0.1
+  seg 9t pitch -1 yaw 1
+  seg 14t pitch -1 yaw 1 roll -0.1
+  seg 1t pitch -1 yaw 1 roll -0.1 boost
+  seg 2t pitch -1 yaw 1 roll 0.2 boost
+  seg 5t pitch 1 yaw -1 roll -0.6
+  seg 2t pitch 1 yaw -1 roll -0.5
+  seg 1t pitch 1 yaw -1 roll -0.4
+  seg 2t pitch 1 yaw -1 roll -0.3
+  seg 2t pitch 1 yaw -1 roll -0.2
+  seg 1t pitch -1 yaw -0.2 jump
+  seg 60t pitch -1 yaw -0.2
+end
+
+# reset (tick 171, as _dodge), then nothing for 1.55 s, then a forward
+#   dodge on tick 357 (186 ticks after the reset): the reset flip must not
+#   expire (resetwin_1p5 in isolation). The car falls from 1272 to ~540.
+# RocketSim: hitbox 0-19 44-46 74-75 95-96; wheels on ball 170-184 (as
+#   _dodge); reset 171; air jump 357 flip; ball hits the floor 384.
+# Margin: timing ±1 tick: reset 24/52 (all of them flip). Start: 1/64.
+test airdribble_reset_held
+  car 0 -1500 900 rot 50 90 0 vel 0 321.39 383.02
+  carflags jumped doublejumped
+  ball 0 -1409.27 1040.41 vel 0 321.39 383.02
+  seg 22t pitch -1 boost
+  seg 1t pitch -0.8 boost
+  seg 1t pitch -0.7 boost
+  seg 1t pitch -0.5 boost
+  seg 1t pitch -0.4 boost
+  seg 1t pitch -0.2 boost
+  seg 1t pitch -0.1 boost
+  seg 1t boost
+  seg 1t pitch 0.1 boost
+  seg 1t pitch 0.2 boost
+  seg 1t pitch 0.3 boost
+  seg 1t pitch 0.4 boost
+  seg 2t pitch 0.5 boost
+  seg 1t pitch 0.6 boost
+  seg 2t pitch 0.7 boost
+  seg 5t pitch 0.8 boost
+  seg 1t pitch 0.9 boost
+  seg 4t pitch 0.8 boost
+  seg 2t pitch 0.7 boost
+  seg 3t pitch 0.6 boost
+  seg 2t pitch 0.5 boost
+  seg 2t pitch 0.4 boost
+  seg 2t pitch 0.3 boost
+  seg 2t pitch 0.2 boost
+  seg 3t pitch 0.1 boost
+  seg 3t boost
+  seg 7t pitch -0.1 boost
+  seg 1t pitch -0.2 boost
+  seg 12t pitch 1 yaw 1 boost
+  seg 7t pitch 1 yaw 1 roll 0.1 boost
+  seg 1t pitch 1 yaw 1 roll 0.1
+  seg 2t pitch 1 yaw 1 roll 0.1 boost
+  seg 10t pitch 1 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.9 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.7 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.5 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.2 yaw 1 roll 0.2 boost
+  seg 1t yaw 1 roll 0.3 boost
+  seg 1t pitch -0.2 yaw 1 roll 0.3 boost
+  seg 1t pitch -0.4 yaw 1 roll 0.3 boost
+  seg 1t pitch -0.6 yaw 1 roll 0.3 boost
+  seg 1t pitch -0.8 yaw 1 roll 0.3 boost
+  seg 14t pitch -1 yaw 1 roll 0.3
+  seg 10t pitch -1 yaw 1 roll 0.2
+  seg 7t pitch -1 yaw 1 roll 0.1
+  seg 9t pitch -1 yaw 1
+  seg 14t pitch -1 yaw 1 roll -0.1
+  seg 1t pitch -1 yaw 1 roll -0.1 boost
+  seg 2t pitch -1 yaw 1 roll 0.2 boost
+  seg 3t pitch 1 yaw -1 roll -0.6
+  seg 180t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# reset (tick 171, as _dodge), then a plain jump (stick centred, 3 ticks)
+#   16 ticks later: a double jump, not a dodge.
+# RocketSim: wheels on ball 170-184 (as _dodge); reset 171; air jump 187
+#   double jump.
+# Margin: timing ±1 tick: reset 24/52 (all double-jump). Start: 1/64.
+test airdribble_reset_dj
+  car 0 -1500 900 rot 50 90 0 vel 0 321.39 383.02
+  carflags jumped doublejumped
+  ball 0 -1409.27 1040.41 vel 0 321.39 383.02
+  seg 22t pitch -1 boost
+  seg 1t pitch -0.8 boost
+  seg 1t pitch -0.7 boost
+  seg 1t pitch -0.5 boost
+  seg 1t pitch -0.4 boost
+  seg 1t pitch -0.2 boost
+  seg 1t pitch -0.1 boost
+  seg 1t boost
+  seg 1t pitch 0.1 boost
+  seg 1t pitch 0.2 boost
+  seg 1t pitch 0.3 boost
+  seg 1t pitch 0.4 boost
+  seg 2t pitch 0.5 boost
+  seg 1t pitch 0.6 boost
+  seg 2t pitch 0.7 boost
+  seg 5t pitch 0.8 boost
+  seg 1t pitch 0.9 boost
+  seg 4t pitch 0.8 boost
+  seg 2t pitch 0.7 boost
+  seg 3t pitch 0.6 boost
+  seg 2t pitch 0.5 boost
+  seg 2t pitch 0.4 boost
+  seg 2t pitch 0.3 boost
+  seg 2t pitch 0.2 boost
+  seg 3t pitch 0.1 boost
+  seg 3t boost
+  seg 7t pitch -0.1 boost
+  seg 1t pitch -0.2 boost
+  seg 12t pitch 1 yaw 1 boost
+  seg 7t pitch 1 yaw 1 roll 0.1 boost
+  seg 1t pitch 1 yaw 1 roll 0.1
+  seg 2t pitch 1 yaw 1 roll 0.1 boost
+  seg 10t pitch 1 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.9 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.7 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.5 yaw 1 roll 0.2 boost
+  seg 1t pitch 0.2 yaw 1 roll 0.2 boost
+  seg 1t yaw 1 roll 0.3 boost
+  seg 1t pitch -0.2 yaw 1 roll 0.3 boost
+  seg 1t pitch -0.4 yaw 1 roll 0.3 boost
+  seg 1t pitch -0.6 yaw 1 roll 0.3 boost
+  seg 1t pitch -0.8 yaw 1 roll 0.3 boost
+  seg 14t pitch -1 yaw 1 roll 0.3
+  seg 10t pitch -1 yaw 1 roll 0.2
+  seg 7t pitch -1 yaw 1 roll 0.1
+  seg 9t pitch -1 yaw 1
+  seg 14t pitch -1 yaw 1 roll -0.1
+  seg 1t pitch -1 yaw 1 roll -0.1 boost
+  seg 2t pitch -1 yaw 1 roll 0.2 boost
+  seg 3t pitch 1 yaw -1 roll -0.6
+  seg 10t
+  seg 3t jump
+  seg 60t
+end
