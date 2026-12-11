@@ -258,14 +258,40 @@ impl Sim {
         let car = arena.pin_mut().add_car(Team::Blue, &cfg);
         let car2 = rec.car2.map(|team| arena.pin_mut().add_car(team, CarConfig::octane()));
         let mut s = Self { arena, car, prev_jump: false, boost_tracked: rec.boost_tracked, car2 };
+        s.set_ball(first);
+        // The wheel rays run before Bullet's step, against the broadphase
+        // bounds of the last step: one tick with the ball in place and the car
+        // high up away from it (no pads, no contact) moves the ball's bounds
+        // there, so the first tick's rays see a ball under the wheels.
+        let base = s.state();
+        let base2 = car2.map(|id| s.arena.pin_mut().get_car(id));
+        let side = if first.get("bx").is_some_and(|x| *x > 0.0) { -3500.0 } else { 3500.0 };
+        let mut away = base;
+        away.pos = Vec3::new(side, 0.0, 1800.0);
+        s.arena.pin_mut().set_car(car, away).unwrap();
+        if let (Some(id), Some(mut st)) = (car2, base2) {
+            st.pos = Vec3::new(side, 1000.0, 1800.0);
+            s.arena.pin_mut().set_car(id, st).unwrap();
+        }
+        s.arena.pin_mut().step(1);
+        if let (Some(id), Some(st)) = (car2, base2) {
+            s.arena.pin_mut().set_car(id, st).unwrap();
+        }
         s.set_go_pads(&rec.go_pads);
         s.set_ball(first);
-        let mut st = s.state();
+        let mut st = base;
         set_kinematics(&mut st, first);
         st.boost = if rec.boost_tracked { boost_of(first) } else { 100.0 };
         // A car placed in the air with its flags set (`carflags`).
         st.has_jumped = first.get("jumped").is_some_and(|v| *v == 1.0);
         st.has_double_jumped = first.get("double_jumped").is_some_and(|v| *v == 1.0);
+        // Wheels already on the ball at go (from the settle): not a new
+        // contact, so not a touch (#58). The game's wheel order swaps left
+        // and right (bit 0 FL, 1 FR, 2 BL, 3 BR).
+        if let Some(m) = first.get("wball_mask") {
+            let m = *m as u32;
+            st.wheels_on_ball = [1, 0, 3, 2].map(|bit| m & (1 << bit) != 0);
+        }
         s.arena.pin_mut().set_car(car, st).unwrap();
         s.set_car2(first);
         s
