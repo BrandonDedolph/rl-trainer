@@ -132,6 +132,9 @@ public:
 
 	void updateSuspension(float deltaTime);
 
+	// RLCAL PATCH (#50, #51): the wheel's ray hit the ball
+	static bool isBallContact(const btWheelInfoRL& wheel);
+
 	// RLCAL PATCH (#40): sideOnly keeps each wheel's rolling friction from
 	// the last full call and solves only the side friction again
 	virtual void calcFrictionImpulses(float timeStep, bool sideOnly = false);

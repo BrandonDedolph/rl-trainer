@@ -1143,3 +1143,176 @@ whose one step improves, as #40 and #41 reported: `ground_parallel_into_wall`
 `sweep_wall_stiffness_0/1` 33/47 → 166/150 (from #41), `half_flip` 64 → 178
 (106 without #40, 456 without #42); better: `wall_to_wall_corner_fast` 145 → 5,
 `wall_to_wall_corner` 71 → 5, `wall_side_45deg` 29 → 6 (#40). Kept all four.
+
+## Wheels on the ball (#50–#56)
+
+Recorded 2026-12-10: batch 5 (run 20261210-174512, the `reset_*`, `push_*`
+and `resetwin_*` tests of calibration/tests/tests.rlcal), run
+20261210-174502 (`reset_4w_1000` alone, the `wball_*` check) and
+`ballhit_wheels_on_ball` / `_throttle` (run 20261210-172247). phys.csv now
+has `wball_n`, `wball_mask` and `wworld_mask`: which wheels' rays hit the ball
+or the world. Over the three runs RocketSim's ray hits (from the state at the
+start of the tick, Bullet rest length = config rest − 12 uu, ray length per
+#7) give the recorded masks on every tick.
+
+Stock RocketSim treated the ball like any other body under the wheels: the
+suspension pushed only the car, the friction was solved against the moving
+ball, the sticky force and the auto-roll were on, and nothing counted as a
+touch. In the game the slow passes are thrown off at 2 wheels and never
+reset; stock RocketSim reset all of them.
+
+## #50 Each wheel on the ball pushes it with a fixed impulse
+
+**Files:** `btVehicleRL.cpp` (`updateSuspension`, `isBallContact`),
+`btVehicleRL.h`, `RLConst.h` (`BTVehicle::WHEEL_BALL_PUSH_IMPULSE`).
+
+**Change:** at the end of the suspension pass, every wheel whose ray hits the
+ball applies a central impulse of 1 BT (1.667 uu/s on the 30 kg ball) along
+−(contact normal). The car gets no reaction; its suspension force is
+unchanged.
+
+**Why:** the ball's velocity change on wheel-only ticks (minus gravity and
+drag) is n × 1.667 uu/s along the hit normals: fit 1.00103 BT over 681
+ticks, residual rms 0.007 uu/s, max 0.016. It does not depend on the
+compression, on the relative velocity (pushes from 100 to 2000 uu/s give the
+same), on throttle or on the wheel. It adds no spin (central: ball dw rms
+0.00076 → 0.00002). Giving the car the reaction makes both worse (ball
+0.10 → 0.11, car 1.29 → 1.34 uu/s rms on the ticks). The suspension's
+damping stays on the car's absolute velocity: damping on the velocity
+relative to the ball made the car 7.11 uu/s off instead of 1.29, and
+`reset_falling_4w` resets in game while `reset_rising_4w` doesn't, which
+only absolute damping gives.
+
+## #51 The wheels' friction treats the ball as static
+
+**Files:** `btVehicleRL.cpp` (`calcFrictionImpulses`).
+
+**Change:** for a wheel on the ball, the brake and side friction impulses
+are solved against a fixed body instead of the ball (ball velocity ignored,
+no impulse on the ball).
+
+**Why:** after #50 the car's one-step error on wheel-ball ticks lay along the
+contact plane, as large as RocketSim's friction impulse and opposite to it.
+Against a static body: car 1.29 → 0.66 uu/s rms over those ticks; no
+friction at all: 1.34.
+
+## #52 A wheel on the ball is never sticky
+
+**Files:** `Car.cpp` (`_UpdateWheels`).
+
+**Change:** `isContactSticky` is false for a wheel on the ball, so with
+throttle its friction (the engine force too) takes the non-sticky scale of
+the contact normal's z (NON_STICKY_FRICTION_FACTOR_CURVE).
+
+**Why:** the engine force the game applies through ball-contact wheels is the
+non-sticky fraction: 0.924 of full upright (curve 0.93 at that normal),
+0.10 upside down (curve 0.1). `push_pass_throttle` car 0.00–0.02 uu/s per
+tick after it.
+
+## #53 Wheels on the ball don't start the auto-roll
+
+**Files:** `Car.cpp` (`_PreTickUpdate`).
+
+**Change:** the auto-roll's wheel count leaves out wheels on the ball.
+
+**Why:** `push_pass_throttle` angular error 0.047 → 0.006 rad/s rms;
+`ballhit_wheels_on_ball_throttle` 0.84 → 0 uu/s on z.
+
+## #54 No air throttle while a wheel touched last tick
+
+**Files:** `Car.cpp` (`_UpdateAirTorque`).
+
+**Change:** air throttle needs `!_boostGroundGate` (#42's "no wheel touched
+last tick"); it was: fewer than 3 wheels in contact.
+
+**Why:** with 1–2 wheels on the ball the game adds no air throttle. On the
+car suite (20261209-204625) it also takes 12 tests closer and none further
+(the ticks around landings with 1–2 wheels down): end position mean
+7.2 → 6.9 uu, `flip_diag_front_left` 9.6 → 2.2; dv rms 0.303 either way.
+
+## #55 Wheel contact with the ball is a touch, without the extra impulse
+
+**Files:** `Arena.cpp` (`Step`), `Car.cpp` (`_PreTickUpdate`), `Car.h`
+(`CarState::wheelsOnBall`, output only), Rust `CarState::wheels_on_ball`.
+
+**Change:** a tick with wheels on the ball sets the car's `ballHitInfo`
+(valid, this tick, contact point = mean of those wheels' ray hits, no extra
+hit velocity); a body hit later in the tick overwrites it. The extra hit
+impulse and its 2-tick cadence are untouched.
+
+**Why:** in game wheel contact fires Ball_TA.OnCarTouch (HitType 3) and
+never Car_TA.OnHitBall; the first wheel tick's ball dv is the plain #50 push
+(no extra impulse); and a body hit right after wheel contact gets the extra
+impulse on its first tick, so wheel ticks don't use up the cadence
+(`push_drop_wheels_200` hit 33, `_400` hit 24, as recorded). OnCarTouch
+re-fires only on some later wheel ticks (after 25–33 ticks with a new wheel
+joining, not after 10); RocketSim counts every tick (open question).
+
+## #56 Exact ray hit on the ball
+
+**Files:** `btVehicleRL.cpp` (`rayCast`).
+
+**Change:** a wheel ray that hits the ball (sphere) takes the exact
+ray-sphere intersection point, normal and fraction; Bullet's
+btSubsimplexConvexCast result was approximate (normals off by up to a few
+degrees).
+
+**Why:** the push (#50) and friction (#51) follow the exact normal: on the
+35 tests below ball one-step 0.040 → 0.018 uu/s rms, spin 0.00015 → 0,
+`ballhit_wheels_on_ball_throttle` car 0.65 → 0.29, `push_pass_upright` car
+0.35 → 0.29.
+
+## #50–#56 results
+
+One-step rms per test (physsuite, main → patched), car / ball, uu/s:
+
+| test | car | ball | ball on touch ticks |
+|---|---|---|---|
+| `push_drop_wheels_100` | 1.58 → 0.21 | 2.42 → 0.01 | 4.50 → 0.01 |
+| `push_drop_wheels_200` | 1.16 → 0.26 | 2.21 → 0.01 | 4.07 → 0.01 |
+| `push_drop_wheels_400` | 0.99 → 0.30 | 1.85 → 0.01 | 4.06 → 0.01 |
+| `push_pass_throttle` | 1.14 → 0.24 | 1.65 → 0.01 | 3.16 → 0.01 |
+| `push_pass_upright` | 4.08 → 0.29 | 1.50 → 0.01 | 3.15 → 0.01 |
+| `reset_upright_4w` | 2.67 → 0.19 | 1.35 → 0.01 | 3.15 → 0.01 |
+| `reset_4w_1000` | 0.70 → 0.19 | 1.55 → 0.01 | 3.16 → 0.01 |
+| `reset_falling_4w` | 0.66 → 0.17 | 1.48 → 0.01 | 3.16 → 0.01 |
+| other 14 `reset_*` | 0.17–0.60 → 0.13–0.21 | 0.68–1.67 → 0.01 | 1.67–3.23 → 0.01 |
+| `ballhit_wheels_on_ball` | 0.28 → 0.20 | 2.67 → 0.06 | 4.83 → 0.01 |
+| `ballhit_wheels_on_ball_throttle` | 3.02 → 0.29 | 3.96 → 0.07 | 5.04 → 0.01 |
+
+What's left on the car (~0.2) is the go tick of each test. Every suite run
+(car 20261209-204625; ball 20261209-221613, -221849; the 11 runs of
+2026-12-10), main → patched: no test worse one step. Batch 5 ball one-step
+1.329 → 0.010, open-loop position rms 42.4 → 3.4 uu; car suite dv rms 0.303
+→ 0.303, end pos mean 7.2 → 6.9; 20261209-221613 ball touch 0.418 → 0.042
+(`ballhit_jump` 2.08 → 0.01); 20261210-172410 ball 1.022 → 0.488
+(`flipreset_dj`/`_dodge`/`_late` 1.28/1.30/0.81 → 0.01, `ballland_rolling`
+car 2.96 → 0.25). One open-loop-only change: `goalpost_wall_slide_past`
+end position 784 → 895 uu, a test already 650 uu off after its first segment
+on main (the goal-post corner, open question above), one step identical.
+
+Flip resets (physcmp open loop, run 20261210-174512):
+
+| test | game | main | patched |
+|---|---|---|---|
+| `reset_3w_1t`, `_3w_1t_y` | reset (tick 24) | reset 24 | reset 24 |
+| `reset_3w_long_x` | reset 59 | reset 55 | reset 59 |
+| `reset_4w_1000`, `reset_falling_4w` | reset 31 | reset 31 | reset 31 |
+| `reset_4w_fast`, `reset_4w_1t` | reset 23 | reset 23 | reset 23 |
+| `reset_4w_long`, `reset_dj_4w`, `reset_jump_on_contact` | none (2 wheels at most) | reset 71 | none, 2 wheels at most |
+| `reset_3w_long` | none (2 wheels at most) | reset 66 | none |
+| `reset_upright_4w` | none (2 wheels at most) | reset 31 | none |
+| `reset_1w`, `_2w_axles`, `_2w_fast`, `_2w_side`, `reset_rising_4w` | none | none | none |
+
+All wheel masks per tick match the recording (e.g. `reset_4w_long` 33-69
+back pair only, `reset_3w_long_x` 34-45 FL, 46-58 FL+BL, 59-63 FR+FL+BL,
+64-77 FR+FL, 78-82 FR).
+
+`tests/rocketsim_patches.rs`: `wheels_push_the_ball` (#50, #55,
+`push_drop_wheels_100` rows 30 and 60), `wheel_friction_treats_the_ball_as_static`
+(#51, `push_pass_upright` row 23), `throttle_on_the_ball` (#52–#54,
+`push_pass_throttle` row 37).
+
+Open questions: when the game's OnCarTouch re-fires during long wheel
+contact; the auto-roll with wheels on both the ball and the world at once
+(not recorded).

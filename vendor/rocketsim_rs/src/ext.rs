@@ -672,6 +672,7 @@ impl Default for CarState {
             last_controls: CarControls::default(),
             ground_normal: Vec3::new(0., 0., 1.),
             wheels_have_world_contact: true,
+            wheels_on_ball: [false; 4],
         }
     }
 }

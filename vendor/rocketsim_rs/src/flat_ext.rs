@@ -310,6 +310,7 @@ impl FromFlat<&flat::CarState> for CarState {
             last_controls: CarControls::from_flat(state.last_controls),
             ground_normal: Vec3::new(0., 0., 1.),
             wheels_have_world_contact: true,
+            wheels_on_ball: [false; 4],
         }
     }
 }
