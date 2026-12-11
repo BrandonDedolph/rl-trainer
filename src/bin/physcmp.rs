@@ -59,6 +59,9 @@ struct Recording {
     boost_tracked: bool,
     /// Two-car recording: the second car's team (from the `# car2` header).
     car2: Option<Team>,
+    /// The second car's hitbox preset and where it came from.
+    car2_hitbox: Hitbox,
+    car2_hitbox_from: &'static str,
     /// Pads the game took before the first compared row (at go, or during
     /// the go tick): their position and how many ticks of their cooldown had
     /// passed by that row. The sim starts with them on cooldown.
@@ -106,7 +109,62 @@ fn load(path: &Path) -> Recording {
         // Opposite teams unless the header says they're the same.
         if car2_team.is_some() && car2_team == car_team { Team::Blue } else { Team::Orange }
     });
-    Recording { name, rows, steer_sens, air_sens, dodge_deadzone, boost_tracked, car2, go_pads }
+    let (car2_hitbox, car2_hitbox_from) = match (hitbox_line(&text, 1), hitbox_line(&text, 2)) {
+        (Some(ours), Some(theirs)) => (Hitbox::from_game_extent(ours, theirs), "header"),
+        _ => (Hitbox::Octane, "default"),
+    };
+    Recording { name, rows, steer_sens, air_sens, dodge_deadzone, boost_tracked, car2, car2_hitbox, car2_hitbox_from, go_pads }
+}
+
+/// RocketSim's hitbox presets. The plugin's bot car (car2) gets one at
+/// random whatever its body says (Octane, Dominus and Hybrid in three runs),
+/// so physcmp has to know which.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hitbox {
+    Octane,
+    Dominus,
+    Plank,
+    Breakout,
+    Hybrid,
+    Merc,
+}
+
+impl Hitbox {
+    const ALL: [Hitbox; 6] = [Self::Octane, Self::Dominus, Self::Plank, Self::Breakout, Self::Hybrid, Self::Merc];
+    fn config(self) -> &'static CarConfig {
+        match self {
+            Self::Octane => CarConfig::octane(),
+            Self::Dominus => CarConfig::dominus(),
+            Self::Plank => CarConfig::plank(),
+            Self::Breakout => CarConfig::breakout(),
+            Self::Hybrid => CarConfig::hybrid(),
+            Self::Merc => CarConfig::merc(),
+        }
+    }
+    fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|h| format!("{h:?}").eq_ignore_ascii_case(s))
+    }
+    /// The preset nearest the second car's game-reported extent, scaled by
+    /// ours (an Octane): the game reports a box a little larger than the
+    /// simulated one, by about the same factor for every car.
+    fn from_game_extent(ours: Vec3, theirs: Vec3) -> Self {
+        let oct = CarConfig::octane().hitbox_size;
+        let scaled = Vec3::new(theirs.x / ours.x * oct.x, theirs.y / ours.y * oct.y, theirs.z / ours.z * oct.z);
+        let dist = |h: Hitbox| {
+            let s = h.config().hitbox_size;
+            (s.x - scaled.x).powi(2) + (s.y - scaled.y).powi(2) + (s.z - scaled.z).powi(2)
+        };
+        Self::ALL.into_iter().min_by(|a, b| dist(*a).total_cmp(&dist(*b))).unwrap()
+    }
+}
+
+/// `# hitbox car=N extent=x,y,z ...` from the plugin (half extents or full,
+/// only the ratio between the two cars is used).
+fn hitbox_line(text: &str, car: u32) -> Option<Vec3> {
+    let line = text.lines().take_while(|l| l.starts_with('#')).find(|l| l.starts_with(&format!("# hitbox car={car} ")))?;
+    let e = line.split_whitespace().find_map(|kv| kv.strip_prefix("extent="))?;
+    let v: Vec<f32> = e.split(',').filter_map(|x| x.parse().ok()).collect();
+    (v.len() == 3).then(|| Vec3::new(v[0], v[1], v[2]))
 }
 
 /// Pads already taken when the compared rows start (`rows` still holds the
@@ -260,9 +318,7 @@ impl Sim {
         let mut cfg = *CarConfig::octane();
         cfg.dodge_deadzone = rec.dodge_deadzone; // as the trainer does from its config
         let car = arena.pin_mut().add_car(Team::Blue, &cfg);
-        let mut c2cfg = match std::env::var("C2_PRESET").as_deref() { Ok("hybrid") => *CarConfig::hybrid(), Ok("dominus") => *CarConfig::dominus(), Ok("breakout") => *CarConfig::breakout(), Ok("plank") => *CarConfig::plank(), Ok("merc") => *CarConfig::merc(), _ => *CarConfig::octane() };
-        let grow: f32 = std::env::var("C2_GROW").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
-        c2cfg.hitbox_size.x += 2.0 * grow;
+        let c2cfg = *rec.car2_hitbox.config();
         let car2 = rec.car2.map(|team| arena.pin_mut().add_car(team, &c2cfg));
         let mut s = Self { arena, car, prev_jump: false, boost_tracked: rec.boost_tracked, car2 };
         s.set_ball(first);
@@ -311,8 +367,6 @@ impl Sim {
         }
         let mut st = self.arena.pin_mut().get_car(id);
         st.pos = v3(r, "c2_x", "c2_y", "c2_z");
-        let lead: f32 = std::env::var("C2_LEAD").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
-        st.pos = add(st.pos, Vec3::new(r["c2_vx"] * lead / 120.0, r["c2_vy"] * lead / 120.0, r["c2_vz"] * lead / 120.0));
         st.rot_mat = rot_from_quat(r["c2_qx"], r["c2_qy"], r["c2_qz"], r["c2_qw"]);
         st.vel = v3(r, "c2_vx", "c2_vy", "c2_vz");
         st.ang_vel = v3(r, "c2_avx", "c2_avy", "c2_avz");
@@ -887,9 +941,10 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
         let demoed: Vec<f32> = rows[1..].iter().filter(|r| r.get("c2_valid") == Some(&0.0)).map(|r| r["tick"]).collect();
         let _ = writeln!(
             out,
-            "  car2: open loop rms pos {p:7.1} vel {v:6.1} ang {a:5.1}, final pos {:7.1} vel {:6.1} | one step rms car2 dv {v1:6.2} dw {av1:6.3} | car-car hits game {} RocketSim open loop {} | car2 missing (demolished) from {}",
+            "  car2: open loop rms pos {p:7.1} vel {v:6.1} ang {a:5.1}, final pos {:7.1} vel {:6.1} | one step rms car2 dv {v1:6.2} dw {av1:6.3} | car-car hits game {} RocketSim open loop {} | car2 missing (demolished) from {} | hitbox {:?} ({})",
             car2_end.0, car2_end.1, fmt_ticks(&game_bumps), fmt_ticks(&car2_bumps),
-            demoed.first().map_or("never".to_owned(), |t| format!("tick {t}"))
+            demoed.first().map_or("never".to_owned(), |t| format!("tick {t}")),
+            rec.car2_hitbox, rec.car2_hitbox_from
         );
     }
     out
@@ -915,7 +970,7 @@ fn main() {
         }
     }
     if files.is_empty() {
-        eprintln!("usage: physcmp <run dir | test.phys.csv>... [--ticks]");
+        eprintln!("usage: physcmp <run dir | test.phys.csv>... [--ticks] [--car2=octane|dominus|plank|breakout|hybrid|merc]");
         std::process::exit(2);
     }
 
@@ -925,8 +980,18 @@ fn main() {
 
     rocketsim_rs::init(Some(MESH_DIR), true);
     let mut balls = Vec::new();
+    // `--car2=<preset>`: the second car's hitbox for recordings from before
+    // the plugin wrote it (`# hitbox` header), e.g. --car2=dominus.
+    let car2_override = args.iter().find_map(|a| a.strip_prefix("--car2=")).map(|s| {
+        Hitbox::parse(s).unwrap_or_else(|| panic!("--car2: one of {:?}", Hitbox::ALL))
+    });
     for f in files {
-        print!("{}", compare(&load(&f), per_tick, &mut balls));
+        let mut rec = load(&f);
+        if let Some(h) = car2_override {
+            rec.car2_hitbox = h;
+            rec.car2_hitbox_from = "--car2";
+        }
+        print!("{}", compare(&rec, per_tick, &mut balls));
     }
     if balls.len() > 1 {
         balls.sort_by(|a, b| b.open_pos.total_cmp(&a.open_pos));
