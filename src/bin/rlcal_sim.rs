@@ -29,13 +29,17 @@
 //! - `goal`: the first tick the ball is in a goal (`Arena::is_ball_scored`);
 //! - the ball's state at the end.
 //!
-//! `cargo run --release --bin rlcal_sim -- [--file F] [--ticks] [--sens S A D] <test|prefix*>...`
+//! `--rlrec OUT` writes the (one) test's run as a trainer recording, for
+//! `rl-trainer --replay OUT`.
+//!
+//! `cargo run --release --bin rlcal_sim -- [--file F] [--ticks] [--sens S A D] [--rlrec OUT] <test|prefix*>...`
 //! (`--sens`: steering and air sensitivity and dodge deadzone, default
 //! 1.35 1.35 0.40, the user's settings; a test's `input` line overrides them.)
 
 use rl_trainer::rlcal::{ScriptTest, parse_script};
 use rl_trainer::rlcal_play::{Run, Settings, WHEEL_NAMES, arr, free_ball_vel, has_flip, norm, reset_ticks, simulate, sub};
-use rocketsim_rs::sim::CarState;
+use rl_trainer::record::{Ball, Car, CarInfo, End, Frame, Header, InputSettings, Kind, Pad, RawPad, Recording, Start};
+use rocketsim_rs::sim::{CarConfig, CarState};
 use std::fmt::Write as _;
 
 const MESH_DIR: &str = "collision_meshes";
@@ -324,12 +328,60 @@ fn report(t: &ScriptTest, run: &Run, per_tick: bool) -> String {
     o
 }
 
+/// The run as a trainer recording (src/record): frame 0 is the state at go,
+/// frame k the controls of scripted tick k-1 and the state after it.
+/// Without `boost N` the script refills boost every tick, which a
+/// re-simulation from the inputs doesn't, so `rec_demo --check` reports a
+/// divergence then (the replay itself shows the run as simulated).
+fn recording(t: &ScriptTest, run: &Run, s: Settings) -> Recording {
+    let mut cfg = *CarConfig::octane();
+    cfg.dodge_deadzone = s.dodge_deadzone;
+    let input = InputSettings {
+        steering_sensitivity: s.steer_sens,
+        aerial_sensitivity: s.air_sens,
+        controller_deadzone: 0.0,
+        dodge_deadzone: s.dodge_deadzone,
+        trigger_deadzone: rl_trainer::input::TRIGGER_DEADZONE,
+        bindings: Vec::new(),
+    };
+    let mut header = Header::new(Kind::Scripted, CarInfo::new("Octane", &cfg), input);
+    header.start = Start::Mid;
+    header.end = if run.ticks.iter().any(|x| x.scored) { End::Goal } else { End::Open };
+    header.pads = run.go_pads.iter().map(Pad::from).collect();
+    let first = &run.ticks[0];
+    let mut frames = vec![Frame {
+        tick: 0,
+        arena_tick: run.go_arena_tick,
+        car: Car::from(&first.car0),
+        ball: Ball::from(&first.ball0),
+        ..Default::default()
+    }];
+    for (i, x) in run.ticks.iter().enumerate() {
+        frames.push(Frame {
+            tick: i as u32 + 1,
+            arena_tick: x.arena_tick,
+            controls: x.controls.into(),
+            input: (&x.input).into(),
+            raw: RawPad::default(),
+            car: Car::from(&x.car1),
+            ball: Ball::from(&x.ball1),
+        });
+        // Stop shortly after a goal (the app resets the ball on a goal).
+        if run.ticks[..=i].iter().filter(|x| x.scored).count() > 30 {
+            break;
+        }
+    }
+    let _ = t;
+    Recording { header, frames }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut file = "calibration/tests/tests.rlcal".to_owned();
     let mut per_tick = false;
     let mut s = Settings::default();
     let mut names = Vec::new();
+    let mut rlrec: Option<String> = None;
     while let Some(a) = args.next() {
         let mut num = |what: &str| -> f32 {
             args.next().and_then(|x| x.parse().ok()).unwrap_or_else(|| panic!("--sens needs {what}"))
@@ -337,6 +389,7 @@ fn main() {
         match a.as_str() {
             "--file" => file = args.next().expect("--file needs a path"),
             "--ticks" => per_tick = true,
+            "--rlrec" => rlrec = Some(args.next().expect("--rlrec needs a path")),
             "--sens" => {
                 s.steer_sens = num("steering sensitivity");
                 s.air_sens = num("air sensitivity");
@@ -356,6 +409,18 @@ fn main() {
         std::process::exit(2);
     }
     rocketsim_rs::init(Some(MESH_DIR), true);
+    if let Some(path) = rlrec {
+        let [t] = selected[..] else {
+            eprintln!("--rlrec takes one test");
+            std::process::exit(2);
+        };
+        let run = simulate(t, s);
+        print!("{}", report(t, &run, per_tick));
+        let rec = recording(t, &run, s.for_test(t));
+        rec.save(std::path::Path::new(&path)).unwrap_or_else(|e| panic!("{e}"));
+        println!("wrote {path} ({} frames)", rec.frames.len());
+        return;
+    }
     for t in selected {
         print!("{}", report(t, &simulate(t, s), per_tick));
     }

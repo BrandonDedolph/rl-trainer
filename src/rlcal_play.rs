@@ -14,7 +14,7 @@ use crate::rlcal::{ScriptBody, ScriptSeg, ScriptTest, axes_from_rot_deg};
 use rocketsim_rs::{
     cxx::UniquePtr,
     math::{RotMat, Vec3},
-    sim::{Arena, BallState, CarConfig, CarControls, CarState, Team},
+    sim::{Arena, BallState, BoostPadState, CarConfig, CarControls, CarState, Team},
 };
 
 pub const DT: f32 = 1.0 / 120.0;
@@ -83,6 +83,8 @@ pub struct Tick {
     pub ball0: BallState,
     pub ball1: BallState,
     pub controls: CarControls,
+    /// The input before the dodge substitution (as a recording's `input`).
+    pub input: TickInput,
     pub jump_pressed: bool,
     /// Suspension rays (RocketSim order) that hit the ball this tick.
     pub wheel_ball: [bool; 4],
@@ -92,6 +94,8 @@ pub struct Tick {
     pub car2_extra: bool,
     /// The ball is in a goal after this tick (`Arena::is_ball_scored`).
     pub scored: bool,
+    /// The arena's tick count after this tick.
+    pub arena_tick: u64,
 }
 
 impl Tick {
@@ -109,6 +113,10 @@ impl Tick {
 
 pub struct Run {
     pub ticks: Vec<Tick>,
+    /// The arena's tick count and boost pads at go, before the go tick (for
+    /// writing the run as a trainer recording).
+    pub go_arena_tick: u64,
+    pub go_pads: Vec<BoostPadState>,
 }
 
 /// Which suspension rays hit the ball: the wheel rays from the car's state at
@@ -142,7 +150,8 @@ fn wheel_ball_contacts(cfg: &CarConfig, car0: &CarState, car1: &CarState, ball0:
     out
 }
 
-fn controls(seg: &ScriptSeg, s: Settings, car: &CarState, ball: &BallState, prev_jump: bool) -> CarControls {
+/// The controls RocketSim gets, and the input before the dodge substitution.
+fn controls(seg: &ScriptSeg, s: Settings, car: &CarState, ball: &BallState, prev_jump: bool) -> (CarControls, TickInput) {
     let sens = |x: f32, k: f32| (quantize(x) * k).clamp(-1.0, 1.0);
     let mut steer = seg.steer;
     let target = if seg.aim_ball { Some(arr(ball.pos)) } else { seg.aim };
@@ -166,7 +175,7 @@ fn controls(seg: &ScriptSeg, s: Settings, car: &CarState, ball: &BallState, prev
         // The plugin's dodge stick: forward = -pitch, strafe = yaw.
         dodge: DodgeInput { forward: quantize(-seg.pitch), right: quantize(seg.yaw), roll: quantize(seg.roll) },
     };
-    rl_dodge_controls(&input, prev_jump, car.is_on_ground, s.dodge_deadzone)
+    (rl_dodge_controls(&input, prev_jump, car.is_on_ground, s.dodge_deadzone), input)
 }
 
 fn place_car(arena: &mut UniquePtr<Arena>, id: u32, b: &ScriptBody, with_vel: bool) {
@@ -199,6 +208,19 @@ pub struct Prepared {
     car2: Option<u32>,
     cfg: CarConfig,
     settings: Settings,
+    /// The settled states, to restore into a reused arena ([`play_in`]).
+    car_state: CarState,
+    car2_state: Option<CarState>,
+    ball_state: BallState,
+    pads: Vec<BoostPadState>,
+}
+
+impl Prepared {
+    /// An arena to reuse with [`play_in`] (building one is the slow part of
+    /// a run).
+    pub fn workspace(&self) -> UniquePtr<Arena> {
+        self.arena.clone(false)
+    }
 }
 
 /// A change to the start state at go, for robustness checks: added to the
@@ -233,7 +255,11 @@ pub fn prepare(t: &ScriptTest, base: Settings) -> Prepared {
         }
         arena.pin_mut().step(1);
     }
-    Prepared { arena, car, car2, cfg, settings: s }
+    let car_state = arena.pin_mut().get_car(car);
+    let car2_state = car2.map(|id| arena.pin_mut().get_car(id));
+    let ball_state = arena.pin_mut().get_ball();
+    let pads = (0..arena.num_pads()).map(|i| arena.get_pad_state(i)).collect();
+    Prepared { arena, car, car2, cfg, settings: s, car_state, car2_state, ball_state, pads }
 }
 
 /// Play a test from its prepared settle (the arena is cloned, so one
@@ -241,6 +267,53 @@ pub fn prepare(t: &ScriptTest, base: Settings) -> Prepared {
 /// was prepared with; its start state and settle must not.
 pub fn play(p: &Prepared, t: &ScriptTest, d: &Perturb) -> Run {
     let mut arena = p.arena.clone(false);
+    run_from(&mut arena, p, t, d)
+}
+
+/// [`play`] in an arena from [`Prepared::workspace`], reused across runs: the
+/// settled car and ball states are restored into it first. Faster than
+/// `play`; matches it as long as nothing outside the car and ball states
+/// matters (the arena's tick count; boost pads are restored too).
+pub fn play_in(arena: &mut UniquePtr<Arena>, p: &Prepared, t: &ScriptTest, d: &Perturb) -> Run {
+    restore(arena, p);
+    run_from(arena, p, t, d)
+}
+
+fn run_from(arena: &mut UniquePtr<Arena>, p: &Prepared, t: &ScriptTest, d: &Perturb) -> Run {
+    run_source(arena, p, t, d, None).0
+}
+
+/// A feedback policy: the segment input for scripted tick `i` (1 on), given
+/// the car and ball before that tick. Returns `None` to end the run.
+pub type Policy<'a> = &'a mut dyn FnMut(usize, &CarState, &BallState) -> Option<ScriptSeg>;
+
+/// Play a test's start (its segments are ignored) with a policy choosing
+/// each tick's input, in a reused arena as [`play_in`]. Returns the run and
+/// the input of every scripted tick after the go tick: replaying those as
+/// 1-tick segments (or merged runs of equal ones) gives the same run.
+pub fn play_policy(arena: &mut UniquePtr<Arena>, p: &Prepared, t: &ScriptTest, d: &Perturb, f: Policy) -> (Run, Vec<ScriptSeg>) {
+    restore(arena, p);
+    run_source(arena, p, t, d, Some(f))
+}
+
+fn restore(arena: &mut UniquePtr<Arena>, p: &Prepared) {
+    arena.pin_mut().set_car(p.car, p.car_state).unwrap();
+    if let (Some(id), Some(st)) = (p.car2, p.car2_state) {
+        arena.pin_mut().set_car(id, st).unwrap();
+    }
+    arena.pin_mut().set_ball(p.ball_state);
+    for (i, pad) in p.pads.iter().enumerate() {
+        arena.pin_mut().set_pad_state(i, *pad);
+    }
+}
+
+fn run_source(
+    arena: &mut UniquePtr<Arena>,
+    p: &Prepared,
+    t: &ScriptTest,
+    d: &Perturb,
+    mut policy: Option<Policy>,
+) -> (Run, Vec<ScriptSeg>) {
     let (car, car2, s) = (p.car, p.car2, p.settings);
     let c2_controls = CarControls {
         throttle: quantize(t.car2_input.throttle),
@@ -264,11 +337,11 @@ pub fn play(p: &Prepared, t: &ScriptTest, d: &Perturb) -> Run {
         st.rot_mat = rot_mat(car_b.rot);
         arena.pin_mut().set_car(car, st).unwrap();
     } else {
-        place_car(&mut arena, car, &car_b, true);
+        place_car(arena, car, &car_b, true);
     }
-    place_ball(&mut arena, &ball_b, true);
+    place_ball(arena, &ball_b, true);
     if let (Some(id), Some(b)) = (car2, &t.car2) {
-        place_car(&mut arena, id, b, true);
+        place_car(arena, id, b, true);
     }
     {
         let mut st = arena.pin_mut().get_car(car);
@@ -290,23 +363,45 @@ pub fn play(p: &Prepared, t: &ScriptTest, d: &Perturb) -> Run {
         }
     }
     let ball_radius = arena.get_ball_radius();
+    let go_arena_tick = arena.get_tick_count();
+    let go_pads = (0..arena.num_pads()).map(|i| arena.get_pad_state(i)).collect();
     let mut prev_jump = false;
     let mut ticks = Vec::with_capacity(plan.len());
-    for (seg, first) in plan {
-        if first && let Some(b) = seg.setboost {
-            set_boost(&mut arena, car, b);
+    let mut chosen = Vec::new();
+    let mut i = 0;
+    loop {
+        let planned = if policy.is_some() && i > 0 { None } else { plan.get(i).copied() };
+        if planned.is_none() && (policy.is_none() || i == 0) {
+            break;
+        }
+        if let Some((seg, true)) = planned
+            && let Some(b) = seg.setboost
+        {
+            set_boost(arena, car, b);
         }
         if t.boost.is_none() {
-            set_boost(&mut arena, car, 100.0);
+            set_boost(arena, car, 100.0);
         }
         if let Some(id) = car2 {
-            set_boost(&mut arena, id, 100.0);
+            set_boost(arena, id, 100.0);
             arena.pin_mut().set_car_controls(id, c2_controls).unwrap();
         }
         let car0 = arena.pin_mut().get_car(car);
         let ball0 = arena.pin_mut().get_ball();
         let c2_0 = car2.map(|id| arena.pin_mut().get_car(id));
-        let c = if seg.manual { CarControls::default() } else { controls(seg, s, &car0, &ball0, prev_jump) };
+        let owned;
+        let seg = match planned {
+            Some((seg, _)) => seg,
+            None => {
+                let Some(seg) = (policy.as_mut().unwrap())(i, &car0, &ball0) else { break };
+                chosen.push(seg.clone());
+                owned = seg;
+                &owned
+            }
+        };
+        i += 1;
+        let (c, input) =
+            if seg.manual { (CarControls::default(), TickInput::default()) } else { controls(seg, s, &car0, &ball0, prev_jump) };
         let jump_pressed = c.jump && !prev_jump;
         prev_jump = c.jump;
         arena.pin_mut().set_car_controls(car, c).unwrap();
@@ -330,12 +425,14 @@ pub fn play(p: &Prepared, t: &ScriptTest, d: &Perturb) -> Run {
         };
         let wheel_ball = wheel_ball_contacts(&p.cfg, &car0, &car1, &ball0, ball_radius);
         let scored = arena.is_ball_scored();
+        let arena_tick = arena.get_tick_count();
         ticks.push(Tick {
             car0,
             car1,
             ball0,
             ball1,
             controls: c,
+            input,
             jump_pressed,
             wheel_ball,
             hit,
@@ -343,9 +440,10 @@ pub fn play(p: &Prepared, t: &ScriptTest, d: &Perturb) -> Run {
             car2_hit,
             car2_extra,
             scored,
+            arena_tick,
         });
     }
-    Run { ticks }
+    (Run { ticks, go_arena_tick, go_pads }, chosen)
 }
 
 /// Settle and play a test as the plugin does.
