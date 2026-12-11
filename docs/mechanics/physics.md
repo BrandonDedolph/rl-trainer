@@ -331,15 +331,19 @@ save boost below that.
 |---|---|---|---|
 | Boost given | 12 | 100 | ✅ `boostpad_small_*` +0.12, `boostpad_big_*` +1.0 (run 20261210-172410) |
 | Respawn | 4 s | 10 s | ✅ `boostpad_small_respawn` (480 ticks), `boostpad_big_respawn` (1200 ticks) |
-| Pickup reach, horizontal, from the car's origin | **about 165–175 uu** in game; RocketSim 144 | about 205–211 uu; RocketSim 208 | ✅ small: passed 160 uu to the side it's still taken (`boostpad_small_dx160`); head on it's taken with the origin 175 uu away on the row before; big: 205 taken, 215 not (`boostpad_big_dx205` / `_dx215`) |
-| Pickup height | origin up to about 96–98 uu above the pad (z 70); RocketSim 95 | | ✅ `boostpad_height_168`: not taken at z 168–169 over the pad, taken on the way down at z 166.4; `_175` never |
-| Full tank | the pad isn't taken; it's taken later if you come back with room | ✅ `boostpad_full_skip` |
-| A pad under the car at the start | not taken until the car leaves and comes back | ✅ SESSION_NEXT ("pickup is on touch") |
+| Pickup shape | the car's origin inside a vertical cylinder around the pad; hitbox and rotation don't matter | | ✅ all 44 pickups and every miss in the boost-tracked recordings fit it ([findings/boost-pads.md](findings/boost-pads.md)) |
+| Pickup radius, 2D, from the car's origin | **175.6 uu** (fit 174.7–176.0); RocketSim was 144 | **207.8 uu** (fit 206.7–208.0) | ✅ `boostpad_small_dx*`, `_big_dx*`, kickoff pickups; [PATCHES #47](../../vendor/PATCHES.md#47-boost-pad-pickup-as-measured-in-game) |
+| Pickup height | origin less than **96.15 uu** above or below the pad (z 70 small, 72 big; fit 95.9–96.4); RocketSim was 95 | 🧪 same | ✅ `boostpad_height_*` (small pads only) |
+| Which position | the car's *drawn* position, interpolated one tick behind the physics: the pickup tick moves ±1 with the frame clock | | ✅ frame log `car_x/y/z`; RocketSim tests halfway through the tick (#47) |
+| Full tank | the pad isn't taken; it's taken later if you come back with room | | ✅ `boostpad_full_skip` |
+| A pad under the car when it respawns or pads reset | taken at once | | ✅ `boostpad_small_respawn`, `_big_respawn` |
 
-The small pads are bigger in the real game than in RocketSim. That cost the
-off-centre speedflip tests a pad and their boost in RocketSim (see
-[kickoff.md](kickoff.md)). Not patched yet. Pad positions: `RLConst.h`
-`LOCS_SMALL_SOCCAR` / `LOCS_BIG_SOCCAR` 🧪.
+So a small pad reaches about 1.5 car lengths from the car's centre (you can
+pass it with the pad 134 uu clear of your side), and in the air the car's
+centre must be below z 166. Patched in RocketSim (#47): the off-centre
+speedflip kickoffs now take the (0, −2816) pad as in game. Pad positions:
+`RLConst.h` `LOCS_SMALL_SOCCAR` / `LOCS_BIG_SOCCAR` 🧪, with (±1788, ±2302)
+and big pads at z 72 from the game's pickup events (#47).
 
 ## Throttle, braking and top speeds
 
