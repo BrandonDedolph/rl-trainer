@@ -696,7 +696,7 @@ fn pad_pickup_height_mid_tick() {
     if !meshes() {
         return;
     }
-    let row: Row = ([0.0, -883.27, 166.87], [0.0, 0.0, 0.7071068, 0.7071068], [0.0, 2000.0, -55.871], [0.0, 0.0, 0.0]);
+    let row: Row = ([0.0, -883.27, 166.87], [0.0, 0.0, std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2], [0.0, 2000.0, -55.871], [0.0, 0.0, 0.0]);
     assert_eq!(pad_pickups(&row, CarControls::default(), 10), vec![1]);
 }
 
