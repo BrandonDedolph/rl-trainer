@@ -12,7 +12,7 @@ push and the touch cadence (#50–#58), the user's real kickoffs, the
 `ballland_*` / `airroll_*` re-recordings, the `spin_*` analysis (#59), and
 whether the cancel lag counts ticks or time (the game only runs at 120 Hz).
 
-## Speedflip and kickoff
+## Speedflip
 
 | question | settles it |
 |---|---|
@@ -47,7 +47,7 @@ whether the cancel lag counts ticks or time (the game only runs at 120 Hz).
 | The first ticks of a flip's spin: `flip_front` gives +1.87, +3.69, +5.47 rad/s (physics.md), the `flipcancel_front_*` table 1.90, 3.72, 5.50 (flip-cancel.md, from SESSION_NEXT). Different tests and possibly different axes (pitch rate vs total); not reconciled | read both from runs 20261209-204625 and 20261210-172410 in the car's frame and state which column each table uses |
 | The flip window for holds between 3 and 24 ticks (H + 150 is the fit to the two edges) | `flipwindow_hold_*` at 6, 12, 18 ticks, each at H + 150 and H + 151 |
 
-## Surfaces and walls
+## Surfaces
 
 | question | settles it |
 |---|---|
