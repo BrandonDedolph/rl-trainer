@@ -9,7 +9,8 @@
 //!   timing and stick error, `labs::speedflip::robust`); prints both for
 //!   src/labs/speedflip/ideal.rs with their robustness
 //!   (`--user-style`: only flips in the user's style, stick away from the
-//!   flip with air roll toward it held at the dodge)
+//!   flip with air roll toward it held at the dodge; `--no-air-roll`: only
+//!   flips without air roll)
 //! - `cargo run --release --bin speedflip -- --ticks`: the pinned flips' times
 //!   to ball (`PINNED_TICKS` in src/labs/speedflip/ideal.rs)
 //! - `cargo run --release --bin speedflip -- --robust`: robustness and
@@ -98,8 +99,10 @@ fn params_code(p: &SpeedflipParams) -> String {
 /// The cases searched: the right-hand spawns and the centre both ways, and
 /// the user's left flip from the left-hand spawns (RocketSim isn't exactly
 /// mirror-symmetric, and a flip near the landing limit can cross it when
-/// mirrored). The rest are mirror images (`ideal::PINNED`).
-const SEARCHED: [(Spawn, Side); 7] = [
+/// mirrored), and offcenter_left's right flip for the same reason (the
+/// mirror of offcenter_right's left flip lands at 21.7°). The rest are mirror
+/// images (`ideal::PINNED_TICKS`).
+const SEARCHED: [(Spawn, Side); 8] = [
     (Spawn::Center, Side::Left),
     (Spawn::DiagonalRight, Side::Left),
     (Spawn::DiagonalRight, Side::Right),
@@ -107,6 +110,7 @@ const SEARCHED: [(Spawn, Side); 7] = [
     (Spawn::OffCenterRight, Side::Left),
     (Spawn::OffCenterRight, Side::Right),
     (Spawn::OffCenterLeft, Side::Left),
+    (Spawn::OffCenterLeft, Side::Right),
 ];
 /// The search holds the first wheel's landing to this many degrees off flat.
 const LANDING_DEG: f32 = 20.0;
@@ -177,9 +181,16 @@ fn main() {
         let errors = robust::samples(n, robust::HUMAN, SEARCH_SEED);
         // --user-style: the user's flip (stick away from the flip side, air
         // roll toward it held at the dodge).
+        // --no-air-roll: flips without air roll (what the air roll is worth).
         let user_style = args.iter().any(|a| a == "--user-style");
-        let allowed: &dyn Fn(&SpeedflipParams) -> bool =
-            if user_style { &|p: &SpeedflipParams| p.roll_at_dodge() && p.dodge_angle_deg < 0.0 } else { &|_| true };
+        let no_roll = args.iter().any(|a| a == "--no-air-roll");
+        let allowed: &dyn Fn(&SpeedflipParams) -> bool = if user_style {
+            &|p: &SpeedflipParams| p.roll_at_dodge() && p.dodge_angle_deg < 0.0
+        } else if no_roll {
+            &|p: &SpeedflipParams| p.roll_dir == 0
+        } else {
+            &|_| true
+        };
         for (spawn, side) in SEARCHED {
             let name = format!("{} {}", spawn.name(), side.name());
             if only.as_ref().is_some_and(|o| !name.starts_with(o.as_str())) {
@@ -187,18 +198,24 @@ fn main() {
             }
             let run = Runner { spawn, controls: &controls, map: &map, cfg: &cfg, threads };
             let t0 = std::time::Instant::now();
-            // Fastest flat-landing flip, from several starts.
+            // Fastest flat-landing flip, from several starts. The cancel
+            // acts only from 5 ticks after the dodge (vendor/PATCHES.md #44),
+            // so the pins with an earlier cancel also start from 6 and 8.
             let starts = [
                 ideal(spawn, side),
                 coached(spawn, side),
+                SpeedflipParams { cancel_delay: 6, ..coached(spawn, side) },
+                SpeedflipParams { cancel_delay: 8, ..ideal(spawn, side) },
                 starting_point(side),
+                SpeedflipParams { roll_dir: 0, ..starting_point(side) },
                 SpeedflipParams { side, ..ideal(Spawn::Center, Side::Left) },
                 SpeedflipParams { side, ..coached(Spawn::Center, Side::Left) },
             ];
             let mut fast: Vec<(SpeedflipParams, f32)> = starts
                 .iter()
+                .map(|&s| if no_roll { SpeedflipParams { roll_dir: 0, ..s } } else { s })
                 .filter(|s| allowed(s))
-                .map(|&s| run.optimize(s, rounds, &dims(), &[], allowed))
+                .map(|s| run.optimize(s, rounds, &dims(), &[], allowed))
                 .collect();
             fast.sort_by(|a, b| a.1.total_cmp(&b.1));
             let (best, best_t) = fast[0];

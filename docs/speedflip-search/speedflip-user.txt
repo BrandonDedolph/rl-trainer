@@ -1,0 +1,144 @@
+11 recordings, 64 speedflips (64 left)
+input: steer sens 1.35, air sens 1.35, deadzone 0.05, dodge deadzone 0.4
+
+measured (all flips)                          p10   median      p90     n
+jump hold ticks                              5.00     7.00    10.00    64
+jump->dodge ticks                           12.00    14.00    17.00    64
+stick during jump (x, toward flip +)        -0.43    -0.08     0.10    64
+pre-aim ticks                                8.00    12.00    15.00    64
+stick angle at dodge deg (right +)           5.40    17.07    30.96    64
+dodge direction deg (right +)              -42.30   -36.46   -29.52    64
+air roll toward flip (1 yes)                 1.00     1.00     1.00    64
+air roll press rel jump                     -4.00     0.00     2.00    64
+air roll press rel dodge                   -18.00   -15.00   -12.00    64
+air roll release rel dodge                  95.00   102.00   110.00    64
+cancel ticks after dodge                     6.00     8.00    10.00    64
+cancel strength (raw stick back)             0.81     0.88     0.98    64
+cancel hold ticks (back >= 0.4)             93.00   104.00   111.00    64
+cancel release ticks (to < 0.1)              1.00     2.00     3.00    64
+stick x during cancel (toward flip +)        0.25     0.47     0.53    64
+landing (3 wheels) ticks after dodge       124.00   126.00   136.00    62
+landing up.z                                 0.98     0.99     1.00    62
+landing roll deg (+ right down)             -9.59     4.66    10.14    62
+stick x 20 ticks after landing              -0.98    -0.30     0.04    62
+throttle 20 ticks after landing              0.97     1.00     1.00    62
+boost off ticks jump..landing               27.00   139.00   146.00    64
+throttle < full ticks jump..landing          0.00     0.00    17.00    64
+[real] landing angle at 1st wheel deg        6.77    14.71    36.06    62
+[real] all-wheels spread ticks               4.00     7.00    16.00    62
+[real] airborne ticks (jump..1st wheel)    129.00   134.00   147.00    62
+[real] max |pitch| after cancel deg         19.56    24.41    33.36    64
+[real] roll travel dodge..landing deg      324.14   343.47   360.45    64
+car boost at jump (0-100)                    0.00    29.06    75.72    64
+boost pressed at jump (1 yes)                0.00     0.00     1.00    64
+boost pressed 30 before jump                 0.00     0.00     1.00    64
+boost pressed at dodge                       0.00     0.00     1.00    64
+boost pressed dodge+60                       0.00     0.00     1.00    64
+speed at jump uu/s                        1104.60  2019.50  2263.55    64
+ticks on ground before jump                 36.00    82.00   214.00    64
+
+cancel stick-back profile (median raw, every 10 ticks from the cancel): 0:0.59 10:1.00 20:1.00 30:1.00 40:0.82 50:0.70 60:0.70 70:0.81 80:0.88 90:0.91 100:0.82 110:-0.02 120:-0.02 130:-0.02
+
+user median flip as a script: SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 0, jump_hold: 7, jump_yaw: -0.08, preaim: 12, dodge_delay: 14, dodge_angle_deg: -16.7, cancel_delay: 8, cancel_pitch: 0.88, cancel_hold: 104, cancel_release: 2, cancel_x: 0.47, roll_dir: 1, roll_start: -15, roll_ticks: 117, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+
+kickoff results (ms to 200 uu from the ball; pre-jump searched for the user's median flip)
+center left flip: pre-jump go->jump 66 ticks, steer -0.00 x 0 ticks
+  user attempts: best 2471.9, p10 2500.0, median 2552.4, p90 2700.9 (37 of 64 proper)
+  user median as a script: 2522.0
+  user median as a script, mean 2530.6 under ±2 ticks ±5° (loss 8.5, p90 27.4, clean 91%)
+  fastest (pinned): 2461.2, mean 2465.9 under ±2 ticks ±5° (loss 4.7, p90 10.7, clean 40%)
+  coached (pinned): 2461.7, mean 2463.2 under ±2 ticks ±5° (loss 1.5, p90 5.2, clean 53%)
+  classic-style optimum (stick toward flip, roll after dodge): 2470.8  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 62, jump_hold: 6, jump_yaw: -1.00, preaim: 0, dodge_delay: 16, dodge_angle_deg: 35.0, cancel_delay: 1, cancel_pitch: 0.85, cancel_hold: 75, cancel_release: 0, cancel_x: -0.50, roll_dir: 1, roll_start: 1, roll_ticks: 111, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 }
+  fastest right flip (pinned): 2461.2, mean 2465.8 under ±2 ticks ±5° (loss 4.7, p90 10.4, clean 41%)
+  coached right flip (pinned): 2461.7, mean 2463.2 under ±2 ticks ±5° (loss 1.5, p90 5.4, clean 53%)
+diag_right left flip: pre-jump go->jump 50 ticks, steer -0.00 x 0 ticks
+  user attempts: best 1971.5, p10 1974.7, median 2027.5, p90 2060.7 (0 of 64 proper)
+  user median as a script: 2033.1
+  user median as a script, mean 2376.7 under ±2 ticks ±5° (loss 343.7, p90 1966.9, clean 50%)
+  fastest (pinned): 1889.1, mean 3102.1 under ±2 ticks ±5° (loss 1212.9, p90 2110.9, clean 19%)
+  coached (pinned): 1898.3, mean 1902.3 under ±2 ticks ±5° (loss 4.0, p90 9.9, clean 41%)
+  classic-style optimum (stick toward flip, roll after dodge): 1912.5  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 55, jump_hold: 6, jump_yaw: -1.00, preaim: 0, dodge_delay: 20, dodge_angle_deg: 27.5, cancel_delay: 5, cancel_pitch: 0.85, cancel_hold: 71, cancel_release: 1, cancel_x: -0.50, roll_dir: 1, roll_start: 1, roll_ticks: 118, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 }
+  fastest right flip (pinned): 1887.8, mean 2638.6 under ±2 ticks ±5° (loss 750.8, p90 1798.5, clean 31%)
+  coached right flip (pinned): 1890.4, mean 1893.9 under ±2 ticks ±5° (loss 3.4, p90 7.8, clean 56%)
+diag_left left flip: pre-jump go->jump 74 ticks, steer -0.00 x 0 ticks
+  user attempts: best 1901.2, p10 1904.0, median 1916.2, p90 1941.9 (23 of 64 proper)
+  user median as a script: 1911.8
+  user median as a script, mean 1989.2 under ±2 ticks ±5° (loss 77.3, p90 17.1, clean 89%)
+  fastest (pinned): 1886.1, mean 3156.9 under ±2 ticks ±5° (loss 1270.7, p90 2113.9, clean 14%)
+  coached (pinned): 1889.7, mean 1891.9 under ±2 ticks ±5° (loss 2.2, p90 4.9, clean 42%)
+  classic-style optimum (stick toward flip, roll after dodge): 1896.4  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 55, jump_hold: 10, jump_yaw: -0.50, preaim: 0, dodge_delay: 12, dodge_angle_deg: 32.5, cancel_delay: 4, cancel_pitch: 1.00, cancel_hold: 56, cancel_release: 0, cancel_x: -0.40, roll_dir: 1, roll_start: 30, roll_ticks: 101, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 }
+  fastest right flip (pinned): 1889.1, mean 3107.3 under ±2 ticks ±5° (loss 1218.2, p90 2110.9, clean 19%)
+  coached right flip (pinned): 1898.0, mean 1902.1 under ±2 ticks ±5° (loss 4.1, p90 9.7, clean 42%)
+offcenter_right left flip: pre-jump go->jump 71 ticks, steer -0.00 x 0 ticks
+  user attempts: best 2161.3, p10 2187.3, median 2248.6, p90 2339.1 (30 of 64 proper)
+  user median as a script: 2159.3
+  user median as a script, mean 2234.3 under ±2 ticks ±5° (loss 75.0, p90 160.4, clean 97%)
+  fastest (pinned): 2137.5, mean 2951.9 under ±2 ticks ±5° (loss 814.5, p90 1862.5, clean 30%)
+  coached (pinned): 2147.6, mean 2148.2 under ±2 ticks ±5° (loss 0.7, p90 3.1, clean 58%)
+  classic-style optimum (stick toward flip, roll after dodge): 2142.5  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 63, jump_hold: 10, jump_yaw: -0.70, preaim: 2, dodge_delay: 11, dodge_angle_deg: 42.5, cancel_delay: 4, cancel_pitch: 0.85, cancel_hold: 72, cancel_release: 2, cancel_x: -0.50, roll_dir: 1, roll_start: 1, roll_ticks: 117, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 }
+  fastest right flip (pinned): 2155.1, mean 2286.4 under ±2 ticks ±5° (loss 131.4, p90 223.3, clean 31%)
+  coached right flip (pinned): 2162.3, mean 2169.5 under ±2 ticks ±5° (loss 7.2, p90 12.9, clean 60%)
+offcenter_left left flip: pre-jump go->jump 64 ticks, steer -0.00 x 0 ticks
+  user attempts: best 2307.4, p10 2347.2, median 2506.2, p90 2709.5 (30 of 64 proper)
+  user median as a script: 2441.3
+  user median as a script, mean 2450.6 under ±2 ticks ±5° (loss 9.4, p90 37.9, clean 99%)
+  fastest (pinned): 2148.4, mean 2285.5 under ±2 ticks ±5° (loss 137.1, p90 237.5, clean 28%)
+  coached (pinned): 2154.3, mean 2159.9 under ±2 ticks ±5° (loss 5.6, p90 11.6, clean 46%)
+  classic-style optimum (stick toward flip, roll after dodge): 2328.2  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 74, jump_hold: 7, jump_yaw: -1.00, preaim: 0, dodge_delay: 20, dodge_angle_deg: 35.0, cancel_delay: 5, cancel_pitch: 0.50, cancel_hold: 114, cancel_release: 0, cancel_x: 0.10, roll_dir: 1, roll_start: 2, roll_ticks: 90, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 }
+  fastest right flip (pinned): 2134.5, mean 2909.7 under ±2 ticks ±5° (loss 775.2, p90 1865.5, clean 40%)
+  coached right flip (pinned): 2137.3, mean 2142.1 under ±2 ticks ±5° (loss 4.8, p90 8.5, clean 81%)
+
+per part, centre kickoff, others at the user's median (2522.0 ms) / at the coached optimum (2461.7 ms):
+part                            user    best  gain ms ms/unit opt value 5ms window@user 5ms window@opt
+go->jump ticks                 66.00   66.00      0.0   -0.25     58.00   64.00..74.00   47.00..70.00
+pre-steer                       0.00   -0.50      0.0    0.00      0.00    -0.50..0.50    -0.50..0.50
+pre-steer ticks                 0.00    0.00      0.0    0.00      0.00    0.00..66.00    0.00..58.00
+jump hold ticks                 7.00   12.00     12.4   -3.74      8.00   11.00..12.00     6.00..8.00
+jump->dodge ticks              14.00   12.00      5.1    3.54      9.00   12.00..13.00    9.00..11.00
+stick during jump              -0.08   -1.00     15.4     NaN     -0.60   -1.00..-0.30   -1.00..-0.40
+pre-aim ticks                  12.00   14.00      2.8   -1.67      0.00   11.00..14.00     0.00..9.00
+stick angle deg               -16.66  -30.00     19.7     NaN    -45.00 -30.00..-22.50 -45.00..-40.00
+air roll on                     1.00    1.00      0.0     NaN      1.00     1.00..1.00     1.00..1.00
+air roll press (rel dodge)    -15.00  -19.00      0.6    0.69    -14.00  -19.00..-7.00  -14.00..-2.00
+air roll ticks                117.00  129.00      6.7    0.69    133.00 129.00..129.00 128.00..160.00
+cancel ticks                    8.00    5.00     10.6    3.31      3.00     1.00..6.00     1.00..3.00
+cancel strength                 0.88    0.90      4.1     NaN      0.90     0.85..0.90     0.90..0.90
+cancel hold ticks             104.00  100.00      5.5   -0.59     62.00  96.00..100.00   50.00..62.00
+cancel release ticks            2.00   40.00      2.5   -0.24     40.00    0.00..40.00   17.00..40.00
+cancel stick x                  0.47    0.50      1.9     NaN     -0.50     0.40..0.50   -0.50..-0.10
+
+ranked by ms the user gains moving that part alone to its best:
+    19.7  stick angle deg
+    15.4  stick during jump
+    12.4  jump hold ticks
+    10.6  cancel ticks
+     6.7  air roll ticks
+     5.5  cancel hold ticks
+     5.1  jump->dodge ticks
+     4.1  cancel strength
+     2.8  pre-aim ticks
+     2.5  cancel release ticks
+     1.9  cancel stick x
+     0.6  air roll press (rel dodge)
+     0.0  go->jump ticks
+     0.0  pre-steer
+     0.0  pre-steer ticks
+     0.0  air roll on
+
+fixes in order, centre (ms done exactly / mean under ±2 ticks ±5°): user median 2522.0 / 2531.2
+  stick during jump              -0.08 ->   -0.60: 2507.4 (-14.7) / 2526.1
+  pre-aim ticks                  12.00 ->    0.00: 2496.4 (-10.9) / 2504.8
+  cancel ticks                    8.00 ->    3.00: 2483.8 (-12.6) / 2485.1
+  cancel release ticks            2.00 ->   40.00: 2481.3 (-2.5) / 2483.8
+  go->jump ticks                 66.00 ->   58.00: 2479.5 (-1.8) / 2481.1
+  jump hold ticks                 7.00 ->    8.00: 2479.2 (-0.3) / 2480.0
+  air roll ticks                117.00 ->  133.00: 2478.7 (-0.4) / 2479.9
+  air roll press (rel dodge)    -15.00 ->  -14.00: 2478.8 (+0.1) / 2479.9
+  cancel strength                 0.88 ->    0.90: 2479.2 (+0.4) / 2480.6
+  stick angle deg               -16.66 ->  -45.00: 2475.1 (-4.1) / 2478.9
+  cancel hold ticks             104.00 ->   62.00: 2469.5 (-5.6) / 2472.7
+  cancel stick x                  0.47 ->   -0.50: 2461.8 (-7.7) / 2467.7
+  jump->dodge ticks              14.00 ->    9.00: 2461.7 (-0.1) / 2463.4
+user median: dodge Some(80) (-38.1° = stick +14.8° + roll -1), cancel Some(8), landing tick Some(197) (10.6°), airborne Some(131), touch tick Some(304) at 2247 uu/s
+coached optimum: dodge Some(67) (-23.9° = stick +45.0° + roll -1), cancel Some(3), landing tick Some(186) (16.9°), airborne Some(128), touch tick Some(297) at 2300 uu/s
+fastest: dodge Some(68) (-23.9° = stick +45.0° + roll -1), cancel Some(5), landing tick Some(186) (19.4°), airborne Some(127), touch tick Some(297) at 2300 uu/s

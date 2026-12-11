@@ -2856,7 +2856,9 @@ test diagcancel_fl_roll
   seg 60t throttle 1
 end
 
-# Zap dash: tilted tap jump, fr diagonal dodge at tick 106, cancelled next tick.
+# Not a zap dash (the name is historical): a cancelled diagonal wavedash from a
+# full hop. Tilted tap jump, fr diagonal dodge at tick 106 (4 ticks before
+# landing), stick back from the next tick. The real zap dash is zapdash2_*.
 test zapdash_fr
   car 0 -3000 17 rot 0 90 0 vel 0 1000 0
   seg 2t throttle 1 jump
@@ -2867,7 +2869,8 @@ test zapdash_fr
   seg 60t throttle 1
 end
 
-# Zap dash: tilted tap jump, fl diagonal dodge at tick 106, cancelled next tick.
+# Not a zap dash (the name is historical): the fl mirror of zapdash_fr, a
+# cancelled diagonal wavedash from a full hop. See zapdash2_* for the zap dash.
 test zapdash_fl
   car 0 -3000 17 rot 0 90 0 vel 0 1000 0
   seg 2t throttle 1 jump
@@ -9333,4 +9336,677 @@ test fifty2_pin_push
   ball 0 0 93
   settle 2.0
   seg 150t throttle 1
+end
+
+# ---------------------------------------------------------------- zap dash (zapdash2_)
+# The zap dash as the community describes it (docs/mechanics/zap-chain-dash.md):
+# land with the nose slightly down so the front wheels touch first, press jump
+# with the stick centred while only they touch (the "zap jump"), and flip
+# forward when the front pops back up. The old zapdash_fr/fl are not this.
+# Hop: tap jump on tick 1, nose down (pitch -1) on ticks 20-27; the front wheels
+# land on 102, the back on 111 (RocketSim). Tick N is the Nth scripted tick;
+# "RocketSim" lines are predictions from rlcal_sim with patches #44-#46, the
+# thing to check: the presses, the 3+-wheel (on_ground) ticks and the speed.
+# In RocketSim a press with only the front wheels down is a double jump, and
+# the landing 4 ticks later clears the jump and the double jump, so the flip
+# that follows needs no jump left ("air time since jump 0").
+
+# The optimum: tap jump, nose down 8 ticks (20-27), front wheels land first;
+# zap jump (stick centred) on 110 while only the front wheels touch; forward
+# flip on 128, the 2nd tick after the front wheels pop up.
+# RocketSim: presses 110 double jump, 128 flip; on_ground -7 +114 -122 +131; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1670 (end, tick 220)
+test zapdash2_opt
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, flip 2 ticks early (126).
+# RocketSim: presses 110 double jump, 126 flip; on_ground -7 +114 -122 +129; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1669 (end, tick 220)
+test zapdash2_flip_m2
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 15t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 94t throttle 1
+end
+
+# As zapdash2_opt, flip 1 tick early (127).
+# RocketSim: presses 110 double jump, 127 flip; on_ground -7 +114 -122 +130; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1670 (end, tick 220)
+test zapdash2_flip_m1
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 16t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 93t throttle 1
+end
+
+# As zapdash2_opt, flip 1 tick late (129).
+# RocketSim: presses 110 double jump, 129 flip; on_ground -7 +114 -122 +132; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1671 (end, tick 220)
+test zapdash2_flip_p1
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 91t throttle 1
+end
+
+# As zapdash2_opt, flip 2 ticks late (130).
+# RocketSim: presses 110 double jump, 130 flip; on_ground -7 +114 -122 +133; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1671 (end, tick 220)
+test zapdash2_flip_p2
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 19t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 90t throttle 1
+end
+
+# As zapdash2_opt, zap jump 2 ticks early (108).
+# RocketSim: presses 108 double jump; on_ground -7 +119 -130 +210; jumped +1 -119 +128 -210;
+#   speed 1075 (tick 100) -> 1235 (end, tick 220)
+test zapdash2_press_m2
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 80t throttle 1
+  seg 1t throttle 1 jump
+  seg 19t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, zap jump 1 tick early (109).
+# RocketSim: presses 109 double jump, 128 flip; on_ground -7 +117 -125 +129; jumped +1 -117;
+#   speed 1075 (tick 100) -> 1676 (end, tick 220)
+test zapdash2_press_m1
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 81t throttle 1
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, zap jump 1 tick late (111, the tick the back wheels land).
+# RocketSim: presses 111 nothing, 128 flip; on_ground -7 +111 -121 +132; jumped +1 -111;
+#   speed 1075 (tick 100) -> 1669 (end, tick 220)
+test zapdash2_press_p1
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 83t throttle 1
+  seg 1t throttle 1 jump
+  seg 16t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, zap jump 2 ticks late (112: 4 wheels down, a ground jump).
+# RocketSim: presses 128 flip; on_ground -7 +111 -120 +135 -143 +149; jumped +1 -111 +112 -135;
+#   speed 1075 (tick 100) -> 1663 (end, tick 220)
+test zapdash2_press_p2
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 84t throttle 1
+  seg 1t throttle 1 jump
+  seg 15t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, the flip forward-right instead of forward.
+# RocketSim: presses 110 double jump, 128 flip; on_ground -7 +114 -122 +131; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1555 (end, tick 220)
+test zapdash2_diag_right
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 yaw 1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, the flip forward-left instead of forward.
+# RocketSim: presses 110 double jump, 128 flip; on_ground -7 +114 -122 +131; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1554 (end, tick 220)
+test zapdash2_diag_left
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 yaw -1 jump
+  seg 92t throttle 1
+end
+
+# Too early: the flip 6 ticks after the zap jump (116). The car has landed
+# and the landing cleared the jump, so the press is a ground jump, not a dodge.
+# RocketSim: presses 110 double jump; on_ground -7 +114 -118; jumped +1 -114 +116;
+#   speed 1075 (tick 100) -> 1212 (end, tick 220)
+test zapdash2_flip_early_6
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 5t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 104t throttle 1
+end
+
+# Too early: the flip on 120, 4 wheels down: a ground jump.
+# RocketSim: presses 110 double jump; on_ground -7 +114 -121; jumped +1 -114 +120;
+#   speed 1075 (tick 100) -> 1147 (end, tick 220)
+test zapdash2_flip_early_10
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 9t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 100t throttle 1
+end
+
+# Reference: the same nose-down hop, no zap jump, no flip.
+# RocketSim: presses none; on_ground -7 +111; jumped +1 -111;
+#   speed 1075 (tick 100) -> 1371 (end, tick 220)
+test zapdash2_hop_only
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 193t throttle 1
+end
+
+# Reference: the same hop, a plain forward wavedash on 109 (2 ticks before
+# the back wheels land).
+# RocketSim: presses 109 flip; on_ground -7 +112; jumped +1 -112;
+#   speed 1075 (tick 100) -> 1580 (end, tick 220)
+test zapdash2_wavedash_ref
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 81t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 111t throttle 1
+end
+
+# Reference: the same hop, forward dodge on 104 while only the front wheels
+# touch (the brief's "dodge as the front wheels touch").
+# RocketSim: presses 104 flip; on_ground -7; jumped +1;
+#   speed 1075 (tick 100) -> 1305 (end, tick 220)
+test zapdash2_wavedash_front
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 76t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 116t throttle 1
+end
+
+# Three zap dashes, each 200 ticks after the last began: every hop starts from
+# 4 wheels settled ~70 ticks after the previous flip landed, so the three hops
+# are identical tick for tick (open loop).
+# RocketSim: presses 110 double jump, 128 flip, 310 double jump, 328 flip, 510 double jump, 528 flip; on_ground -7 +114 -122 +131 -207 +314 -322 +331 -407 +514 -522 +531; jumped +1 -114 +201 -314 +401 -514;
+#   speed 1001 -> 1670 (tick 140) -> 2281 (340) -> 2300 (end); the three hops' wheel counts are identical
+test zapdash2_chain_x3
+  car 0 -4900 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 72t throttle 1
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 72t throttle 1
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 42t throttle 1
+# ---------------------------------------------------------------- speedflip v2: re-searched after #44-#46
+# From `cargo run --release --bin speedflip_user -- --rlcal-pinned` on RocketSim
+# with the dodge-timing patches (flip cancel acts from 5 ticks after the dodge,
+# vendor/PATCHES.md #44-#46): speedflip_opt_*_v2 are the fastest flips
+# (src/labs/speedflip/ideal.rs `ideal`), speedflip_coach_* the coached ones
+# (`coached`: lowest mean time under +-2 ticks / +-5 deg), each from the faster
+# side of its spawn, any style. The touch tick in each comment is RocketSim's:
+# compare the game's (rlcal_kickoff gives the same ticks as the lab). The
+# offcenter_* ones pass the small pad at (0, -2816), which the game picks up
+# from further away in the air (171 uu vs RocketSim's 151): where the two
+# disagree about the pickup the touch differs by ~10-14 ticks, a pad error,
+# not the flip. See docs/mechanics/findings/speedflip-optimum.md.
+
+# left flip. RocketSim: 2461.2 ms to 200 uu from the ball, touch on tick 297.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 9, dodge_angle_deg: -45.0, cancel_delay: 5, cancel_pitch: 0.90, cancel_hold: 62, cancel_release: 35, cancel_x: -0.50, roll_dir: 1, roll_start: -7, roll_ticks: 126, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_opt_center_left_v2
+  kickoff center
+  seg 59t throttle 1 boost
+  seg 2t throttle 1 steer 0.5789 yaw 0.5789 boost jump
+  seg 6t throttle 1 steer 0.5789 yaw 0.5789 roll -1 boost jump
+  seg 1t throttle 1 steer 0.5789 yaw 0.5789 roll -1 boost
+  seg 3t throttle 1 steer 0.6917 pitch -0.6917 yaw 0.6917 roll -1 boost jump
+  seg 2t throttle 1 steer 0.6917 pitch -0.6917 yaw 0.6917 roll -1 boost
+  seg 62t throttle 1 steer 0.4737 pitch 0.8947 yaw 0.4737 roll -1 boost
+  seg 1t throttle 1 steer 0.4591 pitch 0.8684 yaw 0.4591 roll -1 boost
+  seg 1t throttle 1 steer 0.4444 pitch 0.8421 yaw 0.4444 roll -1 boost
+  seg 1t throttle 1 steer 0.4298 pitch 0.8158 yaw 0.4298 roll -1 boost
+  seg 1t throttle 1 steer 0.4152 pitch 0.7895 yaw 0.4152 roll -1 boost
+  seg 1t throttle 1 steer 0.4006 pitch 0.7632 yaw 0.4006 roll -1 boost
+  seg 1t throttle 1 steer 0.386 pitch 0.7368 yaw 0.386 roll -1 boost
+  seg 1t throttle 1 steer 0.3713 pitch 0.7105 yaw 0.3713 roll -1 boost
+  seg 1t throttle 1 steer 0.3567 pitch 0.6842 yaw 0.3567 roll -1 boost
+  seg 1t throttle 1 steer 0.3421 pitch 0.6579 yaw 0.3421 roll -1 boost
+  seg 1t throttle 1 steer 0.3275 pitch 0.6316 yaw 0.3275 roll -1 boost
+  seg 1t throttle 1 steer 0.3129 pitch 0.6053 yaw 0.3129 roll -1 boost
+  seg 1t throttle 1 steer 0.2982 pitch 0.5789 yaw 0.2982 roll -1 boost
+  seg 1t throttle 1 steer 0.2836 pitch 0.5526 yaw 0.2836 roll -1 boost
+  seg 1t throttle 1 steer 0.269 pitch 0.5263 yaw 0.269 roll -1 boost
+  seg 1t throttle 1 steer 0.2544 pitch 0.5 yaw 0.2544 roll -1 boost
+  seg 1t throttle 1 steer 0.2398 pitch 0.4737 yaw 0.2398 roll -1 boost
+  seg 1t throttle 1 steer 0.2251 pitch 0.4474 yaw 0.2251 roll -1 boost
+  seg 1t throttle 1 steer 0.2105 pitch 0.4211 yaw 0.2105 roll -1 boost
+  seg 1t throttle 1 steer 0.1959 pitch 0.3947 yaw 0.1959 roll -1 boost
+  seg 1t throttle 1 steer 0.1813 pitch 0.3684 yaw 0.1813 roll -1 boost
+  seg 1t throttle 1 steer 0.1667 pitch 0.3421 yaw 0.1667 roll -1 boost
+  seg 1t throttle 1 steer 0.152 pitch 0.3158 yaw 0.152 roll -1 boost
+  seg 1t throttle 1 steer 0.1374 pitch 0.2895 yaw 0.1374 roll -1 boost
+  seg 1t throttle 1 steer 0.1228 pitch 0.2632 yaw 0.1228 roll -1 boost
+  seg 1t throttle 1 steer 0.1082 pitch 0.2368 yaw 0.1082 roll -1 boost
+  seg 1t throttle 1 steer 0.0936 pitch 0.2105 yaw 0.0936 roll -1 boost
+  seg 1t throttle 1 steer 0.0789 pitch 0.1842 yaw 0.0789 roll -1 boost
+  seg 1t throttle 1 steer 0.0643 pitch 0.1579 yaw 0.0643 roll -1 boost
+  seg 1t throttle 1 steer 0.0497 pitch 0.1316 yaw 0.0497 roll -1 boost
+  seg 1t throttle 1 steer 0.0351 pitch 0.1053 yaw 0.0351 roll -1 boost
+  seg 1t throttle 1 steer 0.0205 pitch 0.0789 yaw 0.0205 roll -1 boost
+  seg 1t throttle 1 steer 0.0058 pitch 0.0526 yaw 0.0058 roll -1 boost
+  seg 1t throttle 1 pitch 0.0263 roll -1 boost
+  seg 1t throttle 1 pitch 0 roll -1 boost
+  seg 1t throttle 1 roll -1 boost
+  seg 17t throttle 1 roll -1 boost
+  seg 6t throttle 1 boost
+  seg 165t throttle 1 boost aim ball gain 3
+end
+
+# left flip. RocketSim: 2461.7 ms to 200 uu from the ball, touch on tick 297.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 58, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 9, dodge_angle_deg: -45.0, cancel_delay: 3, cancel_pitch: 0.90, cancel_hold: 62, cancel_release: 40, cancel_x: -0.50, roll_dir: 1, roll_start: -14, roll_ticks: 133, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_coach_center_left
+  kickoff center
+  seg 53t throttle 1 boost
+  seg 5t throttle 1 roll -1 boost
+  seg 8t throttle 1 steer 0.5789 yaw 0.5789 roll -1 boost jump
+  seg 1t throttle 1 steer 0.5789 yaw 0.5789 roll -1 boost
+  seg 3t throttle 1 steer 0.6917 pitch -0.6917 yaw 0.6917 roll -1 boost jump
+  seg 62t throttle 1 steer 0.4737 pitch 0.8947 yaw 0.4737 roll -1 boost
+  seg 1t throttle 1 steer 0.4608 pitch 0.8716 yaw 0.4608 roll -1 boost
+  seg 1t throttle 1 steer 0.448 pitch 0.8485 yaw 0.448 roll -1 boost
+  seg 1t throttle 1 steer 0.4352 pitch 0.8254 yaw 0.4352 roll -1 boost
+  seg 1t throttle 1 steer 0.4223 pitch 0.8023 yaw 0.4223 roll -1 boost
+  seg 1t throttle 1 steer 0.4095 pitch 0.7792 yaw 0.4095 roll -1 boost
+  seg 1t throttle 1 steer 0.3967 pitch 0.7561 yaw 0.3967 roll -1 boost
+  seg 1t throttle 1 steer 0.3838 pitch 0.733 yaw 0.3838 roll -1 boost
+  seg 1t throttle 1 steer 0.371 pitch 0.7099 yaw 0.371 roll -1 boost
+  seg 1t throttle 1 steer 0.3582 pitch 0.6868 yaw 0.3582 roll -1 boost
+  seg 1t throttle 1 steer 0.3453 pitch 0.6637 yaw 0.3453 roll -1 boost
+  seg 1t throttle 1 steer 0.3325 pitch 0.6406 yaw 0.3325 roll -1 boost
+  seg 1t throttle 1 steer 0.3196 pitch 0.6175 yaw 0.3196 roll -1 boost
+  seg 1t throttle 1 steer 0.3068 pitch 0.5944 yaw 0.3068 roll -1 boost
+  seg 1t throttle 1 steer 0.294 pitch 0.5712 yaw 0.294 roll -1 boost
+  seg 1t throttle 1 steer 0.2811 pitch 0.5481 yaw 0.2811 roll -1 boost
+  seg 1t throttle 1 steer 0.2683 pitch 0.525 yaw 0.2683 roll -1 boost
+  seg 1t throttle 1 steer 0.2555 pitch 0.5019 yaw 0.2555 roll -1 boost
+  seg 1t throttle 1 steer 0.2426 pitch 0.4788 yaw 0.2426 roll -1 boost
+  seg 1t throttle 1 steer 0.2298 pitch 0.4557 yaw 0.2298 roll -1 boost
+  seg 1t throttle 1 steer 0.2169 pitch 0.4326 yaw 0.2169 roll -1 boost
+  seg 1t throttle 1 steer 0.2041 pitch 0.4095 yaw 0.2041 roll -1 boost
+  seg 1t throttle 1 steer 0.1913 pitch 0.3864 yaw 0.1913 roll -1 boost
+  seg 1t throttle 1 steer 0.1784 pitch 0.3633 yaw 0.1784 roll -1 boost
+  seg 1t throttle 1 steer 0.1656 pitch 0.3402 yaw 0.1656 roll -1 boost
+  seg 1t throttle 1 steer 0.1528 pitch 0.3171 yaw 0.1528 roll -1 boost
+  seg 1t throttle 1 steer 0.1399 pitch 0.294 yaw 0.1399 roll -1 boost
+  seg 1t throttle 1 steer 0.1271 pitch 0.2709 yaw 0.1271 roll -1 boost
+  seg 1t throttle 1 steer 0.1142 pitch 0.2478 yaw 0.1142 roll -1 boost
+  seg 1t throttle 1 steer 0.1014 pitch 0.2246 yaw 0.1014 roll -1 boost
+  seg 1t throttle 1 steer 0.0886 pitch 0.2015 yaw 0.0886 roll -1 boost
+  seg 1t throttle 1 steer 0.0757 pitch 0.1784 yaw 0.0757 roll -1 boost
+  seg 1t throttle 1 steer 0.0629 pitch 0.1553 yaw 0.0629 roll -1 boost
+  seg 1t throttle 1 steer 0.0501 pitch 0.1322 yaw 0.0501 roll -1 boost
+  seg 1t throttle 1 steer 0.0372 pitch 0.1091 yaw 0.0372 roll -1 boost
+  seg 1t throttle 1 steer 0.0244 pitch 0.086 yaw 0.0244 roll -1 boost
+  seg 1t throttle 1 steer 0.0116 pitch 0.0629 yaw 0.0116 roll -1 boost
+  seg 1t throttle 1 pitch 0.0398 roll -1 boost
+  seg 1t throttle 1 pitch 0.0167 roll -1 boost
+  seg 1t throttle 1 roll -1 boost
+  seg 1t throttle 1 roll -1 boost
+  seg 14t throttle 1 roll -1 boost
+  seg 6t throttle 1 boost
+  seg 166t throttle 1 boost aim ball gain 3
+end
+
+# right flip. RocketSim: 1887.8 ms to 200 uu from the ball, touch on tick 228.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 7, jump_yaw: 0.20, preaim: 0, dodge_delay: 8, dodge_angle_deg: -37.5, cancel_delay: 1, cancel_pitch: 0.85, cancel_hold: 70, cancel_release: 23, cancel_x: -0.50, roll_dir: 1, roll_start: -13, roll_ticks: 123, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_opt_diag_right_right_v2
+  kickoff diag_right
+  seg 54t throttle 1 boost
+  seg 5t throttle 1 roll 1 boost
+  seg 7t throttle 1 steer 0.1579 yaw 0.1579 roll 1 boost jump
+  seg 1t throttle 1 steer 0.1579 yaw 0.1579 roll 1 boost
+  seg 1t throttle 1 steer -0.5882 pitch -0.7825 yaw -0.5882 roll 1 boost jump
+  seg 2t throttle 1 steer -0.4737 pitch 0.8421 yaw -0.4737 roll 1 boost jump
+  seg 68t throttle 1 steer -0.4737 pitch 0.8421 yaw -0.4737 roll 1 boost
+  seg 1t throttle 1 steer -0.4518 pitch 0.8048 yaw -0.4518 roll 1 boost
+  seg 1t throttle 1 steer -0.4298 pitch 0.7675 yaw -0.4298 roll 1 boost
+  seg 1t throttle 1 steer -0.4079 pitch 0.7303 yaw -0.4079 roll 1 boost
+  seg 1t throttle 1 steer -0.386 pitch 0.693 yaw -0.386 roll 1 boost
+  seg 1t throttle 1 steer -0.364 pitch 0.6557 yaw -0.364 roll 1 boost
+  seg 1t throttle 1 steer -0.3421 pitch 0.6184 yaw -0.3421 roll 1 boost
+  seg 1t throttle 1 steer -0.3202 pitch 0.5811 yaw -0.3202 roll 1 boost
+  seg 1t throttle 1 steer -0.2982 pitch 0.5439 yaw -0.2982 roll 1 boost
+  seg 1t throttle 1 steer -0.2763 pitch 0.5066 yaw -0.2763 roll 1 boost
+  seg 1t throttle 1 steer -0.2544 pitch 0.4693 yaw -0.2544 roll 1 boost
+  seg 1t throttle 1 steer -0.2325 pitch 0.432 yaw -0.2325 roll 1 boost
+  seg 1t throttle 1 steer -0.2105 pitch 0.3947 yaw -0.2105 roll 1 boost
+  seg 1t throttle 1 steer -0.1886 pitch 0.3575 yaw -0.1886 roll 1 boost
+  seg 1t throttle 1 steer -0.1667 pitch 0.3202 yaw -0.1667 roll 1 boost
+  seg 1t throttle 1 steer -0.1447 pitch 0.2829 yaw -0.1447 roll 1 boost
+  seg 1t throttle 1 steer -0.1228 pitch 0.2456 yaw -0.1228 roll 1 boost
+  seg 1t throttle 1 steer -0.1009 pitch 0.2083 yaw -0.1009 roll 1 boost
+  seg 1t throttle 1 steer -0.0789 pitch 0.1711 yaw -0.0789 roll 1 boost
+  seg 1t throttle 1 steer -0.057 pitch 0.1338 yaw -0.057 roll 1 boost
+  seg 1t throttle 1 steer -0.0351 pitch 0.0965 yaw -0.0351 roll 1 boost
+  seg 1t throttle 1 steer -0.0132 pitch 0.0592 yaw -0.0132 roll 1 boost
+  seg 1t throttle 1 pitch 0.0219 roll 1 boost
+  seg 1t throttle 1 roll 1 boost
+  seg 16t throttle 1 roll 1 boost
+  seg 16t throttle 1 boost
+  seg 96t throttle 1 boost aim ball gain 3
+end
+
+# right flip. RocketSim: 1890.4 ms to 200 uu from the ball, touch on tick 229.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 61, jump_hold: 6, jump_yaw: -0.30, preaim: 0, dodge_delay: 9, dodge_angle_deg: -30.0, cancel_delay: 3, cancel_pitch: 0.90, cancel_hold: 63, cancel_release: 40, cancel_x: 0.40, roll_dir: 1, roll_start: -4, roll_ticks: 116, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_coach_diag_right_right
+  kickoff diag_right
+  seg 61t throttle 1 boost
+  seg 5t throttle 1 steer -0.2632 yaw -0.2632 boost jump
+  seg 1t throttle 1 steer -0.2632 yaw -0.2632 roll 1 boost jump
+  seg 3t throttle 1 steer -0.2632 yaw -0.2632 roll 1 boost
+  seg 3t throttle 1 steer -0.4737 pitch -0.859 yaw -0.4737 roll 1 boost jump
+  seg 63t throttle 1 steer 0.3684 pitch 0.8947 yaw 0.3684 roll 1 boost
+  seg 1t throttle 1 steer 0.3582 pitch 0.8716 yaw 0.3582 roll 1 boost
+  seg 1t throttle 1 steer 0.3479 pitch 0.8485 yaw 0.3479 roll 1 boost
+  seg 1t throttle 1 steer 0.3376 pitch 0.8254 yaw 0.3376 roll 1 boost
+  seg 1t throttle 1 steer 0.3273 pitch 0.8023 yaw 0.3273 roll 1 boost
+  seg 1t throttle 1 steer 0.3171 pitch 0.7792 yaw 0.3171 roll 1 boost
+  seg 1t throttle 1 steer 0.3068 pitch 0.7561 yaw 0.3068 roll 1 boost
+  seg 1t throttle 1 steer 0.2965 pitch 0.733 yaw 0.2965 roll 1 boost
+  seg 1t throttle 1 steer 0.2863 pitch 0.7099 yaw 0.2863 roll 1 boost
+  seg 1t throttle 1 steer 0.276 pitch 0.6868 yaw 0.276 roll 1 boost
+  seg 1t throttle 1 steer 0.2657 pitch 0.6637 yaw 0.2657 roll 1 boost
+  seg 1t throttle 1 steer 0.2555 pitch 0.6406 yaw 0.2555 roll 1 boost
+  seg 1t throttle 1 steer 0.2452 pitch 0.6175 yaw 0.2452 roll 1 boost
+  seg 1t throttle 1 steer 0.2349 pitch 0.5944 yaw 0.2349 roll 1 boost
+  seg 1t throttle 1 steer 0.2246 pitch 0.5712 yaw 0.2246 roll 1 boost
+  seg 1t throttle 1 steer 0.2144 pitch 0.5481 yaw 0.2144 roll 1 boost
+  seg 1t throttle 1 steer 0.2041 pitch 0.525 yaw 0.2041 roll 1 boost
+  seg 1t throttle 1 steer 0.1938 pitch 0.5019 yaw 0.1938 roll 1 boost
+  seg 1t throttle 1 steer 0.1836 pitch 0.4788 yaw 0.1836 roll 1 boost
+  seg 1t throttle 1 steer 0.1733 pitch 0.4557 yaw 0.1733 roll 1 boost
+  seg 1t throttle 1 steer 0.163 pitch 0.4326 yaw 0.163 roll 1 boost
+  seg 1t throttle 1 steer 0.1528 pitch 0.4095 yaw 0.1528 roll 1 boost
+  seg 1t throttle 1 steer 0.1425 pitch 0.3864 yaw 0.1425 roll 1 boost
+  seg 1t throttle 1 steer 0.1322 pitch 0.3633 yaw 0.1322 roll 1 boost
+  seg 1t throttle 1 steer 0.122 pitch 0.3402 yaw 0.122 roll 1 boost
+  seg 1t throttle 1 steer 0.1117 pitch 0.3171 yaw 0.1117 roll 1 boost
+  seg 1t throttle 1 steer 0.1014 pitch 0.294 yaw 0.1014 roll 1 boost
+  seg 1t throttle 1 steer 0.0911 pitch 0.2709 yaw 0.0911 roll 1 boost
+  seg 1t throttle 1 steer 0.0809 pitch 0.2478 yaw 0.0809 roll 1 boost
+  seg 1t throttle 1 steer 0.0706 pitch 0.2246 yaw 0.0706 roll 1 boost
+  seg 1t throttle 1 steer 0.0603 pitch 0.2015 yaw 0.0603 roll 1 boost
+  seg 1t throttle 1 steer 0.0501 pitch 0.1784 yaw 0.0501 roll 1 boost
+  seg 1t throttle 1 steer 0.0398 pitch 0.1553 yaw 0.0398 roll 1 boost
+  seg 1t throttle 1 steer 0.0295 pitch 0.1322 yaw 0.0295 roll 1 boost
+  seg 1t throttle 1 steer 0.0193 pitch 0.1091 yaw 0.0193 roll 1 boost
+  seg 1t throttle 1 steer 0.009 pitch 0.086 yaw 0.009 roll 1 boost
+  seg 1t throttle 1 pitch 0.0629 roll 1 boost
+  seg 1t throttle 1 pitch 0.0398 roll 1 boost
+  seg 1t throttle 1 pitch 0.0167 roll 1 boost
+  seg 1t throttle 1 roll 1 boost
+  seg 1t throttle 1 roll 1 boost
+  seg 6t throttle 1 roll 1 boost
+  seg 11t throttle 1 boost
+  seg 97t throttle 1 boost aim ball gain 3
+end
+
+# left flip. RocketSim: 1886.1 ms to 200 uu from the ball, touch on tick 228.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 55, jump_hold: 12, jump_yaw: -0.50, preaim: 0, dodge_delay: 14, dodge_angle_deg: -20.0, cancel_delay: 1, cancel_pitch: 1.00, cancel_hold: 74, cancel_release: 5, cancel_x: -0.50, roll_dir: 1, roll_start: -8, roll_ticks: 123, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_opt_diag_left_left_v2
+  kickoff diag_left
+  seg 55t throttle 1 boost
+  seg 6t throttle 1 steer 0.4737 yaw 0.4737 boost jump
+  seg 6t throttle 1 steer 0.4737 yaw 0.4737 roll -1 boost jump
+  seg 2t throttle 1 steer 0.4737 yaw 0.4737 roll -1 boost
+  seg 1t throttle 1 steer 0.3074 pitch -0.9365 yaw 0.3074 roll -1 boost jump
+  seg 2t throttle 1 steer 0.4737 pitch 1 yaw 0.4737 roll -1 boost jump
+  seg 72t throttle 1 steer 0.4737 pitch 1 yaw 0.4737 roll -1 boost
+  seg 1t throttle 1 steer 0.386 pitch 0.8246 yaw 0.386 roll -1 boost
+  seg 1t throttle 1 steer 0.2982 pitch 0.6491 yaw 0.2982 roll -1 boost
+  seg 1t throttle 1 steer 0.2105 pitch 0.4737 yaw 0.2105 roll -1 boost
+  seg 1t throttle 1 steer 0.1228 pitch 0.2982 yaw 0.1228 roll -1 boost
+  seg 1t throttle 1 steer 0.0351 pitch 0.1228 yaw 0.0351 roll -1 boost
+  seg 35t throttle 1 roll -1 boost
+  seg 11t throttle 1 boost
+  seg 94t throttle 1 boost aim ball gain 3
+end
+
+# left flip. RocketSim: 1889.7 ms to 200 uu from the ball, touch on tick 229.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 12, jump_yaw: -0.40, preaim: 0, dodge_delay: 15, dodge_angle_deg: -15.0, cancel_delay: 3, cancel_pitch: 1.00, cancel_hold: 122, cancel_release: 3, cancel_x: 0.50, roll_dir: 1, roll_start: -8, roll_ticks: 100, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_coach_diag_left_left
+  kickoff diag_left
+  seg 59t throttle 1 boost
+  seg 7t throttle 1 steer 0.3684 yaw 0.3684 boost jump
+  seg 5t throttle 1 steer 0.3684 yaw 0.3684 roll -1 boost jump
+  seg 3t throttle 1 steer 0.3684 yaw 0.3684 roll -1 boost
+  seg 3t throttle 1 steer 0.2198 pitch -0.9641 yaw 0.2198 roll -1 boost jump
+  seg 89t throttle 1 steer -0.4737 pitch 1 yaw -0.4737 roll -1 boost
+  seg 33t throttle 1 steer -0.4737 pitch 1 yaw -0.4737 boost
+  seg 1t throttle 1 steer -0.3421 pitch 0.7368 yaw -0.3421 boost
+  seg 1t throttle 1 steer -0.2105 pitch 0.4737 yaw -0.2105 boost
+  seg 89t throttle 1 boost aim ball gain 3
+end
+
+# left flip. RocketSim: 2137.5 ms to 200 uu from the ball, touch on tick 258.
+# SpeedflipParams { side, steer: -0.20, steer_ticks: 8, jump_tick: 61, jump_hold: 6, jump_yaw: 0.00, preaim: 0, dodge_delay: 7, dodge_angle_deg: 30.0, cancel_delay: 1, cancel_pitch: 0.85, cancel_hold: 77, cancel_release: 1, cancel_x: -0.50, roll_dir: 1, roll_start: 1, roll_ticks: 109, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 }
+test speedflip_opt_offcenter_right_left_v2
+  kickoff offcenter_right
+  seg 8t throttle 1 steer 0.1579 yaw 0.1579 boost
+  seg 53t throttle 1 boost
+  seg 6t throttle 1 boost jump
+  seg 1t throttle 1 boost
+  seg 1t throttle 1 steer -0.4737 pitch -0.859 yaw -0.4737 boost jump
+  seg 2t throttle 1 steer 0.4737 pitch 0.8421 yaw 0.4737 roll -1 boost jump
+  seg 75t throttle 1 steer 0.4737 pitch 0.8421 yaw 0.4737 roll -1 boost
+  seg 1t throttle 1 steer 0.2105 pitch 0.3947 yaw 0.2105 roll -1 boost
+  seg 31t throttle 1 roll -1 boost
+  seg 15t throttle 1 boost
+  seg 126t throttle 1 boost aim ball gain 3
+end
+
+# left flip. RocketSim: 2147.6 ms to 200 uu from the ball, touch on tick 260.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 63, jump_hold: 12, jump_yaw: -0.50, preaim: 0, dodge_delay: 13, dodge_angle_deg: -5.0, cancel_delay: 3, cancel_pitch: 0.85, cancel_hold: 116, cancel_release: 0, cancel_x: 0.30, roll_dir: 1, roll_start: -16, roll_ticks: 104, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_coach_offcenter_right_left
+  kickoff offcenter_right
+  seg 60t throttle 1 boost
+  seg 3t throttle 1 roll -1 boost
+  seg 12t throttle 1 steer 0.4737 yaw 0.4737 roll -1 boost jump
+  seg 1t throttle 1 steer 0.4737 yaw 0.4737 roll -1 boost
+  seg 3t throttle 1 steer 0.0391 pitch -0.996 yaw 0.0391 roll -1 boost jump
+  seg 85t throttle 1 steer -0.2632 pitch 0.8421 yaw -0.2632 roll -1 boost
+  seg 31t throttle 1 steer -0.2632 pitch 0.8421 yaw -0.2632 boost
+  seg 11t throttle 1 boost
+  seg 115t throttle 1 boost aim ball gain 3
+end
+
+# right flip. RocketSim: 2134.5 ms to 200 uu from the ball, touch on tick 258.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 11, dodge_angle_deg: -17.5, cancel_delay: 1, cancel_pitch: 0.90, cancel_hold: 63, cancel_release: 39, cancel_x: -0.50, roll_dir: 1, roll_start: -14, roll_ticks: 126, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_opt_offcenter_left_right_v2
+  kickoff offcenter_left
+  seg 56t throttle 1 boost
+  seg 3t throttle 1 roll 1 boost
+  seg 8t throttle 1 steer -0.5789 yaw -0.5789 roll 1 boost jump
+  seg 3t throttle 1 steer -0.5789 yaw -0.5789 roll 1 boost
+  seg 1t throttle 1 steer -0.2639 pitch -0.9513 yaw -0.2639 roll 1 boost jump
+  seg 2t throttle 1 steer -0.4737 pitch 0.8947 yaw -0.4737 roll 1 boost jump
+  seg 61t throttle 1 steer -0.4737 pitch 0.8947 yaw -0.4737 roll 1 boost
+  seg 1t throttle 1 steer -0.4605 pitch 0.8711 yaw -0.4605 roll 1 boost
+  seg 1t throttle 1 steer -0.4474 pitch 0.8474 yaw -0.4474 roll 1 boost
+  seg 1t throttle 1 steer -0.4342 pitch 0.8237 yaw -0.4342 roll 1 boost
+  seg 1t throttle 1 steer -0.4211 pitch 0.8 yaw -0.4211 roll 1 boost
+  seg 1t throttle 1 steer -0.4079 pitch 0.7763 yaw -0.4079 roll 1 boost
+  seg 1t throttle 1 steer -0.3947 pitch 0.7526 yaw -0.3947 roll 1 boost
+  seg 1t throttle 1 steer -0.3816 pitch 0.7289 yaw -0.3816 roll 1 boost
+  seg 1t throttle 1 steer -0.3684 pitch 0.7053 yaw -0.3684 roll 1 boost
+  seg 1t throttle 1 steer -0.3553 pitch 0.6816 yaw -0.3553 roll 1 boost
+  seg 1t throttle 1 steer -0.3421 pitch 0.6579 yaw -0.3421 roll 1 boost
+  seg 1t throttle 1 steer -0.3289 pitch 0.6342 yaw -0.3289 roll 1 boost
+  seg 1t throttle 1 steer -0.3158 pitch 0.6105 yaw -0.3158 roll 1 boost
+  seg 1t throttle 1 steer -0.3026 pitch 0.5868 yaw -0.3026 roll 1 boost
+  seg 1t throttle 1 steer -0.2895 pitch 0.5632 yaw -0.2895 roll 1 boost
+  seg 1t throttle 1 steer -0.2763 pitch 0.5395 yaw -0.2763 roll 1 boost
+  seg 1t throttle 1 steer -0.2632 pitch 0.5158 yaw -0.2632 roll 1 boost
+  seg 1t throttle 1 steer -0.25 pitch 0.4921 yaw -0.25 roll 1 boost
+  seg 1t throttle 1 steer -0.2368 pitch 0.4684 yaw -0.2368 roll 1 boost
+  seg 1t throttle 1 steer -0.2237 pitch 0.4447 yaw -0.2237 roll 1 boost
+  seg 1t throttle 1 steer -0.2105 pitch 0.4211 yaw -0.2105 roll 1 boost
+  seg 1t throttle 1 steer -0.1974 pitch 0.3974 yaw -0.1974 roll 1 boost
+  seg 1t throttle 1 steer -0.1842 pitch 0.3737 yaw -0.1842 roll 1 boost
+  seg 1t throttle 1 steer -0.1711 pitch 0.35 yaw -0.1711 roll 1 boost
+  seg 1t throttle 1 steer -0.1579 pitch 0.3263 yaw -0.1579 roll 1 boost
+  seg 1t throttle 1 steer -0.1447 pitch 0.3026 yaw -0.1447 roll 1 boost
+  seg 1t throttle 1 steer -0.1316 pitch 0.2789 yaw -0.1316 roll 1 boost
+  seg 1t throttle 1 steer -0.1184 pitch 0.2553 yaw -0.1184 roll 1 boost
+  seg 1t throttle 1 steer -0.1053 pitch 0.2316 yaw -0.1053 roll 1 boost
+  seg 1t throttle 1 steer -0.0921 pitch 0.2079 yaw -0.0921 roll 1 boost
+  seg 1t throttle 1 steer -0.0789 pitch 0.1842 yaw -0.0789 roll 1 boost
+  seg 1t throttle 1 steer -0.0658 pitch 0.1605 yaw -0.0658 roll 1 boost
+  seg 1t throttle 1 steer -0.0526 pitch 0.1368 yaw -0.0526 roll 1 boost
+  seg 1t throttle 1 steer -0.0395 pitch 0.1132 yaw -0.0395 roll 1 boost
+  seg 1t throttle 1 steer -0.0263 pitch 0.0895 yaw -0.0263 roll 1 boost
+  seg 1t throttle 1 steer -0.0132 pitch 0.0658 yaw -0.0132 roll 1 boost
+  seg 1t throttle 1 steer 0 pitch 0.0421 yaw 0 roll 1 boost
+  seg 1t throttle 1 pitch 0.0184 roll 1 boost
+  seg 1t throttle 1 roll 1 boost
+  seg 1t throttle 1 roll 1 boost
+  seg 9t throttle 1 roll 1 boost
+  seg 10t throttle 1 boost
+  seg 127t throttle 1 boost aim ball gain 3
+end
+
+# right flip. RocketSim: 2137.3 ms to 200 uu from the ball, touch on tick 258.
+# SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 60, jump_hold: 10, jump_yaw: -0.40, preaim: 0, dodge_delay: 11, dodge_angle_deg: -17.5, cancel_delay: 3, cancel_pitch: 0.90, cancel_hold: 63, cancel_release: 40, cancel_x: -0.10, roll_dir: 1, roll_start: -15, roll_ticks: 135, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+test speedflip_coach_offcenter_left_right
+  kickoff offcenter_left
+  seg 56t throttle 1 boost
+  seg 4t throttle 1 roll 1 boost
+  seg 10t throttle 1 steer -0.3684 yaw -0.3684 roll 1 boost jump
+  seg 1t throttle 1 steer -0.3684 yaw -0.3684 roll 1 boost
+  seg 3t throttle 1 steer -0.2639 pitch -0.9513 yaw -0.2639 roll 1 boost jump
+  seg 63t throttle 1 steer -0.0526 pitch 0.8947 yaw -0.0526 roll 1 boost
+  seg 1t throttle 1 steer -0.0501 pitch 0.8716 yaw -0.0501 roll 1 boost
+  seg 1t throttle 1 steer -0.0475 pitch 0.8485 yaw -0.0475 roll 1 boost
+  seg 1t throttle 1 steer -0.0449 pitch 0.8254 yaw -0.0449 roll 1 boost
+  seg 1t throttle 1 steer -0.0424 pitch 0.8023 yaw -0.0424 roll 1 boost
+  seg 1t throttle 1 steer -0.0398 pitch 0.7792 yaw -0.0398 roll 1 boost
+  seg 1t throttle 1 steer -0.0372 pitch 0.7561 yaw -0.0372 roll 1 boost
+  seg 1t throttle 1 steer -0.0347 pitch 0.733 yaw -0.0347 roll 1 boost
+  seg 1t throttle 1 steer -0.0321 pitch 0.7099 yaw -0.0321 roll 1 boost
+  seg 1t throttle 1 steer -0.0295 pitch 0.6868 yaw -0.0295 roll 1 boost
+  seg 1t throttle 1 steer -0.027 pitch 0.6637 yaw -0.027 roll 1 boost
+  seg 1t throttle 1 steer -0.0244 pitch 0.6406 yaw -0.0244 roll 1 boost
+  seg 1t throttle 1 steer -0.0218 pitch 0.6175 yaw -0.0218 roll 1 boost
+  seg 1t throttle 1 steer -0.0193 pitch 0.5944 yaw -0.0193 roll 1 boost
+  seg 1t throttle 1 steer -0.0167 pitch 0.5712 yaw -0.0167 roll 1 boost
+  seg 1t throttle 1 steer -0.0141 pitch 0.5481 yaw -0.0141 roll 1 boost
+  seg 1t throttle 1 steer -0.0116 pitch 0.525 yaw -0.0116 roll 1 boost
+  seg 1t throttle 1 steer -0.009 pitch 0.5019 yaw -0.009 roll 1 boost
+  seg 1t throttle 1 steer -0.0064 pitch 0.4788 yaw -0.0064 roll 1 boost
+  seg 1t throttle 1 steer -0.0039 pitch 0.4557 yaw -0.0039 roll 1 boost
+  seg 1t throttle 1 steer -0.0013 pitch 0.4326 yaw -0.0013 roll 1 boost
+  seg 1t throttle 1 pitch 0.4095 roll 1 boost
+  seg 1t throttle 1 pitch 0.3864 roll 1 boost
+  seg 1t throttle 1 pitch 0.3633 roll 1 boost
+  seg 1t throttle 1 pitch 0.3402 roll 1 boost
+  seg 1t throttle 1 pitch 0.3171 roll 1 boost
+  seg 1t throttle 1 pitch 0.294 roll 1 boost
+  seg 1t throttle 1 pitch 0.2709 roll 1 boost
+  seg 1t throttle 1 pitch 0.2478 roll 1 boost
+  seg 1t throttle 1 pitch 0.2246 roll 1 boost
+  seg 1t throttle 1 pitch 0.2015 roll 1 boost
+  seg 1t throttle 1 pitch 0.1784 roll 1 boost
+  seg 1t throttle 1 pitch 0.1553 roll 1 boost
+  seg 1t throttle 1 pitch 0.1322 roll 1 boost
+  seg 1t throttle 1 pitch 0.1091 roll 1 boost
+  seg 1t throttle 1 pitch 0.086 roll 1 boost
+  seg 1t throttle 1 pitch 0.0629 roll 1 boost
+  seg 1t throttle 1 pitch 0.0398 roll 1 boost
+  seg 1t throttle 1 pitch 0.0167 roll 1 boost
+  seg 1t throttle 1 roll 1 boost
+  seg 1t throttle 1 roll 1 boost
+  seg 14t throttle 1 roll 1 boost
+  seg 3t throttle 1 boost
+  seg 125t throttle 1 boost aim ball gain 3
 end

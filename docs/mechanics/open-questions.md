@@ -33,10 +33,9 @@ RocketSim already matches the game for that group.
 
 | question | settles it |
 |---|---|
-| Small-pad reach: picked up 171–175 uu from the centre in game, 144 in RocketSim; upper limit not found | `boostpad_small_dx*` at 170–200 uu to the side |
-| Small-pad height edge: about 96–98 above the pad, RocketSim 95 | `boostpad_height_*` at 1 uu steps around z 165–168 |
-| Whether the pickup uses the car's origin, its hitbox, or a box (RocketSim uses a cylinder, or a box when locked) | the dx and dz sweeps above, at a second yaw (45°) |
-| Then: patch RocketSim's small-pad shape | the off-centre `rlcal_kickoff` comparison (274 vs 260) |
+| Big-pad height limit (only small pads were flown over); the pickup cylinder at other car rotations (all recordings level, facing ±y) | `boostpad_height_*` over a big pad; a pass at 45° yaw and one rolled on its side ([findings/boost-pads.md](findings/boost-pads.md)) |
+| Whether a full car that empties its tank while still on a pad takes it | park on a pad with 100 boost, then boost away from inside the radius |
+| The pickup tick at other frame rates (recorded at 144 fps only) | the `boostpad_*` group at 60 and 240 fps |
 
 ## Surfaces
 

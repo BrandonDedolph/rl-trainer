@@ -1161,6 +1161,113 @@ ball, the sticky force and the auto-roll were on, and nothing counted as a
 touch. In the game the slow passes are thrown off at 2 wheels and never
 reset; stock RocketSim reset all of them.
 
+## #47 Boost pad pickup as measured in game
+
+**Files:** `RocketSim/src/RLConst.h` (`BoostPads`), `RocketSim/src/Sim/BoostPad/BoostPad.cpp`
+(`_CheckCollide`, `_PreTickUpdate`). Uses #30's `Car::_tickStartPos`.
+
+**Change:**
+
+- The pad is taken when the car's origin is inside a vertical cylinder
+  around the pad: radius **175.6** (small; was 144) / **207.8** (big; was
+  208) in 2D, and |dz| < **96.15** (was 95) from the pad's z.
+- The point tested is the car's position **halfway through the tick**,
+  `lerp(tick start, tick end, 0.5)` (`PICKUP_TICK_FRACTION`), not the end
+  of the tick.
+- The same cylinder for every car. Stock RocketSim tested an AABB box (pad
+  z to z + 64, ±120 / ±160) against the car's AABB when the car had touched
+  the pad on the previous tick; that box is above a car on the floor, so a
+  parked car's "touch" flickered every tick.
+- A pad's cooldown ends on the exact tick: under 1% of a tick left counts as
+  0 (1200 float subtractions of 1/120 left ~1e-5 s of a big pad's 10 s, and
+  it came back on tick 1201).
+- Pad positions from the game's `OnPickUp` locations: (±1788, ±2302), not
+  ±2300 (the −y pair recorded, +y by symmetry); big pads at z 72, not 73
+  ((3584, 0) recorded, the rest by symmetry).
+
+physcmp (not RocketSim): pads the game took before the first compared row
+start on cooldown in the sim (one taken during the go tick is on the next
+row's pad columns; one under the car when RLCal resets the pads at go shows
+as go-row boost above the test's start amount). Before, the sim took them a
+second time (`boostpad_big_respawn` at tick 303, `boostpad_height_158/163`).
+
+**Evidence** (RLCal, 2026-12-10; runs 20261210-172410 `boostpad_*`,
+-172223 `boostpad_small_dx0`, -172247 / -173316 / -173351 the kickoff tests;
+full write-up in `docs/mechanics/findings/boost-pads.md`):
+
+- The game tests the car actor's **Location**, which RL interpolates one
+  tick behind the rigid body for drawing: on a frame drawn during tick k the
+  frame log's `car_x/y/z` lies between phys.csv rows k and k+1. Fitting a
+  cylinder on those per-frame positions (every frame before a pickup
+  outside, a frame of the pickup tick inside, pads never taken never inside;
+  frames with a full tank skipped) fits all 90 small-pad and 12 big-pad
+  constraints: small radius 174.72–176.00, big 206.70–208.00, height
+  95.92–96.38.
+- No cylinder fits the rigid body at the end of the tick (stock's point):
+  `boostpad_height_168` is not taken at (157.4 uu past the pad, 96.36 above)
+  but taken at (174.07, 95.80) one tick later; nor at the start of the tick:
+  `boostpad_small_fast` is taken at 189.2 uu, `boostpad_small_dx0` isn't at
+  186.0. The origin, not the hitbox: head on the nose is 92–103 uu from the
+  pad at the pickup, side on (`dx160`) the hitbox's side is 118 uu away.
+- The frame clock moves the game's pickup by up to a tick: the same
+  kickoff (`speedflip_opt_offcenter_right_left`) took (0, −2816) 113, 111 and
+  112 ticks after go in three runs. With no frames, RocketSim tests a fixed
+  point of the tick. Over the 44 pickups (one step, sizes inside the ranges
+  above): fraction 0.0 (start): 3 missed/extra; 0.4: 1; **0.5: 0 missed,
+  29 on the tick, 15 one off**; 0.6 and later: 15+ one tick early; 1.0
+  (end): 28 early. 175.6 / 207.8 are the radii inside the ranges that miss
+  nothing at 0.5 (207.4 misses `boostpad_big_dx195`).
+- Respawn ✅ 4 s / 10 s ±1 tick (the game's timer lands on a frame): small
+  480 ticks (`boostpad_small_respawn`), big 1199 (`boostpad_big_respawn`).
+
+**Results.** physcmp one step, pickup ticks against the game over every
+boost-tracked recording (44 pickups):
+
+| | on the game's tick | 1 tick off | 2–6 off | missed or extra |
+|---|---|---|---|---|
+| main | 3 | 6 | 19 | 20 |
+| #47 | 28 | 16 | 0 | 0 |
+
+| test (run 172410) | game | main | #47 |
+|---|---|---|---|
+| `boostpad_small_dx0` / `_dx100` | 266 / 269 | 268 / 272 | 266 / 269 |
+| `boostpad_small_dx130` / `_dx140` | 272 / 274 | 276 / 280 | 271 / 273 |
+| `boostpad_small_dx148` / `_dx160` | 275 / 276 | missed | 275 / 276 |
+| `boostpad_small_fast` | 234 | 236 | 235 |
+| `boostpad_big_dx150` / `_dx205` | 252 / 263 | 251 / 262 | 252 / 263 |
+| `boostpad_big_dx0` / `_dx195` / `_fast`, `_dx215` / `_dx230` (none) | 245 / 259 / 266 | same | same |
+| `boostpad_height_158` / `_163` (taken in the go tick) | before row 1 | again at 184 / 183 | not again |
+| `boostpad_height_168` | 202 | missed | 202 |
+| `boostpad_height_175` | none | none | none |
+| `boostpad_full_skip` | 393 | 398 | 393 |
+| `boostpad_small_respawn` (open loop) | 663 | 184, 664 | 662 |
+| `boostpad_big_respawn` (open loop) | 1381 | 303 | 1381 |
+| `speedflip_user_median` (×3 runs) | 412 / 414 / 412 | +4 | 0 |
+| `speedflip_opt_offcenter_*` (×3 runs, 2 pads) | | both pads missed | 0 or ±1 |
+
+`rlcal_kickoff` touch ticks (steps from go; game 260 for both off-centre
+tests): on main 257 → 257 (main lacks #44's cancel lag, so its car is fast
+and early anyway); on the #44–#46 branch (worktree-agent-a6260fd781d89a43f)
+**274 → 260**, approach 271.9 → 258.5 (game 258.6), and open-loop end
+position 190.0 → 11.0 uu (`_left_right`) and 177.7 → 36.2 (`_right_left`);
+the other four kickoff tests unchanged.
+
+Whole suite, against main a42aae0 (with #50–#56): physscore's line is
+unchanged on every run (car suite 20261209-204625 and all thirteen 2026-12-10
+runs), and physscore --compare finds 0 tests worse on every run; only the
+boostpad and speedflip tests' boost lines change. (On the older main 21c7cc0
+it flagged `speedflip_opt_offcenter_right_left` 330.9 → 331.0 uu end
+position: open-loop noise in a run already 330 uu off without #44.)
+
+`tests/rocketsim_patches.rs`: `small_pad_pickup_radius` (`dx160`, taken on
+the game's tick; stock never), `pad_pickup_height_mid_tick` (`height_168`),
+`big_pad_pickup_edge` (`dx205` on the game's tick, stock a tick early;
+`dx215` never), `pad_respawn_under_parked_car` (480 / 1200 ticks; stock 1202
+for the big pad). All four fail on stock.
+
+**Not done:** the game's frame clock (pickups ±1 tick in game, see above);
+the big-pad height and other car rotations aren't recorded.
+
 ## #50 Each wheel on the ball pushes it with a fixed impulse
 
 **Files:** `btVehicleRL.cpp` (`updateSuspension`, `isBallContact`),
