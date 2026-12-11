@@ -4232,9 +4232,9 @@ test speedflip_opt_offcenter_left_right
 end
 
 # ================================================================ ball contact: flip resets, pushes, shots
-# Added for "how the real game handles ball contact" (none of it verified
-# in game yet). Each comment says what the test isolates and what RocketSim
-# (this repo's patched vendor/) predicts, from
+# Added for "how the real game handles ball contact" (the reset_, push_ and
+# resetwin_ tests recorded 2026-12-10). Each comment says what the test
+# isolates and what RocketSim (this repo's patched vendor/) predicts, from
 # `cargo run --release --bin rlcal_sim -- <test>`, which plays the script in
 # RocketSim the way the plugin does. Tick N is the Nth scripted tick after go
 # (go = tick 0): in phys.csv the state after tick N is the (N+1)th row after
@@ -4255,16 +4255,17 @@ end
 # whether the flip came back. RocketSim resets on any tick with 3+ wheels
 # touching (isOnGround); "you need all 4" says only the 4-wheel tests reset.
 # The decisive pair is reset_3w_long (3 wheels for 18 ticks, never 4) and
-# reset_4w_long. The ball's velocity change from wheel contact is 0 in
-# RocketSim (the rays push only the car), so every test here also measures
-# whether the game's wheels push the ball (Ball_TA.OnCarTouch without
-# Car_TA.OnHitBall in ballhit_jump).
+# reset_4w_long. Recorded 2026-12-10 (run 20261210-174512): the game's
+# wheels push the ball (1.667 uu/s per wheel per tick along the contact
+# normal, Ball_TA.OnCarTouch without Car_TA.OnHitBall), so the long slow
+# passes are thrown off at 2 wheels and never reset. The predictions below
+# are from RocketSim with PATCHES.md #50-#56, which match the recorded
+# wheel masks and resets.
 
 # 4 wheels on the ball for several ticks, slow pass (300) along the car.
-# RocketSim: wheels on ball 33-70 BR+BL, 71-81 FR+FL+BR+BL, 82-121 FR+FL;
-#   hitbox 116-120 (extra impulse on 116-120/2); flip restored on tick 71; air
-#   jump 111 flip; ball dv on the 84 wheel-only ticks 0.00 uu/s at most; ball
-#   dv on tick 116 (0.58, 215.72, 382.86) |439|
+# RocketSim: wheels on ball 33-69 BR+BL (the push lifts the ball off before
+#   the front pair touches); hitbox none; no reset; air jump 111 nothing; ball
+#   dv on the 37 wheel-only ticks 3.15 uu/s at most
 test reset_4w_long
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4275,9 +4276,9 @@ test reset_4w_long
 end
 
 # 4 wheels for a few ticks, pass at 1000 along the car.
-# RocketSim: wheels on ball 21-30 BR+BL, 31-33 FR+FL+BR+BL, 34-43 FR+FL;
-#   hitbox none; flip restored on tick 31; air jump 71 flip; ball dv on the 23
-#   wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 21-30 BR+BL, 31-32 FR+FL+BR+BL, 33-42 FR+FL;
+#   hitbox none; flip restored on tick 31; air jump 71 flip; ball dv on the 22
+#   wheel-only ticks 5.54 uu/s at most
 test reset_4w_1000
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4288,9 +4289,9 @@ test reset_4w_1000
 end
 
 # 4 wheels for 1-2 ticks, pass at 2000 along the car.
-# RocketSim: wheels on ball 18-22 BR+BL, 23-24 FR+FL+BR+BL, 25-29 FR+FL;
-#   hitbox none; flip restored on tick 23; air jump 56 flip; ball dv on the 12
-#   wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 18-22 BR+BL, 23 FR+FL+BR+BL, 24-29 FR+FL; hitbox
+#   none; flip restored on tick 23; air jump 56 flip; ball dv on the 12 wheel-
+#   only ticks 5.53 uu/s at most
 test reset_4w_fast
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4302,8 +4303,8 @@ end
 
 # 4 wheels on exactly one tick: pass at 2000 across the car (left to right).
 # RocketSim: wheels on ball 20-22 FL+BL, 23 FR+FL+BR+BL, 24-26 FR+BR; hitbox
-#   none; flip restored on tick 23; air jump 56 flip; ball dv on the 7
-#   wheel-only ticks 0.00 uu/s at most
+#   none; flip restored on tick 23; air jump 56 flip; ball dv on the 7 wheel-
+#   only ticks 5.54 uu/s at most
 test reset_4w_1t
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4315,11 +4316,9 @@ end
 
 # 3 wheels for many ticks and never 4: pass at 300 along the car, 18 uu left
 #   of centre (the 3-vs-4 test).
-# RocketSim: wheels on ball 29-36 BL, 37-65 BR+BL, 66-76 FL+BR+BL, 77-88
-#   FR+FL+BL, 89-107 FR+FL, ..+1; hitbox 120-123 (extra impulse on 120 122);
-#   flip restored on tick 66; air jump 116 flip; ball dv on the 94 wheel-only
-#   ticks 0.00 uu/s at most; ball dv on tick 120 (-11.15, 239.87, 334.63)
-#   |412|
+# RocketSim: wheels on ball 29-36 BL, 37-64 BR+BL, 65-76 BL (never 3); hitbox
+#   none; no reset; air jump 116 nothing; ball dv on the 48 wheel-only ticks
+#   3.14 uu/s at most
 test reset_3w_long
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4331,9 +4330,9 @@ end
 
 # 3 wheels for many ticks, never 4, other wheel sets: pass at 300 across the
 #   car, 25 uu ahead of the origin.
-# RocketSim: wheels on ball 34-45 FL, 46-54 FL+BL, 55-66 FR+FL+BL, 67-70
-#   FR+FL, 71-81 FR+FL+BR, ..+2; hitbox none; flip restored on tick 55; air
-#   jump 116 flip; ball dv on the 71 wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 34-45 FL, 46-58 FL+BL, 59-63 FR+FL+BL, 64-77
+#   FR+FL, 78-82 FR; hitbox none; flip restored on tick 59; air jump 116 flip;
+#   ball dv on the 49 wheel-only ticks 4.25 uu/s at most
 test reset_3w_long_x
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4346,8 +4345,8 @@ end
 # 3 wheels on exactly one tick, never 4: pass at 2000 across the car, 25 uu
 #   ahead.
 # RocketSim: wheels on ball 19-20 FL, 21 FL+BL, 22-23 FR+FL, 24 FR+FL+BR, 25
-#   FR+BR, ..+1; hitbox none; flip restored on tick 24; air jump 56 flip; ball
-#   dv on the 9 wheel-only ticks 0.00 uu/s at most
+#   FR+BR, 26-27 FR; hitbox none; flip restored on tick 24; air jump 56 flip;
+#   ball dv on the 9 wheel-only ticks 4.25 uu/s at most
 test reset_3w_1t
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4360,8 +4359,8 @@ end
 # 3 wheels on exactly one tick, never 4: pass at 2000 along the car, 24 uu
 #   left.
 # RocketSim: wheels on ball 18 BL, 19-22 BR+BL, 23 FL+BL, 24 FR+FL+BL, 25-28
-#   FR+FL, ..+1; hitbox none; flip restored on tick 24; air jump 56 flip; ball
-#   dv on the 12 wheel-only ticks 0.00 uu/s at most
+#   FR+FL, 29 FL; hitbox none; flip restored on tick 24; air jump 56 flip;
+#   ball dv on the 12 wheel-only ticks 4.26 uu/s at most
 test reset_3w_1t_y
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4373,8 +4372,9 @@ end
 
 # 2 wheels at a time (back pair, then front pair), never 3: pass at 300 higher
 #   up.
-# RocketSim: wheels on ball 40-71 BR+BL, 78-106 FR+FL; hitbox none; no reset;
-#   air jump 131 nothing; ball dv on the 61 wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 40-62 BR+BL (the front pair never touches); hitbox
+#   none; no reset; air jump 131 nothing; ball dv on the 23 wheel-only ticks
+#   3.15 uu/s at most
 test reset_2w_axles
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4387,7 +4387,7 @@ end
 # 2 wheels at a time at 2000 (reset_4w_fast 5 uu higher): no reset in
 #   RocketSim.
 # RocketSim: wheels on ball 19-23 BR+BL, 24-28 FR+FL; hitbox none; no reset;
-#   air jump 56 nothing; ball dv on the 10 wheel-only ticks 0.00 uu/s at most
+#   air jump 56 nothing; ball dv on the 10 wheel-only ticks 3.19 uu/s at most
 test reset_2w_fast
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4398,8 +4398,8 @@ test reset_2w_fast
 end
 
 # left wheels only (BL, then FL+BL): pass at 300, 30 uu left.
-# RocketSim: wheels on ball 32-69 BL, 70-82 FL+BL, 83-116 FL; hitbox none; no
-#   reset; air jump 141 nothing; ball dv on the 85 wheel-only ticks 0.00 uu/s
+# RocketSim: wheels on ball 32-74 BL (FL never touches); hitbox none; no
+#   reset; air jump 141 nothing; ball dv on the 43 wheel-only ticks 1.67 uu/s
 #   at most
 test reset_2w_side
   car 0 0 1000 rot 0 90 180 vel 0 0 0
@@ -4411,8 +4411,8 @@ test reset_2w_side
 end
 
 # one wheel at a time (BL, then FL), never 2: pass at 300, 48 uu left.
-# RocketSim: wheels on ball 39-72 BL, 80-102 FL; hitbox none; no reset; air
-#   jump 131 nothing; ball dv on the 57 wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 39-66 BL; hitbox none; no reset; air jump 131
+#   nothing; ball dv on the 28 wheel-only ticks 1.67 uu/s at most
 test reset_1w
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4424,9 +4424,8 @@ end
 
 # reset_4w_long, then a plain jump (no stick) instead of the dodge: a double
 #   jump if the reset gave the jump back too.
-# RocketSim: wheels on ball 33-70 BR+BL, 71-81 FR+FL+BR+BL, 82-113 FR+FL;
-#   hitbox none; flip restored on tick 71; air jump 111 double jump; ball dv
-#   on the 81 wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 33-69 BR+BL; hitbox none; no reset; air jump 111
+#   nothing; ball dv on the 37 wheel-only ticks 3.15 uu/s at most
 test reset_dj_4w
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4439,9 +4438,9 @@ end
 # jump pressed while 4 wheels touch the ball (reset_4w_long's ticks 71-81):
 #   RocketSim counts the car as on the ground and does a first jump off the
 #   ball; the game may double-jump, dodge or do nothing.
-# RocketSim: wheels on ball 33-70 BR+BL, 71-77 FR+FL+BR+BL, 78 FR+FL; hitbox
-#   none; flip restored on tick 71; flags jumped -71 +75; ball dv on the 46
-#   wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 33-69 BR+BL (gone before the jump); hitbox none;
+#   no reset; air jump 75 nothing; ball dv on the 37 wheel-only ticks 3.15
+#   uu/s at most
 test reset_jump_on_contact
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   carflags jumped doublejumped
@@ -4454,9 +4453,9 @@ end
 # an upright car (rot 0 90 0) with the ball passing under its wheels at 1000:
 #   the same contact the other way up (RocketSim scales wheel friction by the
 #   contact normal's world z, so upright and upside down differ).
-# RocketSim: wheels on ball 21-30 BR+BL, 31 FR+FL+BR+BL, 32-42 FR+FL; hitbox
-#   none; flip restored on tick 31; air jump 71 flip; ball dv on the 22
-#   wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 21-30 BR+BL, 31-40 FR+FL (never 4); hitbox none;
+#   no reset; air jump 71 nothing; ball dv on the 20 wheel-only ticks 3.20
+#   uu/s at most
 test reset_upright_4w
   car 0 0 1000 rot 0 90 0 vel 0 0 0
   carflags jumped doublejumped
@@ -4469,9 +4468,9 @@ end
 # reset_4w_1000's relative motion with car and ball falling at 700:
 #   RocketSim's suspension damping uses the car's absolute velocity, not the
 #   velocity relative to the ball, so this resets...
-# RocketSim: wheels on ball 21-30 BR+BL, 31-33 FR+FL+BR+BL, 34-43 FR+FL;
-#   hitbox none; flip restored on tick 31; air jump 81 flip; ball dv on the 23
-#   wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 21-30 BR+BL, 31-32 FR+FL+BR+BL, 33-42 FR+FL;
+#   hitbox none; flip restored on tick 31; air jump 81 flip; ball dv on the 22
+#   wheel-only ticks 5.54 uu/s at most
 test reset_falling_4w
   car 0 0 1200 rot 0 90 180 vel 0 0 -700
   carflags jumped doublejumped
@@ -4482,9 +4481,9 @@ test reset_falling_4w
 end
 
 # ...and the same pass rising at 700 is thrown off after 2 wheels (no reset).
-#   The game resets in both if its suspension works on the relative velocity.
-# RocketSim: wheels on ball 21-28 BR+BL, 31-38 FR+FL; hitbox none; no reset;
-#   air jump 81 nothing; ball dv on the 16 wheel-only ticks 0.00 uu/s at most
+#   The game resets only falling, as here: damping on absolute velocity.
+# RocketSim: wheels on ball 21-28 BR+BL, 31-37 FR+FL; hitbox none; no reset;
+#   air jump 81 nothing; ball dv on the 15 wheel-only ticks 3.19 uu/s at most
 test reset_rising_4w
   car 0 0 1200 rot 0 90 180 vel 0 0 700
   carflags jumped doublejumped
@@ -4497,16 +4496,16 @@ end
 # ---------------------------------------------------------------- push_: does wheel-only contact push the ball?
 # The ball dropped onto the 4-wheel cradle of an upside-down car (centred on
 # the wheelbase, 8.75 uu behind the origin) at 100/200/400 relative, against
-# the same drops onto an upright car's roof (hitbox only). In RocketSim the
-# wheels never touch the ball's velocity, and every drop goes on to hit the
-# hitbox (see reset_); if the game's suspension pushes the ball, the slow
-# drops bounce off the wheels with no Car_TA.OnHitBall. Compare the ball's
-# vz change per tick while only wheels touch (wball_n > 0, hit_n 0).
+# the same drops onto an upright car's roof (hitbox only). Stock RocketSim's
+# wheels never touched the ball's velocity, so every drop hit the hitbox;
+# in the game (and with PATCHES.md #50) each wheel on the ball pushes it, and
+# the 100 drop bounces off the wheels with no Car_TA.OnHitBall. Compare the
+# ball's vz change per tick while only wheels touch (wball_n > 0, hit_n 0).
 
 # ball onto the upside-down car's wheels at 100 relative.
-# RocketSim: wheels on ball 20-46 BR+BL, 47-52 FR+FL+BR+BL, 53-104 BR+BL;
-#   hitbox 49-50 (extra impulse on 49); ball dv on the 83 wheel-only ticks
-#   0.00 uu/s at most; ball dv on tick 49 (-0.02, -10.82, 130.77) |131|
+# RocketSim: wheels on ball 20-52 BR+BL, 53-73 FR+FL+BR+BL, 74-75 BR+BL;
+#   hitbox none (the wheels bounce the ball off); ball dv on the 56 wheel-only
+#   ticks 5.54 uu/s at most
 test push_drop_wheels_100
   car 0 0 1000 rot 0 90 180
   ball 0 -8.75 1130.5 vel 0 0 -100
@@ -4514,9 +4513,9 @@ test push_drop_wheels_100
 end
 
 # ball onto the upside-down car's wheels at 200 relative.
-# RocketSim: wheels on ball 18-29 BR+BL, 30-35 FR+FL+BR+BL, 36-48 BR+BL;
-#   hitbox 32-34 (extra impulse on 32 34); ball dv on the 28 wheel-only ticks
-#   0.00 uu/s at most; ball dv on tick 32 (0.00, -21.07, 281.09) |282|
+# RocketSim: wheels on ball 18-29 BR+BL, 30-39 FR+FL+BR+BL, 40-52 BR+BL;
+#   hitbox 33-35 (extra impulse on 33); ball dv on the 32 wheel-only ticks
+#   5.51 uu/s at most; ball dv on tick 33 (-0.00, -20.28, 234.97) |236|
 test push_drop_wheels_200
   car 0 0 1000 rot 0 90 180
   ball 0 -8.75 1143 vel 0 0 -200
@@ -4524,9 +4523,9 @@ test push_drop_wheels_200
 end
 
 # ball onto the upside-down car's wheels at 400 relative.
-# RocketSim: wheels on ball 17-22 BR+BL, 23-25 FR+FL+BR+BL, 26-34 BR+BL;
-#   hitbox 23-24 (extra impulse on 23); ball dv on the 16 wheel-only ticks
-#   0.00 uu/s at most; ball dv on tick 23 (-0.01, -44.25, 583.61) |585|
+# RocketSim: wheels on ball 17-22 BR+BL, 23-27 FR+FL+BR+BL, 28-35 BR+BL;
+#   hitbox 24-25 (extra impulse on 24); ball dv on the 17 wheel-only ticks
+#   5.50 uu/s at most; ball dv on tick 24 (-0.00, -46.10, 552.45) |554|
 test push_drop_wheels_400
   car 0 0 1000 rot 0 90 180
   ball 0 -8.75 1168 vel 0 0 -400
@@ -4564,10 +4563,9 @@ test push_drop_roof_400
 end
 
 # reset_4w_long's pass with throttle 1 held: the wheels drive against the ball
-#   (RocketSim: engine force on the car only, 1/4 of it under 3 wheels).
-# RocketSim: wheels on ball 34-61 BR+BL, 62-72 FR+FL+BR+BL, 73-104 FR+FL;
-#   hitbox 70-71 86-87 (extra impulse on 70 86); ball dv on the 67 wheel-only
-#   ticks 0.00 uu/s at most; ball dv on tick 70 (-1.61, -110.63, 202.33) |231|
+#   (engine force on the car only, at the non-sticky scale: 0.1 facing down).
+# RocketSim: wheels on ball 34-68 BR+BL; hitbox none; ball dv on the 35 wheel-
+#   only ticks 3.15 uu/s at most
 test push_pass_throttle
   car 0 0 1000 rot 0 90 180 vel 0 0 0
   ball 0 -167.5 1100 vel 0 300 0
@@ -4576,8 +4574,8 @@ end
 
 # reset_upright_4w without the dodge: the ball's velocity change under an
 #   upright car's wheels (full friction) vs reset_4w_1000 upside down.
-# RocketSim: wheels on ball 21-30 BR+BL, 31 FR+FL+BR+BL, 32-42 FR+FL; hitbox
-#   none; ball dv on the 22 wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 21-30 BR+BL, 31-40 FR+FL; hitbox none; ball dv on
+#   the 20 wheel-only ticks 3.20 uu/s at most
 test push_pass_upright
   car 0 0 1000 rot 0 90 0 vel 0 0 0
   ball 0 -255 900 vel 0 1000 0
@@ -4594,9 +4592,9 @@ end
 # (no carflags: the ceiling-shot case), and `carflags jumped` alone.
 
 # dodge 0.5 s after the reset.
-# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-44 FR+FL;
-#   hitbox none; flip restored on tick 32; air jump 93 flip; ball dv on the 24
-#   wheel-only ticks 0.00 uu/s at most
+# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-42 FR+FL;
+#   hitbox none; flip restored on tick 32; air jump 93 flip; ball dv on the 22
+#   wheel-only ticks 5.54 uu/s at most
 test resetwin_0p5
   car 0 0 250 rot 0 90 0 vel 0 0 1100
   carflags jumped doublejumped
@@ -4607,9 +4605,9 @@ test resetwin_0p5
 end
 
 # dodge 1.5 s after the reset.
-# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-44 FR+FL;
+# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-42 FR+FL;
 #   hitbox none; flip restored on tick 32; air jump 213 flip; ball dv on the
-#   24 wheel-only ticks 0.00 uu/s at most
+#   22 wheel-only ticks 5.54 uu/s at most
 test resetwin_1p5
   car 0 0 250 rot 0 90 0 vel 0 0 1100
   carflags jumped doublejumped
@@ -4620,9 +4618,9 @@ test resetwin_1p5
 end
 
 # dodge 3.0 s after the reset.
-# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-44 FR+FL;
+# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-42 FR+FL;
 #   hitbox none; flip restored on tick 32; air jump 393 flip; ball dv on the
-#   24 wheel-only ticks 0.00 uu/s at most
+#   22 wheel-only ticks 5.54 uu/s at most
 test resetwin_3p0
   car 0 0 250 rot 0 90 0 vel 0 0 1100
   carflags jumped doublejumped
@@ -4633,9 +4631,9 @@ test resetwin_3p0
 end
 
 # a plain jump 3.0 s after the reset: double jump?
-# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-44 FR+FL;
+# RocketSim: wheels on ball 21-31 BR+BL, 32-33 FR+FL+BR+BL, 34-42 FR+FL;
 #   hitbox none; flip restored on tick 32; air jump 393 double jump; ball dv
-#   on the 24 wheel-only ticks 0.00 uu/s at most
+#   on the 22 wheel-only ticks 5.54 uu/s at most
 test resetwin_dj_3p0
   car 0 0 250 rot 0 90 0 vel 0 0 1100
   carflags jumped doublejumped
