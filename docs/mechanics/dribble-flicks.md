@@ -63,4 +63,6 @@ the jump doesn't work. 🧪 (from the missed flick)
 ## Tests
 
 `dribble_*`, `ballhit_rest_on_car`, `ballhit_dribble_carry`,
-`ballland_roof` (to re-record) in [`tests.rlcal`](../../calibration/tests/tests.rlcal).
+`ballland_roof`, `ballland_nose` (re-recorded with clean flags in run
+20261210-192021: car one-step 0.49 uu/s, ball 0.91, touch-tick ball 2.8) in
+[`tests.rlcal`](../../calibration/tests/tests.rlcal).

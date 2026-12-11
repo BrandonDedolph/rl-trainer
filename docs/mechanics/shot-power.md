@@ -90,8 +90,15 @@ Readings:
 
 - ✅ The whole airborne table, incl. off-centre hits.
 - ✅ The three dodge shots.
+- ✅ RocketSim matches the recorded off-centre and spinning-ball tests
+  (`spin_*`, run 20261210-174647) one step to 0.01 uu/s since
+  [PATCHES #59](../../vendor/PATCHES.md#59-the-balls-averaged-world-contact-normal-is-a-unit-vector)
+  (`spin_hit_side` was 79 uu/s off, from the ball's bounce off the
+  floor-wall edge, not the hit).
 - Open: the best dodge timing vs speed (which contact point gives the 3215);
-  hits low and high on the ball (`spin_hit_*`, recorded, not yet analysed).
+  the player-facing numbers for hits low and high on the ball (the `spin_*`
+  runs are recorded and match; their exit speeds and spins aren't
+  tabulated here yet).
 
 ## Tests
 
