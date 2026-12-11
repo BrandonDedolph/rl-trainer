@@ -1556,6 +1556,9 @@ fn controller_cand(v: &Variant, x: &[f32], g: Gains, sim: &mut Sim) -> Option<Ca
     Some(c)
 }
 
+/// The controller search's best: score, parameters, candidate.
+type ControllerBest = (f32, Vec<f32>, Cand);
+
 fn controller_search(
     v: &Variant,
     secs: f32,
@@ -1565,7 +1568,7 @@ fn controller_search(
     robust_n: usize,
     init: Option<Vec<f32>>,
 ) -> Option<(f32, Vec<f32>, Cand)> {
-    let best: Arc<Mutex<Option<(f32, Vec<f32>, Cand)>>> = Arc::new(Mutex::new(None));
+    let best: Arc<Mutex<Option<ControllerBest>>> = Arc::new(Mutex::new(None));
     let deadline = Instant::now() + Duration::from_secs_f32(secs);
     let evals = std::sync::atomic::AtomicUsize::new(0);
     let init = &init;
