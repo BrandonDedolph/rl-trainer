@@ -1664,8 +1664,9 @@ RocketSim's mean differs from the game's (Bullet keeps at most 4 points per
 manifold, one manifold per mesh piece; 1–42 contact callbacks per bounce).
 Tried, measured on the same runs (one-step, physcmp):
 
-- Bullet's stock manifold point merging for ball-world contacts (RocketSim's
-  `getCacheEntry` returns −1 for everything but car-world contacts, #12):
+- (Applied with a tie rule in #61.) Bullet's stock manifold point merging
+  for ball-world contacts (RocketSim's `getCacheEntry` returns −1 for
+  everything but car-world contacts, #12):
   `ramp_air` and `ramp_diag` go to 0.00 on every test (from 12/36 rms),
   `frame_post` rms 20.6 → 13.2, but `frame_bar` median 146 → 368,
   `ramp_roll` max 401 → 1113, `post_*` 26 → 36 rms. Not applied. On the
@@ -1692,6 +1693,103 @@ Next: the game's manifold handling, from Bullet 2.x's `btPersistentManifold`
 and RL's contact-added callback (which points are kept and merged), checked on
 the crossbar seam (`frame_bar_m60_2500`, x = 0 vs `frame_bar_x500_m60_2500`)
 and the rolling ramp ticks (`ramp_roll_x1100_3000` tick 116).
+
+## #61 Ball-world contacts merge per point; a vertex contact takes the later edge
+
+Files: `btPersistentManifold.cpp` (`getCacheEntry`), `btInternalEdgeUtility.{h,cpp}`
+(new flag `BT_TRIANGLE_RLCAL_LAST_NEAREST_EDGE`), `Arena.cpp` (passes it for
+the ball's world contacts only). Builds on #59; answers part of its "Still
+open".
+
+Which points the game averages, found on the crossbar:
+
+- **One point per place, not one per triangle.** Where the ball touches an
+  edge or vertex, every triangle sharing it reports the same contact point.
+  RocketSim kept all of them (`getCacheEntry` returned −1 for everything but
+  car-world, #12), so a vertex shared by 4 triangles weighed 4×. With stock
+  Bullet's merge (new point within the breaking threshold of an existing one
+  replaces it) the game's normals come out: `ramp_air` and `ramp_diag` go
+  exact. Old-tick points never matter here (merging only against points from
+  earlier ticks changes nothing), so this is all within one tick.
+- **A vertex contact takes the later of its two edges.** A contact exactly
+  at a vertex is at distance 0 from both edges meeting there;
+  `btAdjustInternalEdgeContacts` clamps the normal against the nearest edge
+  only, and on the tie stock Bullet picks the first (`<`). With the merge
+  alone, at the seam between the two goal-half meshes (x = 0, where there is
+  no internal-edge info across the meshes) the merged points keep the wrong
+  edge and the bounce misses by 200–900 uu/s. Taking the last tied edge
+  (`<=`) makes all three seam/bar checks exact (below). Cars keep stock `<`:
+  applied to them it moves `half_flip` (one-step dv rms 0.30 → 7.2).
+
+Game vs RocketSim on single ticks (fresh arena, one step, uu/s):
+
+| tick | game v (y, z) | before | after |
+|---|---|---|---|
+| `frame_bar_m30_1500` t93, x = 0 seam (front face + bevel 1:1, 22.5°) | −565.13, −739.39 | wrong mix | −565.14, −739.39 |
+| `post_bar_2000` t221, x = 0 seam (22.5°) | −764.23, −969.83 | wrong mix | −764.25, −969.83 |
+| `frame_bar_x500_m60_2500` t89, x = 500 (pure bevel, same as x = 0) | 194.61, −1637.47 | −184, −355 | 194.57, −1637.48 |
+
+Ball one-step, every ball test (441, physcmp `--ticks`), dv rms / median of
+worst tick / max worst tick:
+
+| group | n | before (#59) | after |
+|---|---|---|---|
+| frame_post | 61 | 20.63 / 0.0 / 859 | 13.24 / 0.0 / 859 |
+| frame_bar | 50 | 62.73 / 145.6 / 2078 | 17.47 / 0.0 / 578 |
+| frame_corner | 16 | 42.26 / 254.7 / 733 | 49.56 / 313.0 / 732 |
+| post_ | 13 | 26.16 / 2.2 / 942 | 8.08 / 0.0 / 315 |
+| ramp_air | 17 | 11.06 / 0.0 / 374 | 0.01 / 0.0 / 0 |
+| ramp_diag | 6 | 35.59 / 87.2 / 663 | 2.68 / 0.0 / 72 |
+| ramp_roll | 35 | 25.78 / 144.4 / 401 | 29.44 / 114.3 / 1113 |
+| ball_backwall_ramp | 2 | 20.81 / 281.6 / 313 | 21.82 / 220.0 / 440 |
+| ramp_side, spin_, ballhit_, other | 241 | unchanged | unchanged |
+| all | 441 | 43.18 | 40.62 |
+
+Worst tick per test: 89 better, 17 worse, 62 to exact. Best:
+`frame_bar_m80_3500` 2078 → 578, `post_bar_3500` 942 → 46, `frame_bar_p0_3500`
+906 → 30, `ramp_diag_x1150` 663 → 0. Worse (the trade-off, not hidden):
+
+| test | before | after | from |
+|---|---|---|---|
+| `ramp_roll_x1100_3000` | 325 | 1113 | merge |
+| `frame_corner_x60_z60_2500` | 64 | 706 | tie rule |
+| `frame_corner_x45_z45_2500` | 241 | 587 | |
+| `frame_bar_p30_3500` / `_2500` / `_1500` | 70 / 213 / 128 | 374 / 401 / 241 | merge |
+| `frame_corner_x60_z60_1500` | 65 | 368 | |
+| `frame_corner_x20_z60_2500` | 0 | 247 | tie rule |
+| `ball_backwall_ramp_roll` | 250 | 440 | |
+| `frame_corner_x15_z15_2500` | 217 | 352 | |
+
+Car suite (physsuite, runs 20261209-204625, 20261210-172410, -174512,
+-191313): unchanged to the last digit.
+
+Tried and rejected on the same runs: Bullet 2.82's sphere-triangle edge test
+(last edge in the capsule, not the nearest point; `frame_post_p15/p30_3500`
+0 → 934), dropping vertex contacts, keeping only the deepest point, keeping
+the first of merged points (seam misses again), a flat-edge-wins tie rule
+(71 better / 34 worse), pre-2.78 `btAdjustInternalEdgeContacts` that clamps
+against every near edge (`frame_bar` rms 129, `post_bar_3500` 2641), joining
+the goal halves into one mesh (fixes the seam, breaks `ramp_side` and
+`frame_bar_m30_1500`), other merge thresholds (0.05–3 uu: no change on the
+key ticks), triangle winding or vertex order rotations (worse or the same).
+
+`tests/rocketsim_patches.rs`: `ball_crossbar_contacts_merge_per_point` (the
+three ticks above).
+
+### Still open after #61 🧪
+
+- Corners (`frame_corner_x60_z60_2500` t89): the game's normal fits
+  (−0.501, −0.779, −0.377); with the stock (first) tie the merged mean is
+  (−0.509, −0.784, −0.354), close; the last-edge tie snaps triangle 253 to
+  the post's side face (−0.995, 0, −0.101) and 251 to (−0.621, −0.707,
+  −0.338), mean (−0.614, −0.625, −0.482). So the game's tie choice is not
+  simply first or last edge; it may depend on the triangle's vertex order
+  in the game's own (Bullet 2.x) mesh, which the dumped mesh may not keep.
+- `ramp_roll_x1100_3000` t116: the ball touches 27 facets of the curved ramp
+  about 9 uu deep; the game's normal fits (−0.071, −0.811, 0.580). No mean
+  over all, penetrating-only or depth-weighted points matches; several
+  3-point subsets do. Unresolved.
+- `frame_bar_p30_*`: worse with the merge; not examined tick by tick.
 
 ## Dodge timing (#44–)
 
