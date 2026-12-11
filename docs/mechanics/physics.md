@@ -294,13 +294,13 @@ that pulls its spin back toward zero when you let go. The spin is capped at
 | | pitch | yaw | roll | evidence |
 |---|---|---|---|---|
 | Torque | 130 | 95 | 400 | 🧪 `CAR_AIR_CONTROL_TORQUE`; ✅ the 207-test suite (incl. `sens_air_*`, `air_roll_*`, `aerial_*`) matches one step to 0.017 rad/s rms (run 20261209-204625) |
-| Damping | 30 (off while you push pitch) | 20 (off while you push yaw) | 50 (always on) | 🧪 `CAR_AIR_CONTROL_DAMPING`; ✅ same suite |
+| Damping | 30 × (1 − \|pitch input\|) | 20 × (1 − \|yaw input\|) | 50, always | 🧪 `CAR_AIR_CONTROL_DAMPING`; ✅ same suite |
 | Spin cap | 5.5 rad/s total | | | ✅ `flip_front` holds exactly 5.5 |
 | Air throttle (no boost) | 66.7 uu/s² forward | | | ✅ [PATCHES #4](../../vendor/PATCHES.md#4-airborne-boost-replaces-air-throttle), #8 |
 
-Roll damping never switches off, so air roll is always fighting its own
-damping; pitch and yaw damping switch off while you push that axis. 🧪
-(RocketSim `_UpdateAirTorque`.)
+Roll damping never weakens, so air roll always fights its own damping;
+pitch and yaw damping fade as you push that axis and vanish at full stick.
+🧪 (RocketSim `_UpdateAirTorque`.)
 
 Air roll and the dodge: holding air roll on the press tick adds to the
 dodge's direction (see [Dodge](#when-a-press-is-a-dodge-and-which-way))
@@ -334,7 +334,7 @@ save boost below that.
 | Pickup reach, horizontal, from the car's origin | **about 165–175 uu** in game; RocketSim 144 | about 205–211 uu; RocketSim 208 | ✅ small: passed 160 uu to the side it's still taken (`boostpad_small_dx160`); head on it's taken with the origin 175 uu away on the row before; big: 205 taken, 215 not (`boostpad_big_dx205` / `_dx215`) |
 | Pickup height | origin up to about 96–98 uu above the pad (z 70); RocketSim 95 | | ✅ `boostpad_height_168`: not taken at z 168–169 over the pad, taken on the way down at z 166.4; `_175` never |
 | Full tank | the pad isn't taken; it's taken later if you come back with room | ✅ `boostpad_full_skip` |
-| A pad under the car at the start | not taken until the car leaves and comes back | ✅ RLCal note (SESSION_NEXT, `boost N`) |
+| A pad under the car at the start | not taken until the car leaves and comes back | ✅ SESSION_NEXT ("pickup is on touch") |
 
 The small pads are bigger in the real game than in RocketSim. That cost the
 off-centre speedflip tests a pad and their boost in RocketSim (see
