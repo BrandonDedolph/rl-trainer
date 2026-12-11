@@ -81,3 +81,16 @@ measure, not the expected loss; the "exact" column (diag_right 2033 vs
 
 Each fix is the sim's estimate for one change made on its own. They don't
 add up exactly.
+
+## Correction (2026-12-11): one tick off in the gap columns
+
+The ttb columns are `Contact::ticks` (touch step + 1,
+`src/labs/speedflip/metrics.rs`), while the optimum column is the lab's
+touch tick (the 0-based step, `frames.len() - 1` in `speedflip`'s report,
+the same as `rlcal_kickoff`'s). On one count the optimum ttb is 298 / 229 /
+229 / 259 / 259, so the median gaps are **4, 6, 9, 7, 4 ticks** (33–75 ms)
+and the best attempts 1–3 ticks off. The user's centre median, ttb 302,
+is also 4 ticks better than the scripted free-play median
+(`speedflip_user_median`, touch 305, ttb 306). Nothing else changes; the
+conclusions above hold with the smaller numbers. Folded into
+`speedflip.md` and `kickoff.md`.

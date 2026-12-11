@@ -2306,9 +2306,12 @@ test boost_last_drop
 end
 
 # ---------------------------------------------------------------- boost pads
-# Pickup radius, height and respawn (RocketSim: small pads radius 144 and big
-# 208 around the car's origin, |dz| < 95 above the pad's z 70/73; respawn 4 s /
-# 10 s; a car with 100 boost doesn't take a pad). Boost starts at 0 and pads
+# Pickup radius, height and respawn (stock RocketSim when these were written:
+# small pads radius 144 and big 208 around the car's origin, |dz| < 95 above
+# the pad's z 70/73; respawn 4 s / 10 s; a car with 100 boost doesn't take a
+# pad). Recorded 2026-12-10 (run 20261210-172410): the game's cylinder is
+# 175.6 / 207.8, |dz| < 96.15, at the car's drawn position; RocketSim since
+# PATCHES.md #47 (docs/mechanics/findings/boost-pads.md). Boost starts at 0 and pads
 # are reset at go. Small pad (0, -2816) approached along +y at lateral offset
 # dx; big pad (3584, 0) likewise from the field side. pad_* columns log the
 # game's pickup/respawn events.
@@ -2695,7 +2698,10 @@ end
 # ---------------------------------------------------------------- flip cancels
 # Front flip from 1000 uu/s (jump 12 ticks, 12 released, dodge), stick held
 # forward K ticks, then pulled back to cancel. RocketSim's flip torque lasts
-# 0.65 s (78 ticks), so K = 80 cancels nothing.
+# 0.65 s (78 ticks), so K = 80 cancels nothing. Recorded 2026-12-10 (runs
+# 20261210-172410, -173425): the game ignores the cancel on the press tick and
+# the 4 ticks after it and acts from D+5, so K = 1, 2 and 4 give the same
+# flip; RocketSim since PATCHES.md #44 (docs/mechanics/findings/dodge-timing.md).
 
 # Front flip cancelled 1 tick(s) after the dodge press.
 test flipcancel_front_1
@@ -2808,9 +2814,11 @@ end
 
 # ---------------------------------------------------------------- diagonal cancels and zap dash
 # Speedflip-style diagonal dodge cancels (kept apart from the speedflip_
-# kickoff tests): diagonal dodge, stick back after K ticks. Zap dash: a small
-# tilted jump and a cancelled diagonal dodge just before the wheels land
-# (RocketSim lands the tap jump at tick ~110).
+# kickoff tests): diagonal dodge, stick back after K ticks. zapdash_fr/fl:
+# a small tilted jump and a cancelled diagonal dodge just before the wheels
+# land (RocketSim lands the tap jump at tick ~110), i.e. a cancelled diagonal
+# wavedash. The name is historical: the zap dash as players define it is
+# zapdash2_* (docs/mechanics/zap-chain-dash.md).
 
 # Front-right diagonal dodge cancelled 2 ticks after the press.
 test diagcancel_fr_2
@@ -2958,7 +2966,10 @@ test wavedash_off_wall
   seg 60t throttle 1
 end
 
-# Three wavedashes back to back (chain dash).
+# Three forward wavedashes back to back on fixed timings. Not the community's
+# chain dash (sideways or diagonal, powerslide held; docs/mechanics/
+# zap-chain-dash.md). In game the second hop landed early and the next press
+# was a ground jump: the fixed rhythm desyncs (run 20261210-172410).
 test chaindash_x3
   car 0 -4000 17 rot 0 90 0 vel 0 1000 0
   seg 2t throttle 1 jump
@@ -2979,7 +2990,7 @@ test chaindash_x3
   seg 60t throttle 1
 end
 
-# Chain dash without the nose-up tilt.
+# chaindash_x3 without the nose-up tilt (forward wavedashes, fixed timings).
 test chaindash_flat_x3
   car 0 -4000 17 rot 0 90 0 vel 0 1000 0
   seg 2t throttle 1 jump
@@ -3346,7 +3357,10 @@ test walldodge_noseup_direct
   seg 90t
 end
 
-# Wall dash up the wall: three jump + quick forward dodge cycles.
+# Attempted wall dash up the wall: three jump + quick forward dodge cycles.
+# Not a working wall dash: the dodge 4 ticks after each wall jump falls in the
+# 6 ticks the wheels still touch the wall, so the game ignores it (run
+# 20261210-172410; PATCHES.md #46, docs/mechanics/wall-dash.md).
 test walldash_up_x3
   car 4079 0 400 rot 90 0 0 vel 0 0 600
   seg 20t throttle 1
@@ -3364,7 +3378,8 @@ test walldash_up_x3
   seg 40t throttle 1
 end
 
-# Faster wall dash: dodge 2 ticks after the jump, 25-tick cycle.
+# Attempted faster wall dash: dodge 2 ticks after the jump, 25-tick cycle.
+# Ignored by the game for the same reason as walldash_up_x3.
 test walldash_up_quick_x3
   car 4079 0 400 rot 90 0 0 vel 0 0 600
   seg 20t throttle 1
@@ -3382,7 +3397,8 @@ test walldash_up_quick_x3
   seg 25t throttle 1
 end
 
-# Wall dash along the wall.
+# Attempted wall dash along the wall (same timing as walldash_up_x3; the
+# dodges are ignored in game the same way).
 test walldash_horizontal_x3
   car 4079 -2500 800 rot 0 90 90 vel 0 800 0
   seg 20t throttle 1
@@ -4053,8 +4069,10 @@ end
 
 # Wheels on the ball, hitbox clear (open question after vendor/PATCHES.md
 # #30-#33): in ballhit_jump only the wheels touch the ball and the game nudges
-# it (+1.5 uu/s per tick for several ticks, Ball_TA.OnCarTouch without
-# Car_TA.OnHitBall) while RocketSim's wheel rays push only the car. The car
+# it (first estimated at +1.5 uu/s per tick; the fit over the reset_/push_
+# runs is 1.667 uu/s per wheel per tick along the contact normal, in RocketSim
+# since PATCHES.md #50; Ball_TA.OnCarTouch without Car_TA.OnHitBall). Stock
+# RocketSim's wheel rays pushed only the car. The car
 # is dropped level so its front axle (51.25 uu ahead of the origin, wheels
 # 25.9 uu either side) lands on top of a resting ball; the hitbox stays
 # ≈15 uu above it. Without input (suspension only), then with throttle
@@ -4134,7 +4152,11 @@ end
 # the centre kickoff; speedflip_opt_* are the pinned ideals (src/labs/speedflip/
 # ideal.rs). Each runs the script to the landing, then `aim ball` (the sim's
 # ball chase). Compare the touch tick in game with RocketSim's (in each test's
-# comment) to check the kickoff time to ball, which hasn't been compared yet.
+# comment). The ticks in the comments are stock RocketSim's (before #44's
+# cancel lag). Recorded 2026-12-10 (runs 20261210-172247, -173316, -173351),
+# touch tick game / RocketSim now: user_median 305 / 305, opt_center_left
+# 310 / 309, opt_diag_* 236 / 235-236, opt_offcenter_* 260 / 260
+# (docs/mechanics/speedflip.md).
 
 # left flip. RocketSim: 2534.9 ms to 200 uu from the ball, touch on tick 306.
 # SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 72, jump_hold: 7, jump_yaw: -0.08, preaim: 12, dodge_delay: 14, dodge_angle_deg: -16.7, cancel_delay: 8, cancel_pitch: 0.88, cancel_hold: 104, cancel_release: 2, cancel_x: 0.47, roll_dir: 1, roll_start: -15, roll_ticks: 117, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
@@ -4258,8 +4280,10 @@ end
 # dodge after the contact: `dodging`/`double_jumped` and the rotation show
 # whether the flip came back. RocketSim resets on any tick with 3+ wheels
 # touching (isOnGround); "you need all 4" says only the 4-wheel tests reset.
-# The decisive pair is reset_3w_long (3 wheels for 18 ticks, never 4) and
-# reset_4w_long. Recorded 2026-12-10 (run 20261210-174512): the game's
+# The pair first meant to decide it was reset_3w_long (3 wheels for 18 ticks
+# in stock RocketSim, never 4) and reset_4w_long; in game both stall at 2
+# wheels, so the decisive 3-wheel tests are reset_3w_1t, reset_3w_1t_y and
+# reset_3w_long_x (3 wheels, never 4, and a reset). Recorded 2026-12-10 (run 20261210-174512): the game's
 # wheels push the ball (1.667 uu/s per wheel per tick along the contact
 # normal, Ball_TA.OnCarTouch without Car_TA.OnHitBall), so the long slow
 # passes are thrown off at 2 wheels and never reset. The predictions below
@@ -9630,9 +9654,10 @@ end
 # side of its spawn, any style. The touch tick in each comment is RocketSim's:
 # compare the game's (rlcal_kickoff gives the same ticks as the lab). The
 # offcenter_* ones pass the small pad at (0, -2816), which the game picks up
-# from further away in the air (171 uu vs RocketSim's 151): where the two
-# disagree about the pickup the touch differs by ~10-14 ticks, a pad error,
-# not the flip. See docs/mechanics/findings/speedflip-optimum.md.
+# from further away in the air (171 uu; stock RocketSim's radius was 144):
+# where the two disagree about the pickup the touch differs by ~10-14 ticks,
+# a pad error, not the flip. PATCHES.md #47 fixed the radius after these
+# ticks were computed: re-run rlcal_kickoff on the offcenter_* ones first. See docs/mechanics/findings/speedflip-optimum.md.
 
 # left flip. RocketSim: 2461.2 ms to 200 uu from the ball, touch on tick 297.
 # SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 9, dodge_angle_deg: -45.0, cancel_delay: 5, cancel_pitch: 0.90, cancel_hold: 62, cancel_release: 35, cancel_x: -0.50, roll_dir: 1, roll_start: -7, roll_ticks: 126, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }

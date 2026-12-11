@@ -42,7 +42,7 @@ Findings: `docs/mechanics/findings/session-2026-12-10b.md`. Tests: the
 | 20261210-191751 | `ramp_*` (51), `fifty2_*` (23) | |
 | 20261210-192021 | `airroll_*` (7), `ballland_roof`, `ballland_nose` | clean flags: use these, not -172410's |
 | 20261210-192210 | repeats (52 tests from all the groups above) | 50 identical; `autoroll_ball_onewheel*` diverge (body on the ball at the start) |
-| 20261210-192621, -192832, -193044, -193255, -193506 | `speedflip_manual_diag_right`, `_diag_left`, `_offcenter_right`, `_offcenter_left`, `_center` (20 each), the user on the DualSense | 98 of 100 with input (`diag_right_01` empty, `_02` 10 ticks: the user was just picking up the pad), 91 hit the ball. Not analysed yet: `speedflip --fit <run dir>` |
+| 20261210-192621, -192832, -193044, -193255, -193506 | `speedflip_manual_diag_right`, `_diag_left`, `_offcenter_right`, `_offcenter_left`, `_center` (20 each), the user on the DualSense | 98 of 100 with input (`diag_right_01` empty, `_02` 10 ticks: the user was just picking up the pad), 91 hit the ball. Analysed with `speedflip --fit`: docs/mechanics/findings/user-kickoffs-2026-12-10.md |
 ## Next batch: zap dash (`zapdash2_*`, 17 tests)
 
 The zap dash as the community defines it (docs/mechanics/zap-chain-dash.md):
@@ -84,8 +84,9 @@ calibration/rcon.py --wait "rlcal_run speedflip_opt_center_left_v2 speedflip_coa
 cargo run --release --bin rlcal_kickoff -- <run dir> <the same names>
 ```
 
-RocketSim's touch ticks (game should match within 1, except where the small
-pad at (0, -2816) is picked up differently):
+RocketSim's touch ticks (game should match within 1). These were computed
+before #47 (the pad pickup); the off-centre ones may move with it, so re-run
+`rlcal_kickoff` on them (no game needed) before comparing:
 
 | test | touch | landing (3+ wheels) |
 |---|---|---|
@@ -170,11 +171,18 @@ ticks with `hit_n` (how many extra impulses the game gives per pinch).
 
 ## What the 2026-12-10 recordings say (against main's RocketSim)
 
+Historical: this is what the first session found against the RocketSim of
+that day. Since then 1 is #44 (the lag is 5 ticks: the press tick and D+1…D+4
+get the full flip torque, the cancel acts from D+5), 2 is #50–#56, 3 is #45,
+4 is #47, 7 is #46, and 6 is partly #59. 5 (50/50s) is still open. The
+current rules are in docs/mechanics/.
+
 Patch candidates, biggest effect first (numbers from physsuite/physcmp,
 rlcal_kickoff and rlcal_sim on the runs above):
 
 1. Flip cancel lag: after a dodge the game keeps the full flip torque for
-   about 4 ticks whatever the stick says (pitch rate −1.90, −3.72, −5.50
+   the press tick and the 4 after it whatever the stick says (first read as
+   "about 4 ticks"; #44 measured it) (pitch rate −1.90, −3.72, −5.50
    rad/s with or without an opposing stick); RocketSim cancels from the
    first tick (`flipcancel_front_1`: one-step dav 1.87 on each of the 2
    ticks after the dodge; `flipcancel_front_4`: the cancel shows 1 tick
@@ -183,7 +191,8 @@ rlcal_kickoff and rlcal_sim on the runs above):
    +9 (diagonals), +3 (off-centre), while the user's median (cancel 8 ticks
    after) is 1 tick faster in game.
 2. Wheels push the ball: every tick a wheel's suspension ray is on the ball,
-   the ball gets ~1.4 uu/s per wheel along the contact normal (4 wheels hold
+   the ball gets a fixed push per wheel along the contact normal (first
+   estimated at ~1.4 uu/s; the fit is 1.667, #50) (4 wheels hold
    a falling ball against gravity); RocketSim's push was exactly 0 (fixed:
    PATCHES #50, 1.667 uu/s per wheel per tick). Over a
    contact that's 20-210 uu/s, enough to keep long contacts at 2 wheels in
@@ -281,8 +290,9 @@ Script (parser and runner):
   `ServerWrapper::ResetPickups` at go, zero the boost component's
   `UnlimitedBoostRefCount` (free play's unlimited boost, 1 there) until the
   test ends, and leave boost to the game. Without it boost is refilled every
-  tick as before. A pad already under the car at go isn't picked up until
-  the car leaves and comes back (pickup is on touch).
+  tick as before. A pad already under the car at go is taken at once: the go
+  row already shows its boost (`boostpad_small_respawn`, `_big_respawn`;
+  an earlier note here said otherwise, docs/mechanics/findings/boost-pads.md).
 - `seg ... setboost N`: set the boost amount when the segment starts.
 - `carflags jumped doublejumped` (test): `SetbJumped` / `SetbDoubleJumped`
   at go; without it both are cleared at go (teleporting keeps the previous

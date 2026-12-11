@@ -99,10 +99,23 @@ ms), because 27 of them aren't clean speedflips.
 Searched again after the physics was fixed to match the game's flip cancel
 (vendor/PATCHES.md #44–#46). The patched sim reproduces the game's kickoff
 touch ticks to within one tick (your median flip 305 vs 305, the old centre
-optimum 309 vs 310). The off-centre numbers are **provisional**. RocketSim
-picks up the small boost pad at (0, −2816) differently from the game, which
-can move an off-centre time by 10–14 ticks. Those spawns get re-checked
-after the pad patch and the in-game run of the new tests.
+optimum 309 vs 310). The off-centre numbers are **provisional**: this
+search ran before the pad patch (#47), when RocketSim missed the small boost
+pad at (0, −2816) that the game takes in the air, which can move an
+off-centre time by 10–14 ticks. #47 is in now (the old off-centre tests
+touch on the game's 260); the off-centre search still has to be re-run on
+it.
+
+**Checked against the user's real kickoffs** (100 attempts, 2026-12-10;
+`docs/mechanics/findings/user-kickoffs-2026-12-10.md`): the real median gaps
+to the optimum are 4–9 ticks (33–75 ms) on the same count (ttb against the
+optimum's ttb, touch tick + 1), against the 67–483 ms "your gap (mean)"
+column below. The ±2-tick / ±5° noise model, applied to the free-play
+median, overstates the real loss, most on diag_right (483 ms predicted,
+75 ms real) and offcenter_left (309 vs 33). Read the "mean" columns for
+the user as a sensitivity measure, not an expected loss; the coached flips'
+own robustness numbers are unaffected. See
+`docs/mechanics/speedflip.md` for the combined picture.
 
 All times are ms from go until the car is 200 uu from the ball. Your flips
 are the 64 you recorded in free play, put on each kickoff. "Mean" is the
@@ -259,13 +272,14 @@ so coach the most forgiving flip, not the fastest.
 
 - In game: the `speedflip_opt_*_v2` and `speedflip_coach_*` tests
   (calibration/tests/SESSION_NEXT.md) check the new flips on the real game.
-- Off-centre: after the boost-pad patch.
+- Off-centre: re-run the search now that the boost-pad patch (#47) is in.
 - These are free-play flips put on a kickoff:
   - the go→jump tick is searched, not yours;
   - boost and throttle are held;
   - after landing, a ball chase steers.
 - The error model is a default human (±2 ticks, ±5°), not your own measured
-  spread.
+  spread. Your 100 real kickoffs show a smaller loss than it predicts (above);
+  the spread per input interval in those runs would give a fitted model.
 - The part-by-part numbers are for the centre kickoff only.
 - Coordinate search from several starts: a good optimum, not a proven global
   one.

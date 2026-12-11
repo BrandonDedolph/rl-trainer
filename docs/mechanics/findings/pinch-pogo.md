@@ -1,6 +1,14 @@
 # Pinches and pogos: what RocketSim predicts
 
-Status: **RocketSim only**, nothing recorded in game yet. The tests are the
+Status: **RocketSim only**, nothing recorded in game yet.
+
+> Update (2026-12-11): the predictions below were made on patches #1–#43.
+> RocketSim has since gained the wheels' push on the ball and the other
+> wheel-ball rules (#50–#58), the dodge timing (#44–#46), the pads (#47) and
+> the unit ball-world normal (#59). The wheel-contact tests
+> (`pogo_ontop_wheels*`, `pogo_trapped_wheels_*`, `pinch_ground_wheels_*`)
+> and the goal-frame ones (`pinch_post_*`) are the likeliest to have moved:
+> re-run `rlcal_sim` on them before the batch is recorded. The tests are the
 `pinch_*` and `pogo_*` section at the end of `calibration/tests/tests.rlcal`
 (94 tests; batch in `calibration/tests/SESSION_NEXT.md`). Every number here
 comes from `cargo run --release --bin rlcal_sim -- <test>` on this repo's
@@ -213,7 +221,8 @@ one-step errors, so expect the largest differences here.
 - **Trapped ball:** a slow landing (200) on a resting ball leaves it at
   9–46 uu/s (146 with the car moving forward at 300); the roof-first one keeps touching for 139 ticks
   (`pogo_trapped_*`). These depend on the wheels' push on the ball, which
-  RocketSim lacks (below).
+  RocketSim lacked when they were made (in since #50; see the note at the
+  top).
 
 ## Patch candidates, if the game disagrees
 
@@ -231,9 +240,9 @@ one-step errors, so expect the largest differences here.
 4. **Bullet's penetration recovery** (split impulse, ERP) on a ball crushed
    between car and wall: if the game's ball comes out fast from the
    head-on tests, the push-out of the overlap is the suspect.
-5. **Wheels push the ball** (SESSION_NEXT finding 2; another agent's patch):
+5. **Wheels push the ball**: in since #50 (1.667 uu/s per wheel per tick).
    `pogo_ontop_wheels*`, `pogo_trapped_wheels_*` and
-   `pinch_ground_wheels_*` should change once it's in.
+   `pinch_ground_wheels_*` need their predictions re-run.
 6. **Car corner against the floor:** if `pogo_corner_floor_*` bounce in
    game, the car-world restitution or the contact point handling at the
    hitbox corners (see the goal-post corner open question after #43).

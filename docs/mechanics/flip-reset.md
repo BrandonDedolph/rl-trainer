@@ -26,9 +26,8 @@ RocketSim does (`isOnGround = numWheelsInContact >= 3`, `Car.cpp`).
 
 The wheels are suspension rays, not solids, but in the real game they push
 the ball: each wheel on it adds 1.667 uu/s per tick along its own contact
-normal, through the ball's centre, whatever the speed or compression (one
-wheel about 1.75 uu/s in total with gravity removed, two 3.2, four 5.6; the
-normals differ). ✅ fit over 681 ticks, residual 0.007 uu/s (`reset_1w`,
+normal, through the ball's centre, whatever the speed or compression. ✅
+fit over 681 ticks, residual 0.007 uu/s (`reset_1w`,
 `reset_2w_*`, `reset_4w_*`, `push_drop_wheels_*`). Four wheels hold a
 falling ball up against gravity. ✅ `push_drop_wheels_100`.
 
@@ -71,6 +70,11 @@ were the ones where the ball arrived fast (2000 uu/s across the wheels,
   and the wheel masks in every `reset_*` test.
 - Open: whether a body hit restarts the 18-tick touch wait; the user-style
   reset (an air dribble into the reset): see [air-dribble.md](air-dribble.md).
+
+Evidence logs: [findings/wheel-ball-contact.md](findings/wheel-ball-contact.md)
+(the push, friction, the reset table) and
+[findings/session-2026-12-10b.md](findings/session-2026-12-10b.md#oncartouch-re-fire-during-wheel-contact-)
+(the touch cadence).
 
 ## Tests
 

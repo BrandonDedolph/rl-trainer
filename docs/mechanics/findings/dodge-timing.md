@@ -1,8 +1,10 @@
 # Findings: dodge timing (flip cancel, flip window, jump after a wall jump)
 
 Legend as in `docs/mechanics/README.md`: ✅ verified in game, 🧪 RocketSim
-only, 💬 community claim. To be folded into `physics.md` and the mechanic
-pages on merge. Patches: `vendor/PATCHES.md` #44, #44 amendment, #45, #46.
+only, 💬 community claim. Patches: `vendor/PATCHES.md` #44, #44 amendment,
+#45, #46, all merged. Folded into `physics.md`, `flip-cancel.md`,
+`speedflip.md`, `wall-dash.md` and `wavedash.md` (2026-12-11); this file
+stays as the dated evidence.
 
 All ticks are 120 Hz physics ticks. D is the dodge press tick. Recordings
 are RLCal `phys.csv` runs (row T = state before tick T, with tick T's input).
@@ -118,3 +120,7 @@ runs out of boost.
   over 27 ticks (the game shows the same), so it's exempt from the
   regression test's score gate until then.
 - Small-pad pickup radius while airborne (offcenter speedflips), as above.
+  Settled 2026-12-10 by #47 (radius 175.6, tested halfway through the tick;
+  `findings/boost-pads.md`): the off-centre tests touch on 260 in RocketSim
+  as in game. The speedflip pins were re-searched after #44–#46
+  (`findings/speedflip-optimum.md`), the off-centre ones before #47.

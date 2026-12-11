@@ -1,8 +1,10 @@
 # Findings: the optimal speedflip on the corrected dodge physics
 
 Legend as in `docs/mechanics/README.md`: ✅ verified in game, 🧪 RocketSim
-only, 💬 community claim. To be folded into the speedflip and kickoff pages
-on merge. Physics: RocketSim with vendor/PATCHES.md #44 (flip cancel lag),
+only, 💬 community claim. Folded into `speedflip.md` and `kickoff.md`
+(2026-12-11). Update: #47 (the pad radius) is in now and the old off-centre
+tests touch on the game's 260; the off-centre pins below were still searched
+without it and stay provisional until a re-search. Physics: RocketSim with vendor/PATCHES.md #44 (flip cancel lag),
 its amendment, #45 and #46 (see `dodge-timing.md`). Search:
 `cargo run --release --bin speedflip -- --search` (logs in
 `docs/speedflip-search/`), pins in `src/labs/speedflip/ideal.rs`. Times are

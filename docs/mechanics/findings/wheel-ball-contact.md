@@ -64,6 +64,8 @@ hits this gives the recorded wheel mask on every tick of all three runs.
 - RocketSim (#55) records every wheel tick as a touch in `ballHitInfo`. The
   game re-fires OnCarTouch only on some later ticks: after 25–33 ticks with
   a new wheel joining, but not after 10. That isn't modelled (open).
+  Update: settled by the 2026-12-10b `touchcad_*` runs, a new wheel 18+
+  ticks after the last touch (`session-2026-12-10b.md`, PATCHES #58).
 
 ## Flip resets: what stalls and what resets ✅
 
@@ -101,3 +103,6 @@ No test in any suite got worse one step. Full tables are in
 
 Open: when OnCarTouch re-fires during long contact, and auto-roll with
 wheels on the ball and the world at the same time (not recorded).
+Update: both recorded and settled on 2026-12-10b (#58: the 18-tick rule;
+#57: the auto-roll and sticky normal from the world wheels only;
+`session-2026-12-10b.md`).
