@@ -44,8 +44,17 @@ Not measured in game. 💬 Community technique: pop the ball up the wall or
 off the ground, take off with a jump and boost so the nose meets the ball,
 then feather boost and steer with pitch and yaw to keep the ball over the
 nose. A search for scripted air dribbles into flip resets is in progress
-on another branch (`airdribble_search`, not merged): its results should
-land here once recorded in game.
+on another branch (`airdribble_search` and the `airdribble_reset_*` tests,
+not merged into main as of 2026-12-11; RocketSim-only so far): its results
+should land here once recorded in game.
+
+What already applies to an air dribble into a reset ✅: three wheels on the
+ball on one tick give the flip back, and each wheel on the ball pushes it
+1.667 uu/s per tick, so a slow, tilted wheel contact loses the ball at two
+wheels ([flip-reset.md](flip-reset.md)). A ball resting on the wheels
+counts as a new touch only when a wheel joins 18+ ticks after the last touch
+([physics.md](physics.md#wheels-on-the-ball)), which matters for the
+game's touch events, not for the physics.
 
 ## Common mistakes
 
