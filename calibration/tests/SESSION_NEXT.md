@@ -29,6 +29,36 @@ ball on the same tick. Any physcmp error above that is the model's.
 | 20261210-174647 | batch 5: `dribble_*`, `shotpower_*`, `spin_*`, `post_*` (47) | |
 | 20261210-174846 | batch 5: `fifty_*` (7) | |
 
+## Next speedflip batch: the re-searched optima (v2)
+
+`speedflip_opt_*_v2` (fastest) and `speedflip_coach_*` (coached), 10 tests at
+the end of `tests.rlcal`, searched on RocketSim with #44-#46. Run:
+
+```sh
+calibration/rcon.py --wait "rlcal_run speedflip_opt_center_left_v2 speedflip_coach_center_left speedflip_opt_diag_right_right_v2 speedflip_coach_diag_right_right speedflip_opt_diag_left_left_v2 speedflip_coach_diag_left_left speedflip_opt_offcenter_right_left_v2 speedflip_coach_offcenter_right_left speedflip_opt_offcenter_left_right_v2 speedflip_coach_offcenter_left_right"
+cargo run --release --bin rlcal_kickoff -- <run dir> <the same names>
+```
+
+RocketSim's touch ticks (game should match within 1, except where the small
+pad at (0, -2816) is picked up differently):
+
+| test | touch | landing (3+ wheels) |
+|---|---|---|
+| `speedflip_opt_center_left_v2` | 297 | 192 |
+| `speedflip_coach_center_left` | 297 | 191 |
+| `speedflip_opt_diag_right_right_v2` | 228 | 192 |
+| `speedflip_coach_diag_right_right` | 229 | 192 |
+| `speedflip_opt_diag_left_left_v2` | 228 | 194 |
+| `speedflip_coach_diag_left_left` | 229 | 200 |
+| `speedflip_opt_offcenter_right_left_v2` | 258 | 192 |
+| `speedflip_coach_offcenter_right_left` | 260 | 205 |
+| `speedflip_opt_offcenter_left_right_v2` | 258 | 191 |
+| `speedflip_coach_offcenter_left_right` | 258 | 193 |
+
+This settles whether the new optima hold in game (the old ones lost 3-14
+ticks to the cancel lag). Results go in
+docs/mechanics/findings/speedflip-optimum.md.
+
 ## Still pending
 
 - `speedflip_manual_*` (5 × 20 kickoffs) and `gamepad_*`: they need the user
