@@ -52,6 +52,11 @@ void BoostPad::_PreTickUpdate(float tickTime) {
 
 	if (_internalState.cooldown > 0) {
 		_internalState.cooldown = RS_MAX(_internalState.cooldown - tickTime, 0);
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #47): 1200 float
+		// subtractions of 1/120 leave ~1e-5 of a 10 s cooldown, so a big pad
+		// came back a tick late (1201 ticks); the game's is 10 s.
+		if (_internalState.cooldown < tickTime * 0.01f)
+			_internalState.cooldown = 0;
 	}
 
 	_internalState.isActive = (_internalState.cooldown == 0);

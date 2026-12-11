@@ -643,3 +643,108 @@ fn set_car_resets_previous_tick_contact() {
     let (_, reset) = one_tick(true, None, true);
     assert_eq!((fresh.pos, fresh.vel, fresh.ang_vel), (reset.pos, reset.vel, reset.ang_vel));
 }
+
+/// Put the car in a recorded state with no boost, then step `n` ticks with
+/// the same input (open loop); the step indices on which boost went up.
+fn pad_pickups(r: &Row, c: CarControls, n: usize) -> Vec<usize> {
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let mut st = arena.pin_mut().get_car(id);
+    st.pos = Vec3::new(r.0[0], r.0[1], r.0[2]);
+    st.rot_mat = rot_from_quat(r.1[0], r.1[1], r.1[2], r.1[3]);
+    st.vel = Vec3::new(r.2[0], r.2[1], r.2[2]);
+    st.ang_vel = Vec3::new(r.3[0], r.3[1], r.3[2]);
+    st.boost = 0.0;
+    arena.pin_mut().set_car(id, st).unwrap();
+    arena.pin_mut().set_car_controls(id, c).unwrap();
+    let mut out = Vec::new();
+    let mut boost = 0.0;
+    for i in 0..n {
+        arena.pin_mut().step(1);
+        let b = arena.pin_mut().get_car(id).boost;
+        if b > boost + 0.5 {
+            out.push(i);
+        }
+        boost = b;
+    }
+    out
+}
+
+/// Facing +y on the floor, as the boostpad_* tests drive (quaternion as recorded).
+const FACING_Y: [f32; 4] = [-0.0033691, 0.0033744, 0.7071015, 0.707096];
+
+/// #47: a small pad is picked up with the car's origin 175.6 uu away in 2D
+/// (stock: 144). Driving past (0, -2816) 160 uu to the side (recorded:
+/// boostpad_small_dx160 from tick 274; the game picks it up during the
+/// second tick, row 276). Stock RocketSim never picks it up.
+#[test]
+fn small_pad_pickup_radius() {
+    if !meshes() {
+        return;
+    }
+    let row: Row = ([160.0, -2894.37, 17.0], FACING_Y, [0.0, 1301.731, 0.371], [-0.00021, 0.0, 0.0]);
+    assert_eq!(pad_pickups(&row, CarControls { throttle: 1.0, ..Default::default() }, 30), vec![1]);
+}
+
+/// #47: the height limit is |dz| < 96.15 above the pad's z, tested halfway
+/// through the tick. Flying over (0, -1024) about 97 uu above it and coming
+/// down (recorded: boostpad_height_168 from tick 200; the game picks it up
+/// during the second tick, row 202, with the car 157-174 uu past the pad).
+/// Stock RocketSim (|dz| < 95, end of the tick) never picks it up.
+#[test]
+fn pad_pickup_height_mid_tick() {
+    if !meshes() {
+        return;
+    }
+    let row: Row = ([0.0, -883.27, 166.87], [0.0, 0.0, 0.7071068, 0.7071068], [0.0, 2000.0, -55.871], [0.0, 0.0, 0.0]);
+    assert_eq!(pad_pickups(&row, CarControls::default(), 10), vec![1]);
+}
+
+/// #47: big pad radius 207.8 at mid-tick: passing (3584, 0) 205 uu to the
+/// side picks it up on the game's tick (boostpad_big_dx205 from tick 261,
+/// row 263; stock one tick early), 215 uu never (boostpad_big_dx215).
+#[test]
+fn big_pad_pickup_edge() {
+    if !meshes() {
+        return;
+    }
+    let c = CarControls { throttle: 1.0, ..Default::default() };
+    let at205: Row = ([3379.0, -44.56, 17.0], FACING_Y, [0.0, 1269.251, 0.371], [-0.00021, 0.0, 0.0]);
+    assert_eq!(pad_pickups(&at205, c, 10), vec![1]);
+    let at215: Row = ([3369.0, -97.24, 17.0], FACING_Y, [0.0, 1256.681, 0.371], [-0.00021, 0.0, 0.0]);
+    assert_eq!(pad_pickups(&at215, c, 40), Vec::<usize>::new());
+}
+
+/// #47: a car parked on a pad takes it again when it respawns, through the
+/// same cylinder (stock switched to an AABB box for the car on the pad):
+/// 4 s for a small pad and 10 s for a big one (recorded: boostpad_small_respawn
+/// 480-481 ticks, boostpad_big_respawn 1199-1200; the frame clock moves it a
+/// tick). Stock gave 1202 for the big pad. Boost is emptied after
+/// each pickup, as the big pad's recording does with `setboost 0`.
+#[test]
+fn pad_respawn_under_parked_car() {
+    if !meshes() {
+        return;
+    }
+    for (pos, respawn) in [([0.0, -2816.0, 17.0], 480), ([3584.0, 0.0, 17.0], 1200)] {
+        let mut arena = Arena::default_standard();
+        let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+        let mut st = arena.pin_mut().get_car(id);
+        st.pos = Vec3::new(pos[0], pos[1], pos[2]);
+        st.rot_mat = rot_from_quat(FACING_Y[0], FACING_Y[1], FACING_Y[2], FACING_Y[3]);
+        st.boost = 0.0;
+        arena.pin_mut().set_car(id, st).unwrap();
+        let mut picks = Vec::new();
+        for i in 0..respawn + 20 {
+            arena.pin_mut().step(1);
+            let mut st = arena.pin_mut().get_car(id);
+            if st.boost > 0.5 {
+                picks.push(i);
+                st.boost = 0.0;
+                arena.pin_mut().set_car(id, st).unwrap();
+            }
+        }
+        assert_eq!(picks.len(), 2, "{pos:?}: {picks:?}");
+        assert_eq!(picks[1] - picks[0], respawn, "{pos:?}: {picks:?}");
+    }
+}
