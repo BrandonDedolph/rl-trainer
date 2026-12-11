@@ -1,8 +1,15 @@
 # Speedflip: the user's flip against the coached one, side by side
 
+> **Superseded (2026-12-11).** This comparison predates the cancel-lag
+> patch. Its "about 4 ticks" is wrong: the game ignores the cancel on the
+> press tick and D+1…D+4 and acts from D+5 (`dodge-timing.md`, #44). The
+> verdict on the corrected physics is in `docs/SPEEDFLIP.md` and
+> `docs/mechanics/speedflip.md`; the user's real kickoffs are in
+> `user-kickoffs-2026-12-10.md`. Kept as the dated record.
+
 **Provisional.** Simulated on RocketSim before the flip-cancel-lag patch
-(for about 4 ticks after a dodge the real game applies the full flip
-torque whatever the stick says; RocketSim doesn't yet). The coached flip
+(the real game applies the full flip torque whatever the stick says on the
+press tick and the 4 ticks after it; RocketSim didn't then). The coached flip
 cancels 3 ticks after the dodge, inside that window, so in the game it
 would over-rotate. The coached flip will be searched again on the patched
 physics. Regenerate everything below with the command at the end; nothing
