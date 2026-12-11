@@ -196,7 +196,7 @@ fn simulate(t: &Test) -> Run {
                     roll: quantize(seg.roll),
                 },
             };
-            let c = rl_dodge_controls(&input, prev_jump, state.is_on_ground, DODGE_DEADZONE);
+            let c = rl_dodge_controls(&input, prev_jump, state.is_on_ground, state.is_flipping, DODGE_DEADZONE);
             prev_jump = c.jump;
             arena
                 .pin_mut()
