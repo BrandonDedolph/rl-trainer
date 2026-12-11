@@ -62,24 +62,22 @@ void BoostPad::_PreTickUpdate(float tickTime) {
 void BoostPad::_CheckCollide(Car* car) {
 	using namespace RLConst::BoostPads;
 
-	Vec carPosBT = car->_rigidBody.getWorldTransform().m_origin;
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #47): Rocket League
+	// picks a pad up when the car's actor Location is inside the pad's
+	// cylinder. That Location is the rendered one, interpolated one tick
+	// behind the rigid body, so the point tested lies between this tick's
+	// start and end positions (the game's frame clock decides where; here
+	// halfway). The same cylinder holds for a car already on the pad: stock
+	// RocketSim switched to an AABB-box test for the car that touched it on
+	// the previous tick, which the game doesn't have.
+	Vec carPosEndBT = car->_rigidBody.getWorldTransform().m_origin;
+	Vec carPosStartBT = car->_tickStartPos * UU_TO_BT;
+	Vec carPosBT = carPosStartBT + (carPosEndBT - carPosStartBT) * PICKUP_TICK_FRACTION;
 
 	bool colliding = false;
-	if (_internalState.prevLockedCarID == car->id) {
-		// Check with AABB-hitbox collision
-
-		btVector3 carMinBT, carMaxBT;
-		car->_rigidBody.getAabb(carMinBT, carMaxBT);
-
-		// TODO: Account for orientation
-		colliding = (_boxMaxBT > carMinBT) && (_boxMinBT < carMaxBT);
-	} else {
-		// Check with cylinder-origin collision
-
-		float rad = (config.isBig ? CYL_RAD_BIG : CYL_RAD_SMALL) * UU_TO_BT;
-		if (carPosBT.DistSq2D(this->_posBT) < (rad * rad))
-			colliding = abs(carPosBT.z - this->_posBT.z) < (CYL_HEIGHT * UU_TO_BT);
-	}
+	float rad = (config.isBig ? CYL_RAD_BIG : CYL_RAD_SMALL) * UU_TO_BT;
+	if (carPosBT.DistSq2D(this->_posBT) < (rad * rad))
+		colliding = abs(carPosBT.z - this->_posBT.z) < (CYL_HEIGHT * UU_TO_BT);
 
 	if (colliding)
 		_internalState.curLockedCar = car;
