@@ -466,9 +466,10 @@ What it means when you play:
   shot comes off on nearly the same line, just faster (the post corner: 23.7°
   at 2500, 23.6° at 3500).
 - **Back-wall ramp reads.** Beside the goal the curve up the back wall is
-  tight (160 uu high). A ball rolled into it pops up the wall more steeply
-  than off the side wall's long ramp, and one hit low into it (centre under
-  z ≈ 150) bounces up as well as back. RocketSim still misses some rolling
+  tight (160 uu high, the side wall's is 355). A ball flying into it with
+  its centre under z ≈ 150 bounces up as well as back (✅ `ramp_air_x2000_*`:
+  the bounce normal is 41° up at z 110, 28° at z 130, 7° at z 150, 4° at
+  z 175, the flat wall from z 200). RocketSim still misses some rolling
   ramp ticks by 100–400 uu/s (`ramp_roll_*`), so don't trust a training
   replay's exact pop off that ramp yet.
 
