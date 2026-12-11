@@ -43,6 +43,38 @@ Findings: `docs/mechanics/findings/session-2026-12-10b.md`. Tests: the
 | 20261210-192021 | `airroll_*` (7), `ballland_roof`, `ballland_nose` | clean flags: use these, not -172410's |
 | 20261210-192210 | repeats (52 tests from all the groups above) | 50 identical; `autoroll_ball_onewheel*` diverge (body on the ball at the start) |
 | 20261210-192621, -192832, -193044, -193255, -193506 | `speedflip_manual_diag_right`, `_diag_left`, `_offcenter_right`, `_offcenter_left`, `_center` (20 each), the user on the DualSense | 98 of 100 with input (`diag_right_01` empty, `_02` 10 ticks: the user was just picking up the pad), 91 hit the ball. Not analysed yet: `speedflip --fit <run dir>` |
+
+The bot car2's hitbox differs between runs, whatever its body says
+(docs/mechanics/fifty-fifty.md). Score these runs with physcmp's `--car2`:
+-173255 Octane (the default), -174846 `--car2=dominus`, -191751
+`--car2=hybrid`.
+
+## Next batch: 50/50 re-record with car2's hitbox and hits (`fifty_*` 7, `fifty2_*` 23, `carcar_*` 5)
+
+The plugin now writes `# hitbox car=1|2` header lines (both cars'
+`GetLocalCollisionExtent`/`Offset`), car2's `Car_TA.OnHitBall`
+(`c2_hit_*`) and which car each `OnCarTouch` came from (`touch_car`).
+Rebuild and deploy it first (`calibration/plugin/build.sh`, `deploy.sh`).
+
+```sh
+calibration/rcon.py --wait "rlcal_run $(names fifty_) $(names fifty2_) $(names carcar_)"
+cargo run --release --bin physcmp -- <run id>   # no --car2: from the header
+```
+
+About 2 minutes of game time. Check, in this order:
+
+1. The `# hitbox car=2` line: which preset physcmp picked (the `car2:` line
+   says `hitbox X (header)`). If it isn't Octane, the bot is still random.
+   Then try removing and re-spawning the bot until its extent matches ours
+   (a plugin change), so every 50/50 is Octane against Octane.
+2. `ball touches by car`: the game's per-car touch ticks should equal
+   RocketSim's one-step ticks for each car.
+3. With two Octanes: `fifty_same_tick` and `fifty2_same_1800` should be a
+   draw (RocketSim: ball straight up, vy about 0). That is the 🧪 claim in
+   fifty-fifty.md.
+4. The residual both-cars-hit ticks (20–50 uu/s in `fifty2_sideflip`,
+   `fifty_boost_vs_drive`, `fifty2_same_1000`, `fifty2_early_halft`):
+   still there with the hits attributed?
 ## Next batch: zap dash (`zapdash2_*`, 17 tests)
 
 The zap dash as the community defines it (docs/mechanics/zap-chain-dash.md):
