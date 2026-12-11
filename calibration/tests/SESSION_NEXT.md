@@ -194,11 +194,11 @@ calibration/rcon.py --wait "rlcal_run $(names airdribble_reset_)"
 
 | Test | What it isolates | Run time |
 |---|---|---|
-| `airdribble_reset_ground_goal` | flat ground: hood pop, air dribble, 3-wheel reset, dodge, goal with no ball-world contact | 1.5 + 4.6 s |
+| `airdribble_reset_ground_goal` | flat ground: hood pop, air dribble, 4-wheel reset, dodge, goal with no ball-world contact | 1.5 + 4.7 s |
 | `airdribble_reset_4w` | 4 wheels on one tick after a dribble | 1.5 + 3.2 s |
 | `airdribble_reset_3w` | tilted, 3 wheels | 1.5 + 3.3 s |
 | `airdribble_reset_dodge` | reset, dodge 14 ticks later into the ball | 1.5 + 2.1 s |
-| `airdribble_reset_held` | reset, dodge 1.55 s later (no expiry) | 1.5 + 3.5 s |
+| `airdribble_reset_held` | reset, dodge 1.54 s later (no expiry) | 1.5 + 3.5 s |
 | `airdribble_reset_dj` | reset, then a double jump | 1.5 + 2.1 s |
 | `airdribble_reset_graze` | control: 2 wheels graze, no reset; the press does nothing | 1.5 + 2.7 s |
 
@@ -215,7 +215,9 @@ compare per tick one-step (physcmp), and read the phases off the recording:
 - the use: `dodging` / `double_jumped` on the press row, and the next
   `hit_n`;
 - score (ground test): `goal_n` 1 (or the ball's y past 5215) with
-  `bworld_n` 0 on every row from the pop to the goal.
+  `bworld_n` 0 on every row from the pop to the goal. RocketSim: reset on
+  tick 485 (4 wheels), dodge 501, its touch 503, goal on tick 561, 202 uu
+  under the crossbar.
 
 ## What the 2026-12-10 recordings say (against main's RocketSim)
 
