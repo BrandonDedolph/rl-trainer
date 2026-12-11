@@ -89,15 +89,18 @@ pub fn ideal(spawn: Spawn, side: Side) -> SpeedflipParams {
 }
 
 /// Time to ball (ticks) of each pinned ideal, checked by the regression test.
+/// Re-pinned after vendor/PATCHES.md #44 (the flip cancel's 5-tick lag, which
+/// the search above didn't have): the parameters are unchanged and no longer
+/// searched optima (was 231, 228, 228, 231, 258, 272, 272, 258, 297, 297).
 pub const IDEAL_TICKS: &[(Spawn, Side, u32)] = &[
-    (Spawn::DiagonalRight, Side::Left, 231),
-    (Spawn::DiagonalRight, Side::Right, 228),
-    (Spawn::DiagonalLeft, Side::Left, 228),
-    (Spawn::DiagonalLeft, Side::Right, 231),
-    (Spawn::OffCenterRight, Side::Left, 258),
-    (Spawn::OffCenterRight, Side::Right, 272),
-    (Spawn::OffCenterLeft, Side::Left, 272),
-    (Spawn::OffCenterLeft, Side::Right, 258),
-    (Spawn::Center, Side::Left, 297),
-    (Spawn::Center, Side::Right, 297),
+    (Spawn::DiagonalRight, Side::Left, 247),
+    (Spawn::DiagonalRight, Side::Right, 237),
+    (Spawn::DiagonalLeft, Side::Left, 237),
+    (Spawn::DiagonalLeft, Side::Right, 247),
+    (Spawn::OffCenterRight, Side::Left, 275),
+    (Spawn::OffCenterRight, Side::Right, 279),
+    (Spawn::OffCenterLeft, Side::Left, 279),
+    (Spawn::OffCenterLeft, Side::Right, 275),
+    (Spawn::Center, Side::Left, 310),
+    (Spawn::Center, Side::Right, 310),
 ];
