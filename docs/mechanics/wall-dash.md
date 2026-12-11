@@ -2,9 +2,13 @@
 
 Climbing or crossing a wall fast with repeated small jumps and dodges
 back into the wall, each landing giving the jump back. It is a
-[wavedash](wavedash.md) on a wall. **No scripted wall dash has worked in
-the real game yet**; this page has the pieces that were measured and why
-the scripts failed.
+[wavedash](wavedash.md) on a wall, or in the community's words "a
+variation of the chaindash that takes place … on the wall" 💬
+([Dignitas, wavedashing overview](https://dignitas.gg/articles/wavedashing-in-rocket-league-a-comprehensive-overview);
+see [zap-chain-dash.md](zap-chain-dash.md#chain-dash)). **No scripted wall
+dash has worked in the real game yet**: the tests named `walldash_*` are
+attempts that failed (below), not wall dashes. This page has the pieces that
+were measured and why the scripts failed.
 
 ## The pieces, measured
 
@@ -46,20 +50,25 @@ above are ✅.
 | Dodge timing vs re-contact | like a wavedash: 0–4 ticks before 3 wheels are back on the wall | 🧪 by analogy with [wavedash](wavedash.md) |
 | Next wall jump | only once 3+ wheels are back on the wall | ✅ landing rule |
 
-💬 Community guides describe it as "jump, then immediately dodge forward
-into the wall as the wheels touch again". The data above says "immediately"
-must still be 7 ticks or more.
+💬 Community guides describe it as jumping off the wall and dodging back
+into it as the wheels touch again (Dignitas, above; no source gives
+timings). The data above says the dodge must still come 7 ticks or more
+after the wall jump: a press while the wheels are still on the wall is
+ignored ✅.
 
 ## Verified vs open
 
 - ✅ The wall jump, the ignored early press, the dodge kicks on a wall.
 - Open: a working wall dash in game. It needs a script that dodges a few
-  ticks before re-contact; RLCal's fixed segments can't react to contact,
-  so either a search in RocketSim (wall groups now match, #46) to find
-  fixed timings, then one recording, or the user on the controller.
+  ticks before re-contact. RLCal segments can now end on a condition
+  (`until onground`), or a RocketSim search (the `walldash` group matches
+  one step to 0.011 uu/s since #46) can find fixed timings; then one
+  recording. Or the user on the controller.
 
 ## Tests
 
 `walljump_*`, `walldodge_*`, `walldash_*`, `wallstick_*`, `wallslide_*` in
 [`tests.rlcal`](../../calibration/tests/tests.rlcal); regression
-`no_jump_or_dodge_just_after_wall_jump` (on the #46 branch).
+`no_jump_or_dodge_just_after_wall_jump` in
+[`tests/rocketsim_patches.rs`](../../tests/rocketsim_patches.rs). Evidence
+log: [findings/dodge-timing.md](findings/dodge-timing.md#jump-or-dodge-just-after-a-wall-jump).
