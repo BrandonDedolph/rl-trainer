@@ -166,8 +166,9 @@ impl Sim {
 
     /// One tick. Returns its frame, and whether a goal reset the arena.
     fn tick(&mut self, input: TickInput, raw: RawPad) -> (Frame, bool) {
-        let on_ground = self.curr.car.is_on_ground;
-        let controls = rl_dodge_controls(&input, self.controls.jump, on_ground, self.dodge_deadzone);
+        let car = &self.curr.car;
+        let controls =
+            rl_dodge_controls(&input, self.controls.jump, car.is_on_ground, car.is_flipping, self.dodge_deadzone);
         self.controls = controls;
         self.arena.pin_mut().set_car_controls(self.car_id, controls).expect("car exists");
         self.arena.pin_mut().step(1);
