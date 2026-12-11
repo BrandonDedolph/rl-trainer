@@ -1169,6 +1169,10 @@ void btSequentialImpulseConstraintSolver::convertContactSpecial(btCollisionObjec
 	// Calculate average distance and normal
 	float distance = obj.m_specialResolveInfo.m_totalDist / obj.m_specialResolveInfo.m_numSpecialCollisions;
 	btVector3 normal = obj.m_specialResolveInfo.m_totalNormal / obj.m_specialResolveInfo.m_numSpecialCollisions;
+	// RL-TRAINER PATCH #60: the averaged normal is a direction; Bullet's contact
+	// and friction setup assume unit length (see vendor/PATCHES.md #60)
+	if (normal.length2() > SIMD_EPSILON)
+		normal.normalize();
 
 	// Create a temporary manifold for this collision
 	btManifoldPoint specialTempManifold = {};
