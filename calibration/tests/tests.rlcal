@@ -12,6 +12,7 @@
 #     seg SECONDS [throttle T] [steer S] [pitch P] [yaw Y] [roll R]
 #                 [boost] [jump] [handbrake] [aim X Y Z | aim ball] [gain K]
 #                 [ballcam on|off] [setboost N]
+#                 [until onground | ballbelow Z | balldist D]   # also ends early
 #     seg TICKSt ...                                      # e.g. `seg 12t`: 12 physics ticks
 #     boost N                                             # track boost from N (0-100)
 #     carflags [jumped] [doublejumped]                    # set at go
@@ -5365,4 +5366,1407 @@ test fifty_dodge_vs_drive
   seg 6t throttle 1
   seg 12t throttle 1 jump pitch -1
   seg 100t throttle 1
+end
+
+# ================================================================ pinches and pogos
+# A pinch squeezes the ball between the car and a surface (or a second car);
+# in the game it can leave far faster than a normal hit, up to the ball's
+# max speed of 6000 uu/s. A pogo is repeated contact while bouncing: the
+# community's "pogo" is the car bouncing off the floor (or ceiling) on its
+# corner, often as the ball bounces too; the keep-up (car under the ball,
+# jumping into it each time) and the car riding a bouncing ball are here too.
+# Findings and what each family should settle:
+# docs/mechanics/findings/pinch-pogo.md. Nothing here is verified in game yet.
+#
+# Comments as in the ball-contact section above: tick N is the Nth scripted
+# tick after go, from `cargo run --release --bin rlcal_sim -- <test>`.
+# "touch ticks a-b" is one run of hitbox contact ticks (gaps up to 3); "rel"
+# is |car velocity - ball velocity| at the start of its first tick; "ball
+# X -> Y (vx vy vz)" the ball's speed before and after it (end of the last
+# contact tick), with the exit heading (degrees from +x in the xy plane) and
+# elevation; "dv/rel" the ball's velocity change over rel. A plain hit gives
+# dv/rel 1.37-1.47 (shotpower_250..2300: 3156 uu/s at 2300); a pinch is
+# anything well above that. "ball peak" is the ball's fastest tick in the
+# test (often mid-contact, before the car takes speed back off it).
+#
+# How RocketSim pinches (the thing to check): the extra hit impulse is added
+# to the ball's velocity after Bullet's solver (Ball.cpp _OnHit,
+# _velocityImpulseCache), so the solver resolves car, ball and surface
+# together without it and the extra impulse alone drives the ball into the
+# surface; the surface returns it next tick at restitution 0.6, the ball
+# meets the car again, and the extra impulse fires again 2 ticks after the
+# first (patch #30's every-other-tick rule: never on consecutive ticks).
+# Car-ball restitution is 0, so a head-on pinch mostly kills the ball. Two
+# extra impulses on one touch ("2 with the extra impulse") is RocketSim's
+# pinch; the game's phys.csv hit_n per tick says how many the game gives.
+#
+# `seg ... until onground | ballbelow Z | balldist D` (new): the segment also
+# ends on the first tick that starts with the car on the ground, the ball
+# below z Z and falling, or the ball's centre within D uu of the car's
+# origin, so the pogo and flip timings follow the real ball. Positions were
+# placed with a small script from the Octane hitbox (120.51 x 86.70 x 38.66,
+# centre 13.88 ahead of and 20.75 above the origin) and the ball radius 91.25.
+
+# ---------------------------------------------------------------- pinch_ground_: the ball squeezed between the car and the floor
+# Ball at rest on the floor at the origin unless noted. Sweeps: vertical speed
+# (nose45_*), contact point (dy), car orientation (nose, wheels, side, roof),
+# dive angle at 2300 (dive*), the ball landing as the car arrives (bounce_*),
+# and a front flip into a rolling ball at four trigger distances (flip_d*). In
+# RocketSim only the slow nose landing (nose45_500, three extra impulses over
+# 5 contact ticks: dv/rel 2.0) beats a plain hit; from 1000 up the more the
+# car presses the ball into the floor, the slower it leaves (dv/rel 1.04 at
+# 1000 to 0.75 at 2000).
+
+# nose 45 deg down, falling straight down at 500 onto a resting ball (nose-top
+#   edge over its centre).
+# RocketSim: hitbox 0-4 (extra impulse on 0-4/2); touch ticks 0-4: 5 contact
+#   ticks, 3 with the extra impulse; rel 500, ball 0 -> 1005 (0 1000 -101),
+#   heading 90 elev -6, dv/rel 2.01; ball peak 1005 after tick 4; ball at the
+#   end (845 uu/s)
+test pinch_ground_nose45_500
+  car 0 -80.76 216.48 rot -45 90 0 vel 0 0 -500
+  ball 0 0 93.15
+  seg 60t
+end
+
+# nose 45 deg down, falling straight down at 1000 onto a resting ball
+#   (nose-top edge over its centre).
+# RocketSim: hitbox 0-5 (extra impulse on 0-4/2); touch ticks 0-5: 6 contact
+#   ticks, 3 with the extra impulse; rel 1000, ball 0 -> 1043 (0 1042 41),
+#   heading 90 elev 2, dv/rel 1.04; ball peak 1085 after tick 4; ball at the
+#   end (938 uu/s)
+test pinch_ground_nose45_1000
+  car 0 -80.76 216.48 rot -45 90 0 vel 0 0 -1000
+  ball 0 0 93.15
+  seg 60t
+end
+
+# nose 45 deg down, falling straight down at 1500 onto a resting ball
+#   (nose-top edge over its centre).
+# RocketSim: hitbox 0-7 (extra impulse on 0-6/2); touch ticks 0-7: 8 contact
+#   ticks, 4 with the extra impulse; rel 1500, ball 0 -> 1356 (0 1355 60),
+#   heading 90 elev 3, dv/rel 0.90; ball peak 1417 after tick 6; ball at the
+#   end (1259 uu/s)
+test pinch_ground_nose45_1500
+  car 0 -80.76 216.48 rot -45 90 0 vel 0 0 -1500
+  ball 0 0 93.15
+  seg 60t
+end
+
+# nose 45 deg down, falling straight down at 2000 onto a resting ball
+#   (nose-top edge over its centre).
+# RocketSim: hitbox 0-6 (extra impulse on 0-6/2); wheels on the ball 4 ticks
+#   (up to 2); touch ticks 0-6: 7 contact ticks, 4 with the extra impulse; rel
+#   2000, ball 0 -> 1492 (0 1488 -112), heading 90 elev -4, dv/rel 0.75; ball
+#   peak 1637 after tick 0; ball at the end (1333 uu/s)
+test pinch_ground_nose45_2000
+  car 0 -80.76 216.48 rot -45 90 0 vel 0 0 -2000
+  ball 0 0 93.15
+  seg 60t
+end
+
+# pinch_ground_nose45_1500 with the car 30 uu short of the ball (contact moves
+#   onto the front face).
+# RocketSim: hitbox 0-1 (extra impulse on 0); touch ticks 0-1: 2 contact
+#   ticks, 1 with the extra impulse; rel 1500, ball 0 -> 1084 (-0 1078 113),
+#   heading 90 elev 6, dv/rel 0.72; ball peak 1200 after tick 0; ball at the
+#   end (996 uu/s)
+test pinch_ground_nose45_1500_dym30
+  car 0 -110.76 216.48 rot -45 90 0 vel 0 0 -1500
+  ball 0 0 93.15
+  seg 60t
+end
+
+# pinch_ground_nose45_1500 with the car 30 uu past the ball (contact moves
+#   back onto the roof edge).
+# RocketSim: hitbox 0-9 (extra impulse on 0-8/2); wheels on the ball 19 ticks
+#   (up to 2); touch ticks 0-9: 10 contact ticks, 5 with the extra impulse;
+#   rel 1500, ball 0 -> 771 (-0 754 -163), heading 90 elev -12, dv/rel 0.51;
+#   ball peak 1215 after tick 0; ball at the end (610 uu/s)
+test pinch_ground_nose45_1500_dyp30
+  car 0 -50.76 216.48 rot -45 90 0 vel 0 0 -1500
+  ball 0 0 93.15
+  seg 60t
+end
+
+# flat, wheels down, falling at 1000 onto the ball (wheel rays first, then the
+#   hitbox bottom).
+# RocketSim: hitbox 1-6 (extra impulse on 1-5/2); wheels on the ball 43 ticks
+#   (up to 4); touch ticks 1-6: 6 contact ticks, 3 with the extra impulse; rel
+#   841, ball 0 -> 35 (-0 23 26), heading 91 elev 49, dv/rel 0.04; ball peak
+#   524 after tick 1; ball at the end (17 uu/s)
+test pinch_ground_wheels_1000
+  car 0 -13.88 190.98 rot 0 90 0 vel 0 0 -1000
+  ball 0 0 93.15
+  seg 60t
+end
+
+# flat, wheels down, falling at 2000 onto the ball (wheel rays first, then the
+#   hitbox bottom).
+# RocketSim: hitbox 1-5 (extra impulse on 1-5/2); wheels on the ball 24 ticks
+#   (up to 4); touch ticks 1-5: 5 contact ticks, 3 with the extra impulse; rel
+#   1671, ball 0 -> 112 (0 66 90), heading 90 elev 54, dv/rel 0.07; ball peak
+#   962 after tick 1; ball at the end (22 uu/s)
+test pinch_ground_wheels_2000
+  car 0 -13.88 190.98 rot 0 90 0 vel 0 0 -2000
+  ball 0 0 93.15
+  seg 60t
+end
+
+# on its side (roll 90), falling at 2000 onto the ball.
+# RocketSim: hitbox 1-4 (extra impulse on 1 3); touch ticks 1-4: 4 contact
+#   ticks, 2 with the extra impulse; rel 2005, ball 0 -> 757 (-736 128 -125),
+#   heading 170 elev -10, dv/rel 0.38; ball peak 1341 after tick 1; ball at
+#   the end (595 uu/s)
+test pinch_ground_side_2000
+  car 20.75 -13.88 235.75 rot 0 90 90 vel 0 0 -2000
+  ball 0 0 93.15
+  seg 60t
+end
+
+# upside down, roof first at 2000 onto the ball.
+# RocketSim: hitbox 1-4 (extra impulse on 1 3); touch ticks 1-4: 4 contact
+#   ticks, 2 with the extra impulse; rel 2005, ball 0 -> 690 (-144 671 -67),
+#   heading 102 elev -6, dv/rel 0.34; ball peak 1157 after tick 1; ball at the
+#   end (548 uu/s)
+test pinch_ground_roof_2000
+  car 0 -13.88 232.48 rot 0 90 180 vel 0 0 -2000
+  ball 0 0 93.15
+  seg 60t
+end
+
+# diving at 2300, 10 deg below horizontal, nose along the flight path, nose
+#   face onto the resting ball (the angle sweep: 10 is nearly a plain hit, 90
+#   would press it straight into the floor).
+# RocketSim: hitbox 8-9 (extra impulse on 8); touch ticks 8-9: 2 contact
+#   ticks, 1 with the extra impulse; rel 2300, ball 0 -> 3100 (-0 3099 82),
+#   heading 90 elev 2, dv/rel 1.35; ball peak 3101 after tick 8; ball at the
+#   end (2981 uu/s)
+test pinch_ground_dive10_2300
+  car 0 -317.47 128.06 rot -10 90 0 vel 0 2265.06 -399.39
+  ball 0 0 93.15
+  seg 60t
+end
+
+# diving at 2300, 30 deg below horizontal, nose along the flight path, nose
+#   face onto the resting ball (the angle sweep: 10 is nearly a plain hit, 90
+#   would press it straight into the floor).
+# RocketSim: hitbox 8-9 (extra impulse on 8); touch ticks 8-9: 2 contact
+#   ticks, 1 with the extra impulse; rel 2300, ball 0 -> 2938 (0 2938 26),
+#   heading 90 elev 1, dv/rel 1.28; ball peak 2938 after tick 8; ball at the
+#   end (2812 uu/s)
+test pinch_ground_dive30_2300
+  car 0 -286.39 234.53 rot -30 90 0 vel 0 1991.86 -1150
+  ball 0 0 93.15
+  seg 60t
+end
+
+# diving at 2300, 50 deg below horizontal, nose along the flight path, nose
+#   face onto the resting ball (the angle sweep: 10 is nearly a plain hit, 90
+#   would press it straight into the floor).
+# RocketSim: hitbox 8-9 (extra impulse on 8); touch ticks 8-9: 2 contact
+#   ticks, 1 with the extra impulse; rel 2300, ball 0 -> 2341 (-0 2339 87),
+#   heading 90 elev 2, dv/rel 1.02; ball peak 2427 after tick 8; ball at the
+#   end (2235 uu/s)
+test pinch_ground_dive50_2300
+  car 0 -220.76 323.96 rot -50 90 0 vel 0 1478.41 -1761.9
+  ball 0 0 93.15
+  seg 60t
+end
+
+# diving at 2300, 70 deg below horizontal, nose along the flight path, nose
+#   face onto the resting ball (the angle sweep: 10 is nearly a plain hit, 90
+#   would press it straight into the floor).
+# RocketSim: hitbox 8-13 (extra impulse on 8-12/2); touch ticks 8-13: 6
+#   contact ticks, 3 with the extra impulse; rel 2300, ball 0 -> 1692 (0 1691
+#   -68), heading 90 elev -2, dv/rel 0.74; ball peak 2247 after tick 8; ball
+#   at the end (1558 uu/s)
+test pinch_ground_dive70_2300
+  car 0 -128.51 385.55 rot -70 90 0 vel 0 786.65 -2161.29
+  ball 0 0 93.15
+  seg 60t
+end
+
+# driving at 1400 into a ball falling at 400 that lands on the floor as the
+#   nose reaches it.
+# RocketSim: hitbox 11-12 (extra impulse on 11); touch ticks 11-12: 2 contact
+#   ticks, 1 with the extra impulse; rel 1479, ball 458 -> 2003 (-0 1979 310),
+#   heading 90 elev 9, dv/rel 1.44; ball peak 2004 after tick 11; ball at the
+#   end (1955 uu/s)
+test pinch_ground_bounce_1400
+  car 0 -280.38 17 rot 0 90 0 vel 0 1400 0
+  ball 0 0 136.4 vel 0 0 -400
+  seg 60t throttle 1
+end
+
+# driving at 2200 into a ball falling at 400 that lands on the floor as the
+#   nose reaches it.
+# RocketSim: hitbox 11-12 (extra impulse on 11); touch ticks 11-12: 2 contact
+#   ticks, 1 with the extra impulse; rel 2324, ball 458 -> 3066 (-0 3001 628),
+#   heading 90 elev 12, dv/rel 1.37; ball peak 3068 after tick 11; ball at the
+#   end (2987 uu/s)
+test pinch_ground_bounce_2200
+  car 0 -360.38 17 rot 0 90 0 vel 0 2200 0
+  ball 0 0 136.4 vel 0 0 -400
+  seg 60t throttle 1 boost
+end
+
+# driving at 1400 at a ball rolling toward the car at 1000: tap jump when the
+#   ball is 500 uu from the car, front flip 8 ticks later (wheels off the
+#   floor); the nose comes down on the ball (flip into a rolling ball).
+# RocketSim: hitbox 57-58 (extra impulse on 57); air jump: 49 flip; touch
+#   ticks 57-58: 2 contact ticks, 1 with the extra impulse; rel 2779, ball 878
+#   -> 2554 (0 2398 879), heading 90 elev 20, dv/rel 1.22; ball peak 2557
+#   after tick 57; ball at the end (2404 uu/s)
+test pinch_ground_flip_d500
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  ball 0 300 93.15 vel 0 -1000 0
+  seg 90t throttle 1 until balldist 500
+  seg 1t throttle 1 jump
+  seg 7t
+  seg 1t jump pitch -1
+  seg 80t pitch -1
+end
+
+# driving at 1400 at a ball rolling toward the car at 1000: tap jump when the
+#   ball is 600 uu from the car, front flip 8 ticks later (wheels off the
+#   floor); the nose comes down on the ball (flip into a rolling ball).
+# RocketSim: hitbox 56-57 (extra impulse on 56); air jump: 44 flip; touch
+#   ticks 56-57: 2 contact ticks, 1 with the extra impulse; rel 2779, ball 880
+#   -> 2126 (0 1985 760), heading 90 elev 21, dv/rel 1.07; ball peak 2128
+#   after tick 56; ball at the end (1989 uu/s)
+test pinch_ground_flip_d600
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  ball 0 300 93.15 vel 0 -1000 0
+  seg 90t throttle 1 until balldist 600
+  seg 1t throttle 1 jump
+  seg 7t
+  seg 1t jump pitch -1
+  seg 80t pitch -1
+end
+
+# driving at 1400 at a ball rolling toward the car at 1000: tap jump when the
+#   ball is 700 uu from the car, front flip 8 ticks later (wheels off the
+#   floor); the nose comes down on the ball (flip into a rolling ball).
+# RocketSim: hitbox 56-57 (extra impulse on 56); air jump: 39 flip; touch
+#   ticks 56-57: 2 contact ticks, 1 with the extra impulse; rel 2777, ball 880
+#   -> 1908 (0 1780 688), heading 90 elev 21, dv/rel 0.99; ball peak 1910
+#   after tick 56; ball at the end (1785 uu/s)
+test pinch_ground_flip_d700
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  ball 0 300 93.15 vel 0 -1000 0
+  seg 90t throttle 1 until balldist 700
+  seg 1t throttle 1 jump
+  seg 7t
+  seg 1t jump pitch -1
+  seg 80t pitch -1
+end
+
+# driving at 1400 at a ball rolling toward the car at 1000: tap jump when the
+#   ball is 800 uu from the car, front flip 8 ticks later (wheels off the
+#   floor); the nose comes down on the ball (flip into a rolling ball).
+# RocketSim: hitbox 56-57 (extra impulse on 56); air jump: 34 flip; touch
+#   ticks 56-57: 2 contact ticks, 1 with the extra impulse; rel 2743, ball 880
+#   -> 2630 (-4 2532 711), heading 90 elev 16, dv/rel 1.27; ball peak 2632
+#   after tick 56; ball at the end (2526 uu/s)
+test pinch_ground_flip_d800
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  ball 0 300 93.15 vel 0 -1000 0
+  seg 90t throttle 1 until balldist 800
+  seg 1t throttle 1 jump
+  seg 7t
+  seg 1t jump pitch -1
+  seg 80t pitch -1
+end
+
+
+# ---------------------------------------------------------------- pinch_wall_: side wall, its foot, the back wall and the corner
+# Ball touching the side wall (x 4003.75, z 500) unless noted; the car flies
+# level at hitbox height with its nose along its velocity. air*_2300 sweep the
+# angle off the wall normal (0 head-on to 80 glancing), air50_* the speed at
+# the angle RocketSim pinches hardest. Then the foot of the wall (base_*: ball
+# at (3928, 0, 121) on the curve), down the wall onto it (down_*), along the
+# wall (along_*, no pinch expected), a kuxir off the wall (kuxir_d*), the back
+# wall and the 45 deg corner.
+
+# flying level at 1000, heading 50 deg off the wall normal, nose face into a
+#   ball touching the side wall at z 500 (the angle RocketSim pinches
+#   hardest).
+# RocketSim: hitbox 12-15 (extra impulse on 12 14); touch ticks 12-15: 4
+#   contact ticks, 2 with the extra impulse; rel 1000, ball 65 -> 1727 (92
+#   1722 96), heading 87 elev 3, dv/rel 1.73; ball peak 1728 after tick 14;
+#   ball at the end (1658 uu/s)
+test pinch_wall_air50_1000
+  car 3833.17 -203.29 479.25 rot 0 50 0 vel 642.79 766.04 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# flying level at 1500, heading 50 deg off the wall normal, nose face into a
+#   ball touching the side wall at z 500 (the angle RocketSim pinches
+#   hardest).
+# RocketSim: hitbox 12-15 (extra impulse on 12 14); touch ticks 12-15: 4
+#   contact ticks, 2 with the extra impulse; rel 1500, ball 65 -> 2555 (86
+#   2545 217), heading 88 elev 5, dv/rel 1.71; ball peak 2557 after tick 14;
+#   ball at the end (2468 uu/s)
+test pinch_wall_air50_1500
+  car 3801.03 -241.59 479.25 rot 0 50 0 vel 964.18 1149.07 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# flying level at 2000, heading 50 deg off the wall normal, nose face into a
+#   ball touching the side wall at z 500 (the angle RocketSim pinches
+#   hardest).
+# RocketSim: hitbox 12-15 (extra impulse on 12 14); touch ticks 12-15: 4
+#   contact ticks, 2 with the extra impulse; rel 2000, ball 65 -> 3356 (48
+#   3346 249), heading 89 elev 4, dv/rel 1.68; ball peak 3357 after tick 14;
+#   ball at the end (3281 uu/s)
+test pinch_wall_air50_2000
+  car 3768.89 -279.9 479.25 rot 0 50 0 vel 1285.58 1532.09 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# flying level at 2300, heading 50 deg off the wall normal, nose face into a
+#   ball touching the side wall at z 500 (the angle RocketSim pinches
+#   hardest).
+# RocketSim: hitbox 12-14 (extra impulse on 12 14); touch ticks 12-14: 3
+#   contact ticks, 2 with the extra impulse; rel 2299, ball 65 -> 3735 (30
+#   3721 324), heading 90 elev 5, dv/rel 1.63; ball peak 3735 after tick 14;
+#   ball at the end (3661 uu/s)
+test pinch_wall_air50_2300
+  car 3749.6 -302.88 479.25 rot 0 50 0 vel 1478.41 1761.9 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# pinch_wall_air50_2300 at 0 deg off the normal (head-on).
+# RocketSim: hitbox 12-15 (extra impulse on 12 14); touch ticks 12-15: 4
+#   contact ticks, 2 with the extra impulse; rel 2299, ball 65 -> 755 (255
+#   -219 676), heading -41 elev 64, dv/rel 0.35; ball peak 1419 after tick 12;
+#   ball at the end (369 uu/s)
+test pinch_wall_air0_2300
+  car 3608.37 0 479.25 rot 0 0 0 vel 2300 0 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# pinch_wall_air50_2300 at 20 deg off the normal.
+# RocketSim: hitbox 12-15 (extra impulse on 12 14); touch ticks 12-15: 4
+#   contact ticks, 2 with the extra impulse; rel 2299, ball 65 -> 1423 (427
+#   1283 443), heading 72 elev 18, dv/rel 0.63; ball peak 3013 after tick 12;
+#   ball at the end (1098 uu/s)
+test pinch_wall_air20_2300
+  car 3632.21 -135.23 479.25 rot 0 20 0 vel 2161.29 786.65 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# pinch_wall_air50_2300 at 30 deg off the normal.
+# RocketSim: hitbox 12-15 (extra impulse on 12 14); touch ticks 12-15: 4
+#   contact ticks, 2 with the extra impulse; rel 2299, ball 65 -> 2189 (505
+#   2124 165), heading 77 elev 4, dv/rel 0.95; ball peak 3240 after tick 12;
+#   ball at the end (1850 uu/s)
+test pinch_wall_air30_2300
+  car 3661.34 -197.69 479.25 rot 0 30 0 vel 1991.86 1150 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# pinch_wall_air50_2300 at 40 deg off the normal.
+# RocketSim: hitbox 12-15 (extra impulse on 12 14); touch ticks 12-15: 4
+#   contact ticks, 2 with the extra impulse; rel 2299, ball 65 -> 3171 (139
+#   3087 712), heading 87 elev 13, dv/rel 1.39; ball peak 3252 after tick 12;
+#   ball at the end (3011 uu/s)
+test pinch_wall_air40_2300
+  car 3700.87 -254.15 479.25 rot 0 40 0 vel 1761.9 1478.41 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# pinch_wall_air50_2300 at 60 deg off the normal.
+# RocketSim: hitbox 12-13 (extra impulse on 12); touch ticks 12-13: 2 contact
+#   ticks, 1 with the extra impulse; rel 2299, ball 65 -> 2781 (-378 2755 20),
+#   heading 98 elev 0, dv/rel 1.21; ball peak 3172 after tick 12; ball at the
+#   end (2757 uu/s)
+test pinch_wall_air60_2300
+  car 3806.06 -342.41 479.25 rot 0 60 0 vel 1150 1991.86 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# pinch_wall_air50_2300 at 80 deg off the normal.
+# RocketSim: hitbox 12-13 (extra impulse on 12); touch ticks 12-13: 2 contact
+#   ticks, 1 with the extra impulse; rel 2299, ball 65 -> 3021 (-131 3018 14),
+#   heading 92 elev 0, dv/rel 1.31; ball peak 3149 after tick 12; ball at the
+#   end (2994 uu/s)
+test pinch_wall_air80_2300
+  car 3935.1 -389.37 479.25 rot 0 80 0 vel 399.39 2265.06 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# pinch_wall_air50_2300 with the ball 30 uu below the hitbox centre.
+# RocketSim: hitbox 12-14 (extra impulse on 12 14); touch ticks 12-14: 3
+#   contact ticks, 2 with the extra impulse; rel 2299, ball 65 -> 3913 (10
+#   3909 -196), heading 90 elev -3, dv/rel 1.70; ball peak 3913 after tick 14;
+#   ball at the end (3888 uu/s)
+test pinch_wall_air50_2300_dzm30
+  car 3749.6 -302.88 509.25 rot 0 50 0 vel 1478.41 1761.9 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# pinch_wall_air50_2300 with the ball 30 uu above the hitbox centre.
+# RocketSim: hitbox 12-14 (extra impulse on 12 14); touch ticks 12-14: 3
+#   contact ticks, 2 with the extra impulse; rel 2299, ball 65 -> 3633 (17
+#   3585 584), heading 90 elev 9, dv/rel 1.58; ball peak 3633 after tick 14;
+#   ball at the end (3559 uu/s)
+test pinch_wall_air50_2300_dzp30
+  car 3749.6 -302.88 449.25 rot 0 50 0 vel 1478.41 1761.9 0
+  ball 4003.75 0 500
+  seg 60t
+end
+
+# driving on the floor at 1400 into a ball sitting on the foot of the
+#   side-wall curve (3928, 0, 121).
+# RocketSim: hitbox 14-15 (extra impulse on 14); touch ticks 14-15: 2 contact
+#   ticks, 1 with the extra impulse; rel 1430, ball 31 -> 1460 (929 -0 1127),
+#   heading -0 elev 51, dv/rel 1.04; ball peak 1761 after tick 14; ball at the
+#   end (868 uu/s)
+test pinch_wall_base_1400
+  car 3622.62 0 17 rot 0 0 0 vel 1400 0 0
+  ball 3928 0 121
+  seg 60t throttle 1
+end
+
+# driving on the floor at 2200 into a ball sitting on the foot of the
+#   side-wall curve (3928, 0, 121).
+# RocketSim: hitbox 13-14 (extra impulse on 13); touch ticks 13-14: 2 contact
+#   ticks, 1 with the extra impulse; rel 2317, ball 28 -> 2414 (1747 -0 1666),
+#   heading -0 elev 44, dv/rel 1.05; ball peak 2758 after tick 13; ball at the
+#   end (1488 uu/s)
+test pinch_wall_base_2200
+  car 3542.62 0 17 rot 0 0 0 vel 2200 0 0
+  ball 3928 0 121
+  seg 60t throttle 1 boost
+end
+
+# driving on the floor at 2200, 45 deg off the wall normal, into a ball
+#   sitting on the foot of the side-wall curve (3928, 0, 121).
+# RocketSim: hitbox 13-14 (extra impulse on 13); touch ticks 13-14: 2 contact
+#   ticks, 1 with the extra impulse; rel 2308, ball 28 -> 2816 (1773 1840
+#   1183), heading 46 elev 25, dv/rel 1.23; ball peak 2819 after tick 13; ball
+#   at the end (1938 uu/s)
+test pinch_wall_base_2200_yaw45
+  car 3655.5 -272.5 17 rot 0 45 0 vel 1555.63 1555.63 0
+  ball 3928 0 121
+  seg 60t throttle 1 boost
+end
+
+# driving straight down the side wall, nose first, at 1000 into a ball on the
+#   foot of the curve (wall-floor pinch).
+# RocketSim: hitbox 27-28 (extra impulse on 27); touch ticks 27-28: 2 contact
+#   ticks, 1 with the extra impulse; rel 1170, ball 51 -> 1372 (-1323 0 -363),
+#   heading 180 elev -15, dv/rel 1.13; ball peak 1379 after tick 34; ball at
+#   the end (1161 uu/s)
+test pinch_wall_down_1000
+  car 4079 0 448.53 rot -90 180 0 vel 0 0 -1000
+  ball 3928 0 121
+  seg 60t throttle 1
+end
+
+# driving straight down the side wall, nose first, at 1800 into a ball on the
+#   foot of the curve (wall-floor pinch).
+# RocketSim: hitbox 19 (extra impulse on 19); touch ticks 19-19: 1 contact
+#   ticks, 1 with the extra impulse; rel 1842, ball 37 -> 1950 (-1863 -0
+#   -575), heading -180 elev -17, dv/rel 1.04; ball peak 1954 after tick 23;
+#   ball at the end (1631 uu/s)
+test pinch_wall_down_1800
+  car 4079 0 488.53 rot -90 180 0 vel 0 0 -1800
+  ball 3928 0 121
+  seg 60t throttle 1
+end
+
+# driving along the side wall at 1000 (z 500) into a ball touching the wall
+#   ahead, its centre 20 uu above the nose line.
+# RocketSim: hitbox 11-12 (extra impulse on 11); touch ticks 11-12: 2 contact
+#   ticks, 1 with the extra impulse; rel 1046, ball 60 -> 1344 (-592 1206 9),
+#   heading 116 elev 0, dv/rel 1.29; ball peak 1350 after tick 60; ball at the
+#   end (1350 uu/s)
+test pinch_wall_along_1000
+  car 4079 -248.71 500 rot 0 90 90 vel 0 1000 0
+  ball 4003.75 0 540.75
+  seg 60t throttle 1
+end
+
+# driving along the side wall at 1800 (z 500) into a ball touching the wall
+#   ahead, its centre 20 uu above the nose line.
+# RocketSim: hitbox 11-12 (extra impulse on 11); touch ticks 11-12: 2 contact
+#   ticks, 1 with the extra impulse; rel 1800, ball 60 -> 2223 (-996 1987 54),
+#   heading 117 elev 1, dv/rel 1.24; ball peak 2224 after tick 11; ball at the
+#   end (2204 uu/s)
+test pinch_wall_along_1800
+  car 4079 -315.38 500 rot 0 90 90 vel 0 1800 0
+  ball 4003.75 0 540.75
+  seg 60t throttle 1
+end
+
+# kuxir: on the side wall at 1500 (z 450), ball rolling along the wall toward
+#   the car at 700; jump (6 ticks) when the ball is 500 uu away, front flip 14
+#   ticks later so the nose swings back toward the wall.
+# RocketSim: hitbox 68-69 (extra impulse on 68); air jump: 70 flip; touch
+#   ticks 68-69: 2 contact ticks, 1 with the extra impulse; rel 2229, ball 779
+#   -> 2228 (-439 2156 -354), heading 101 elev -9, dv/rel 1.29; ball peak 2269
+#   after tick 130; ball at the end (2269 uu/s)
+test pinch_wall_kuxir_d500
+  car 4079 -1600 450 rot 0 90 90 vel 0 1500 0
+  ball 4003.75 -200 520 vel 0 -700 0
+  seg 180t throttle 1 until balldist 500
+  seg 6t throttle 1 jump
+  seg 14t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# kuxir: on the side wall at 1500 (z 450), ball rolling along the wall toward
+#   the car at 700; jump (6 ticks) when the ball is 700 uu away, front flip 14
+#   ticks later so the nose swings back toward the wall.
+# RocketSim: hitbox 66-67 (extra impulse on 66); air jump: 59 flip; touch
+#   ticks 66-67: 2 contact ticks, 1 with the extra impulse; rel 2716, ball 774
+#   -> 2998 (-286 2958 -396), heading 96 elev -8, dv/rel 1.35; ball peak 3008
+#   after tick 119; ball at the end (3008 uu/s)
+test pinch_wall_kuxir_d700
+  car 4079 -1600 450 rot 0 90 90 vel 0 1500 0
+  ball 4003.75 -200 520 vel 0 -700 0
+  seg 180t throttle 1 until balldist 700
+  seg 6t throttle 1 jump
+  seg 14t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# kuxir: on the side wall at 1500 (z 450), ball rolling along the wall toward
+#   the car at 700; jump (6 ticks) when the ball is 900 uu away, front flip 14
+#   ticks later so the nose swings back toward the wall.
+# RocketSim: hitbox 64-65 (extra impulse on 64); air jump: 48 flip; touch
+#   ticks 64-65: 2 contact ticks, 1 with the extra impulse; rel 2713, ball 770
+#   -> 2468 (-162 2451 -242), heading 94 elev -6, dv/rel 1.16; ball peak 2475
+#   after tick 108; ball at the end (2474 uu/s)
+test pinch_wall_kuxir_d900
+  car 4079 -1600 450 rot 0 90 90 vel 0 1500 0
+  ball 4003.75 -200 520 vel 0 -700 0
+  seg 180t throttle 1 until balldist 900
+  seg 6t throttle 1 jump
+  seg 14t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# the back wall (x 2000, z 500), flying at 2300, 0 deg off its normal.
+# RocketSim: hitbox 12-15 (extra impulse on 12 14); touch ticks 12-15: 4
+#   contact ticks, 2 with the extra impulse; rel 2299, ball 65 -> 277 (-1 29
+#   276), heading 93 elev 84, dv/rel 0.15; ball peak 1457 after tick 12; ball
+#   at the end (22 uu/s)
+test pinch_wall_back0_2300
+  car 2000 4632.37 479.25 rot 0 90 0 vel 0 2300 0
+  ball 2000 5027.75 500
+  seg 60t
+end
+
+# the back wall (x 2000, z 500), flying at 2300, 50 deg off its normal.
+# RocketSim: hitbox 12-14 (extra impulse on 12 14); touch ticks 12-14: 3
+#   contact ticks, 2 with the extra impulse; rel 2299, ball 65 -> 3804 (3786
+#   26 371), heading 0 elev 6, dv/rel 1.66; ball peak 3804 after tick 14; ball
+#   at the end (2796 uu/s)
+test pinch_wall_back50_2300
+  car 1697.12 4773.6 479.25 rot 0 40 0 vel 1761.9 1478.41 0
+  ball 2000 5027.75 500
+  seg 60t
+end
+
+# the 45 deg corner wall (ball at (3477, 4477, 500)), flying at 2300, 0 deg
+#   off its normal.
+# RocketSim: hitbox 12-15 (extra impulse on 12 14); touch ticks 12-15: 4
+#   contact ticks, 2 with the extra impulse; rel 2299, ball 65 -> 759 (307 5
+#   695), heading 1 elev 66, dv/rel 0.36; ball peak 1425 after tick 12; ball
+#   at the end (392 uu/s)
+test pinch_wall_corner0_2300
+  car 3197.72 4197.72 479.25 rot 0 45 0 vel 1626.35 1626.35 0
+  ball 3477.3 4477.3 500
+  seg 60t
+end
+
+# the 45 deg corner wall (ball at (3477, 4477, 500)), flying at 2300, 50 deg
+#   off its normal.
+# RocketSim: hitbox 12-13 (extra impulse on 12); touch ticks 12-13: 2 contact
+#   ticks, 1 with the extra impulse; rel 2299, ball 65 -> 2859 (1689 -2288
+#   294), heading -54 elev 6, dv/rel 1.25; ball peak 3300 after tick 12; ball
+#   at the end (2069 uu/s)
+test pinch_wall_corner50_2300
+  car 3083.42 4511.76 479.25 rot 0 -5 0 vel 2291.25 -200.46 0
+  ball 3477.3 4477.3 500
+  seg 60t
+end
+
+
+# ---------------------------------------------------------------- pinch_ceiling_: the ceiling and the side wall-ceiling junction
+# Ceiling at z 2044. The ball is given just enough upward speed to touch the
+# ceiling as the car arrives (its apex on the contact tick), since a ball
+# placed against it falls away. RocketSim's car falls off the ceiling by tick
+# 27 (ceiling_rest_throttle), so the on-ceiling tests touch within 20 ticks of
+# go.
+
+# flying straight up nose first at 1000 into a ball rising to touch the
+#   ceiling as the car arrives.
+# RocketSim: hitbox 8-11 (extra impulse on 8 10); touch ticks 8-11: 4 contact
+#   ticks, 2 with the extra impulse; rel 951, ball 5 -> 669 (13 -667 52),
+#   heading -89 elev 4, dv/rel 0.70; ball peak 1343 after tick 8; ball at the
+#   end (691 uu/s)
+test pinch_ceiling_nose90_1000
+  car 0 20.75 1719.7 rot 90 90 0 vel 0 0 1000
+  ball 0 0 1949.92 vel 0 0 48.75
+  seg 60t
+end
+
+# flying straight up nose first at 2000 into a ball rising to touch the
+#   ceiling as the car arrives.
+# RocketSim: hitbox 8-11 (extra impulse on 8 10); touch ticks 8-11: 4 contact
+#   ticks, 2 with the extra impulse; rel 1951, ball 5 -> 1299 (47 -1296 -76),
+#   heading -88 elev -3, dv/rel 0.67; ball peak 2651 after tick 8; ball at the
+#   end (1325 uu/s)
+test pinch_ceiling_nose90_2000
+  car 0 20.75 1653.04 rot 90 90 0 vel 0 0 2000
+  ball 0 0 1949.92 vel 0 0 48.75
+  seg 60t
+end
+
+# flying straight up roof first (level car) at 2000.
+# RocketSim: hitbox 8-11 (extra impulse on 8 10); touch ticks 8-11: 4 contact
+#   ticks, 2 with the extra impulse; rel 1951, ball 5 -> 611 (0 573 -212),
+#   heading 90 elev -20, dv/rel 0.31; ball peak 2742 after tick 8; ball at the
+#   end (737 uu/s)
+test pinch_ceiling_roof_2000
+  car 0 -13.88 1687.09 rot 0 90 0 vel 0 0 2000
+  ball 0 0 1949.92 vel 0 0 48.75
+  seg 60t
+end
+
+# rising at 2300, 20 deg above horizontal, nose along the path, into the ball
+#   at the ceiling (the angle sweep).
+# RocketSim: hitbox 8-10 (extra impulse on 8 10); touch ticks 8-10: 3 contact
+#   ticks, 2 with the extra impulse; rel 2284, ball 5 -> 3337 (0 3302 -485),
+#   heading 90 elev -8, dv/rel 1.46; ball peak 3345 after tick 60; ball at the
+#   end (3345 uu/s)
+test pinch_ceiling_rise20_2300
+  car 0 -292.4 1823.24 rot 20 90 0 vel 0 2161.29 786.65
+  ball 0 0 1949.92 vel 0 0 48.75
+  seg 60t
+end
+
+# rising at 2300, 40 deg above horizontal, nose along the path, into the ball
+#   at the ceiling (the angle sweep).
+# RocketSim: hitbox 8-11 (extra impulse on 8 10); touch ticks 8-11: 4 contact
+#   ticks, 2 with the extra impulse; rel 2269, ball 5 -> 2747 (-0 2697 -524),
+#   heading 90 elev -11, dv/rel 1.21; ball peak 3011 after tick 8; ball at the
+#   end (2775 uu/s)
+test pinch_ceiling_rise40_2300
+  car 0 -230.81 1730.99 rot 40 90 0 vel 0 1761.9 1478.41
+  ball 0 0 1949.92 vel 0 0 48.75
+  seg 60t
+end
+
+# rising at 2300, 60 deg above horizontal, nose along the path, into the ball
+#   at the ceiling (the angle sweep).
+# RocketSim: hitbox 8-11 (extra impulse on 8 10); touch ticks 8-11: 4 contact
+#   ticks, 2 with the extra impulse; rel 2258, ball 5 -> 1215 (-0 1160 -362),
+#   heading 90 elev -17, dv/rel 0.54; ball peak 2992 after tick 8; ball at the
+#   end (1302 uu/s)
+test pinch_ceiling_rise60_2300
+  car 0 -141.38 1665.36 rot 60 90 0 vel 0 1150 1991.86
+  ball 0 0 1949.92 vel 0 0 48.75
+  seg 60t
+end
+
+# driving upside down on the ceiling at 1000 into a ball touching the ceiling
+#   ahead (the edge meets it below its centre).
+# RocketSim: hitbox 11-12 (extra impulse on 11); touch ticks 11-12: 2 contact
+#   ticks, 1 with the extra impulse; rel 1046, ball 0 -> 1482 (0 1420 -427),
+#   heading 90 elev -17, dv/rel 1.42; ball peak 1559 after tick 60; ball at
+#   the end (1558 uu/s)
+test pinch_ceiling_drive_1000
+  car 0 -248.71 2026 rot 0 90 180 vel 0 1000 0
+  ball 0 0 1949.02 vel 0 0 59.58
+  seg 60t throttle 1
+end
+
+# driving upside down on the ceiling at 1800 into a ball touching the ceiling
+#   ahead (the edge meets it below its centre).
+# RocketSim: hitbox 11-12 (extra impulse on 11); touch ticks 11-12: 2 contact
+#   ticks, 1 with the extra impulse; rel 1800, ball 0 -> 2455 (0 2347 -720),
+#   heading 90 elev -17, dv/rel 1.36; ball peak 2513 after tick 60; ball at
+#   the end (2513 uu/s)
+test pinch_ceiling_drive_1800
+  car 0 -315.38 2026 rot 0 90 180 vel 0 1800 0
+  ball 0 0 1949.02 vel 0 0 59.58
+  seg 60t throttle 1
+end
+
+# on the ceiling at 1200, jump down (3 ticks) and front flip 3 ticks later:
+#   the nose swings up toward the ceiling onto a ball 250 uu ahead, rising to
+#   touch the ceiling ~tick 18 (a ceiling kuxir; RocketSim's car falls off the
+#   ceiling by tick 27).
+# RocketSim: hitbox 9-10 (extra impulse on 9); air jump: 9 flip; touch ticks
+#   9-10: 2 contact ticks, 1 with the extra impulse; rel 1280, ball 49 -> 2255
+#   (0 2192 -527), heading 90 elev -14, dv/rel 1.77; ball peak 2316 after tick
+#   69; ball at the end (2315 uu/s)
+test pinch_ceiling_flip_d250
+  car 0 -250 2026 rot 0 90 180 vel 0 1200 0
+  ball 0 0 1944.44 vel 0 0 97.5
+  seg 2t throttle 1
+  seg 3t throttle 1 jump
+  seg 3t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# on the ceiling at 1200, jump down (3 ticks) and front flip 3 ticks later:
+#   the nose swings up toward the ceiling onto a ball 320 uu ahead, rising to
+#   touch the ceiling ~tick 18 (a ceiling kuxir; RocketSim's car falls off the
+#   ceiling by tick 27).
+# RocketSim: hitbox 14-15 (extra impulse on 14); air jump: 9 flip; touch ticks
+#   14-15: 2 contact ticks, 1 with the extra impulse; rel 1761, ball 21 ->
+#   2540 (0 2488 -509), heading 90 elev -12, dv/rel 1.44; ball peak 2579 after
+#   tick 69; ball at the end (2579 uu/s)
+test pinch_ceiling_flip_d320
+  car 0 -320 2026 rot 0 90 180 vel 0 1200 0
+  ball 0 0 1944.44 vel 0 0 97.5
+  seg 2t throttle 1
+  seg 3t throttle 1 jump
+  seg 3t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# on the ceiling at 1200, jump down (3 ticks) and front flip 3 ticks later:
+#   the nose swings up toward the ceiling onto a ball 400 uu ahead, rising to
+#   touch the ceiling ~tick 18 (a ceiling kuxir; RocketSim's car falls off the
+#   ceiling by tick 27).
+# RocketSim: hitbox 19-20 (extra impulse on 19); air jump: 9 flip; touch ticks
+#   19-20: 2 contact ticks, 1 with the extra impulse; rel 1761, ball 6 -> 2316
+#   (0 2266 -479), heading 90 elev -12, dv/rel 1.31; ball peak 2356 after tick
+#   69; ball at the end (2356 uu/s)
+test pinch_ceiling_flip_d400
+  car 0 -400 2026 rot 0 90 180 vel 0 1200 0
+  ball 0 0 1944.44 vel 0 0 97.5
+  seg 2t throttle 1
+  seg 3t throttle 1 jump
+  seg 3t
+  seg 1t jump pitch -1
+  seg 60t pitch -1
+end
+
+# ball in the side wall-ceiling junction (3916, 0, 1794), car flying up and
+#   out at 45 deg (pitch 45, toward +x) at 2000, straight into it.
+# RocketSim: hitbox 8-11 (extra impulse on 8 10); touch ticks 8-11: 4 contact
+#   ticks, 2 with the extra impulse; rel 2000, ball 43 -> 148 (-76 -0 127),
+#   heading -180 elev 59, dv/rel 0.09; ball peak 1048 after tick 8; ball at
+#   the end (157 uu/s)
+test pinch_ceiling_junction45_2000
+  car 3719.45 0 1568.11 rot 45 0 0 vel 1414.21 0 1414.21
+  ball 3916 0 1794
+  seg 60t
+end
+
+# ball in the side wall-ceiling junction (3916, 0, 1794), car rising nearly
+#   vertically at 2000 beside the wall (pitch 75).
+# RocketSim: hitbox 8-11 (extra impulse on 8 10); touch ticks 8-11: 4 contact
+#   ticks, 2 with the extra impulse; rel 2000, ball 43 -> 1207 (-652 -5 1016),
+#   heading -180 elev 57, dv/rel 0.62; ball peak 1803 after tick 8; ball at
+#   the end (802 uu/s)
+test pinch_ceiling_junction_up_2000
+  car 3858.73 0 1500.09 rot 75 0 0 vel 517.64 0 1931.85
+  ball 3916 0 1794
+  seg 60t
+end
+
+
+# ---------------------------------------------------------------- pinch_post_: the goal frame
+# The orange goal (y 5120, post line x 892.755, bar line z 642.775); compare
+# the post_* ball-only tests above.
+
+# ball on the floor at the goal line against the orange post, on the rounded
+#   edge, 30 uu inside the post line (x 863); driving +y at 1400 into it.
+# RocketSim: hitbox 13-16 (extra impulse on 13 15); touch ticks 13-16: 4
+#   contact ticks, 2 with the extra impulse; rel 1410, ball 3 -> 2138 (-1099
+#   1244 1349), heading 131 elev 39, dv/rel 1.52; ball peak 2142 after tick
+#   15; ball at the end (1401 uu/s)
+test pinch_post_ground_x863_1400
+  car 862.76 4722.37 17 rot 0 90 0 vel 0 1400 0
+  ball 862.76 5027.75 93.15
+  seg 60t throttle 1
+end
+
+# ball on the floor at the goal line against the orange post, on the rounded
+#   edge, 30 uu inside the post line (x 863); driving +y at 2200 into it.
+# RocketSim: hitbox 13-14 (extra impulse on 13); touch ticks 13-14: 2 contact
+#   ticks, 1 with the extra impulse; rel 2298, ball 3 -> 2107 (-745 957 1723),
+#   heading 128 elev 55, dv/rel 0.92; ball peak 3010 after tick 13; ball at
+#   the end (1211 uu/s)
+test pinch_post_ground_x863_2200
+  car 862.76 4642.37 17 rot 0 90 0 vel 0 2200 0
+  ball 862.76 5027.75 93.15
+  seg 60t throttle 1 boost
+end
+
+# ball on the floor at the goal line against the orange post, 60 uu inside the
+#   post line (x 833); driving +y at 2200 into it.
+# RocketSim: hitbox 13-14 16 (extra impulse on 13 16); touch ticks 13-16: 3
+#   contact ticks, 2 with the extra impulse; rel 2295, ball 0 -> 2998 (-1408
+#   2314 1285), heading 121 elev 25, dv/rel 1.31; ball peak 3010 after tick
+#   13; ball at the end (2035 uu/s)
+test pinch_post_ground_x833_2200
+  car 832.76 4642.37 17 rot 0 90 0 vel 0 2200 0
+  ball 832.76 5027.75 93.15
+  seg 60t throttle 1 boost
+end
+
+# ball on the floor at the goal line against the orange post, 30 uu outside
+#   (the back wall beside the post) (x 923); driving +y at 2200 into it.
+# RocketSim: hitbox 13-14 (extra impulse on 13); touch ticks 13-14: 2 contact
+#   ticks, 1 with the extra impulse; rel 2317, ball 27 -> 2063 (-547 553
+#   1911), heading 135 elev 68, dv/rel 0.90; ball peak 2988 after tick 13;
+#   ball at the end (1564 uu/s)
+test pinch_post_ground_x923_2200
+  car 922.76 4642.37 17 rot 0 90 0 vel 0 2200 0
+  ball 922.76 5027.75 93.15
+  seg 60t throttle 1 boost
+end
+
+# flying level +y at 2000 into a ball at the crossbar, centre on the crossbar
+#   line (meets the flat back wall above).
+# RocketSim: hitbox 12-15 (extra impulse on 12 14); touch ticks 12-15: 4
+#   contact ticks, 2 with the extra impulse; rel 2000, ball 65 -> 981 (239 473
+#   -825), heading 63 elev -57, dv/rel 0.46; ball peak 1272 after tick 13;
+#   ball at the end (1115 uu/s)
+test pinch_post_bar_z643_2000
+  car 0 4662.37 622.03 rot 0 90 0 vel 0 2000 0
+  ball 0 5027.75 642.78
+  seg 60t
+end
+
+# flying level +y at 2000 into a ball at the crossbar, 45 uu below the bar
+#   line (its rounded edge).
+# RocketSim: hitbox 12-13 15-16 (extra impulse on 12 15); touch ticks 12-16: 4
+#   contact ticks, 2 with the extra impulse; rel 2000, ball 65 -> 2960 (7 2620
+#   -1377), heading 90 elev -28, dv/rel 1.46; ball peak 3024 after tick 50;
+#   ball at the end (1902 uu/s)
+test pinch_post_bar_z598_2000
+  car 0 4662.37 577.03 rot 0 90 0 vel 0 2000 0
+  ball 0 5027.75 597.78
+  seg 60t
+end
+
+# flying level +y at 2000 into a ball at the crossbar, 90 uu below (under the
+#   bar, inside the mouth).
+# RocketSim: hitbox 12-13 (extra impulse on 12); touch ticks 12-13: 2 contact
+#   ticks, 1 with the extra impulse; rel 2000, ball 65 -> 2781 (11 2780 72),
+#   heading 90 elev 1, dv/rel 1.39; ball peak 2782 after tick 12; ball at the
+#   end (1884 uu/s)
+test pinch_post_bar_z553_2000
+  car 0 4662.37 532.03 rot 0 90 0 vel 0 2000 0
+  ball 0 5027.75 552.78
+  seg 60t
+end
+
+# inside the goal: ball against the goal roof behind the bar, car flying up
+#   roof first at 1500.
+# RocketSim: hitbox 8-11 (extra impulse on 8 10); touch ticks 8-11: 4 contact
+#   ticks, 2 with the extra impulse; rel 1500, ball 43 -> 420 (98 408 13),
+#   heading 77 elev 2, dv/rel 0.28; ball peak 906 after tick 8; ball at the
+#   end (484 uu/s)
+test pinch_post_goalroof_1500
+  car 0 5236.12 319.19 rot 0 90 0 vel 0 0 1500
+  ball 0 5250 550.52
+  seg 60t
+end
+
+
+# ---------------------------------------------------------------- pinch_car_: the ball between two cars (car2 drives, can't jump)
+# car2 is the plugin's bot Octane (constant throttle, no jump). parked_*: a
+# stationary car2 as the surface; perp_*: a two-car team pinch at right
+# angles; roofstack_*: the ball between two roofs. The fifty_* tests above are
+# the head-on case. dv/rel uses our car's relative speed.
+
+# car2 parked broadside (facing +x) with its side 2 uu from the ball; we drive
+#   +y at 1000 into the ball (ball between our nose and its door).
+# RocketSim: hitbox 20-21 24-25 (extra impulse on 20 24); car2 hitbox 22-23
+#   (extra on 22); touch ticks 20-25: 6 contact ticks, 3 with the extra
+#   impulse; rel 1080, ball 0 -> 1569 (58 1179 1034), heading 87 elev 41,
+#   dv/rel 1.45; ball peak 1573 after tick 24; ball at the end (1370 uu/s)
+test pinch_car_parked_1000
+  car 0 -332.05 17 rot 0 90 0 vel 0 1000 0
+  ball 0 0 93.15
+  car2 -13.88 136.60 17 rot 0 0 0
+  car2input 
+  settle 2.0
+  seg 80t throttle 1
+end
+
+# car2 parked broadside (facing +x) with its side 2 uu from the ball; we drive
+#   +y at 1400 into the ball (ball between our nose and its door).
+# RocketSim: hitbox 21-24 (extra impulse on 21 23); car2 hitbox 22-23 25-26
+#   (extra on 22 25); touch ticks 21-26: 6 contact ticks, 4 with the extra
+#   impulse; rel 1409, ball 0 -> 1354 (141 259 1322), heading 61 elev 77,
+#   dv/rel 0.96; ball peak 1937 after tick 21; ball at the end (1054 uu/s)
+test pinch_car_parked_1400
+  car 0 -398.71 17 rot 0 90 0 vel 0 1400 0
+  ball 0 0 93.15
+  car2 -13.88 136.60 17 rot 0 0 0
+  car2input 
+  settle 2.0
+  seg 80t throttle 1
+end
+
+# car2 parked broadside (facing +x) with its side 2 uu from the ball; we drive
+#   +y at 2200 into the ball (ball between our nose and its door).
+# RocketSim: hitbox 20-23 (extra impulse on 20 22); car2 hitbox 21-22 (extra
+#   on 21); touch ticks 20-23: 4 contact ticks, 3 with the extra impulse; rel
+#   2300, ball 0 -> 2646 (86 2069 1648), heading 88 elev 39, dv/rel 1.15; ball
+#   peak 3057 after tick 20; ball at the end (2429 uu/s)
+test pinch_car_parked_2200
+  car 0 -532.05 17 rot 0 90 0 vel 0 2200 0
+  ball 0 0 93.15
+  car2 -13.88 136.60 17 rot 0 0 0
+  car2input 
+  settle 2.0
+  seg 80t throttle 1 boost
+end
+
+# pinch_car_parked_2200 with car2 moved 60 uu back, so the ball meets its
+#   front corner.
+# RocketSim: hitbox 20-23 (extra impulse on 20 22); car2 hitbox 21-23 (extra
+#   on 21 23); touch ticks 20-23: 4 contact ticks, 4 with the extra impulse;
+#   rel 2300, ball 0 -> 2110 (958 665 1759), heading 35 elev 56, dv/rel 0.92;
+#   ball peak 3057 after tick 20; ball at the end (1832 uu/s)
+test pinch_car_parked_corner_2200
+  car 0 -532.05 17 rot 0 90 0 vel 0 2200 0
+  ball 0 0 93.15
+  car2 -73.88 136.60 17 rot 0 0 0
+  car2input 
+  settle 2.0
+  seg 80t throttle 1 boost
+end
+
+# team pinch at right angles: we drive +y at 1400, car2 drives +x at 1400
+#   (throttle 1), both reach the resting ball on the same tick.
+# RocketSim: hitbox 31-32 (extra impulse on 31); car2 hitbox 31-32 (extra on
+#   31); touch ticks 31-32: 2 contact ticks, 1 with the extra impulse; rel
+#   1410, ball 0 -> 2698 (1780 1781 970), heading 45 elev 21, dv/rel 1.91;
+#   ball peak 2701 after tick 31; ball at the end (2583 uu/s)
+test pinch_car_perp_same
+  car 0 -515.38 17 rot 0 90 0 vel 0 1400 0
+  ball 0 0 93.15
+  car2 -515.38 0 17 rot 0 0 0 vel 1400 0 0
+  car2input throttle 1
+  settle 2.0
+  seg 80t throttle 1
+end
+
+# team pinch at right angles: we drive +y at 1400, car2 drives +x at 1400
+#   (throttle 1), both reach the resting ball, car2 2 ticks late.
+# RocketSim: hitbox 31-32 (extra impulse on 31); car2 hitbox 33-34 (extra on
+#   33); touch ticks 31-34: 4 contact ticks, 2 with the extra impulse; rel
+#   1410, ball 0 -> 2770 (1877 1751 1042), heading 43 elev 22, dv/rel 1.96;
+#   ball peak 2773 after tick 33; ball at the end (2654 uu/s)
+test pinch_car_perp_car2_late_2t
+  car 0 -515.38 17 rot 0 90 0 vel 0 1400 0
+  ball 0 0 93.15
+  car2 -538.71 0 17 rot 0 0 0 vel 1400 0 0
+  car2input throttle 1
+  settle 2.0
+  seg 80t throttle 1
+end
+
+# team pinch at right angles: we drive +y at 1400, car2 drives +x at 1400
+#   (throttle 1), both reach the resting ball, car2 2 ticks early.
+# RocketSim: hitbox 31-32 (extra impulse on 31); car2 hitbox 29-30 (extra on
+#   29); touch ticks 29-32: 4 contact ticks, 2 with the extra impulse; rel
+#   1410, ball 0 -> 2770 (1751 1878 1041), heading 47 elev 22, dv/rel 1.97;
+#   ball peak 2773 after tick 31; ball at the end (2650 uu/s)
+test pinch_car_perp_car2_early_2t
+  car 0 -515.38 17 rot 0 90 0 vel 0 1400 0
+  ball 0 0 93.15
+  car2 -492.05 0 17 rot 0 0 0 vel 1400 0 0
+  car2input throttle 1
+  settle 2.0
+  seg 80t throttle 1
+end
+
+# ball resting on parked car2's roof; our car falls on it roof first at 1000
+#   (ball between the two roofs).
+# RocketSim: hitbox 1-18 (extra impulse on 1-17/2); car2 hitbox 2-17 19-20
+#   (extra on 2-16/2 19); touch ticks 1-20: 20 contact ticks, 18 with the
+#   extra impulse; rel 1000, ball 5 -> 799 (279 678 319), heading 68 elev 24,
+#   dv/rel 0.80; ball peak 1468 after tick 1; ball at the end (732 uu/s)
+test pinch_car_roofstack_1000
+  car 13.88 -13.88 289.66 rot 0 90 180 vel 0 0 -1000
+  ball 13.88 0 150.33
+  car2 0 0 17 rot 0 0 0
+  car2input 
+  settle 2.0
+  seg 60t
+end
+
+# ball resting on parked car2's roof; our car falls on it roof first at 2000
+#   (ball between the two roofs).
+# RocketSim: hitbox 1-12 (extra impulse on 1-11/2); car2 hitbox 2-11 13-14
+#   (extra on 2-10/2 13); touch ticks 1-14: 14 contact ticks, 12 with the
+#   extra impulse; rel 2000, ball 5 -> 2045 (530 1906 515), heading 74 elev
+#   15, dv/rel 1.02; ball peak 2814 after tick 1; ball at the end (1973 uu/s)
+test pinch_car_roofstack_2000
+  car 13.88 -13.88 289.66 rot 0 90 180 vel 0 0 -2000
+  ball 13.88 0 150.33
+  car2 0 0 17 rot 0 0 0
+  car2input 
+  settle 2.0
+  seg 60t
+end
+
+
+# ---------------------------------------------------------------- pogo_: repeated contact while bouncing
+# keepup_*: three jump-into-it cycles driven by `until`, the car never moving;
+# RocketSim's extra impulse points from the car's origin, not the hitbox
+# centre, so a ball over the hitbox centre (tap_centre) is pushed forward 71
+# uu/s on the first hit and the second hit lands on the nose. flip_*: a flip
+# into a dropped ball. ontop_*: the car riding the ball down to the floor.
+# trapped_*: a slow landing on a resting ball. corner_*: the community pogo,
+# the car's corner off the floor or ceiling, with and without the ball.
+
+# keep-up: car at rest, ball dropped from z 300 above it; tap jumps (1 tick),
+#   ball over the car's origin. Each cycle: wait until the ball falls below z
+#   300, jump, wait 20 ticks, wait for the landing (3 cycles).
+# RocketSim: hitbox 59-61 164-165 246-248 (extra impulse on 59 61 164 246
+#   248); air jump: 193 double jump; touch 1 ticks 59-61: 3 contact ticks, 2
+#   with the extra impulse; rel 312, ball 317 -> 269 (-0 1 269), heading 90
+#   elev 90, dv/rel 1.88; touch 2 ticks 164-165: 2 contact ticks, 1 with the
+#   extra impulse; rel 293, ball 283 -> 147 (-0 2 147), heading 90 elev 89,
+#   dv/rel 1.47; touch 3 ticks 246-248: 3 contact ticks, 2 with the extra
+#   impulse; rel 100, ball 285 -> 108 (-0 4 -108), heading 90 elev -88, dv/rel
+#   1.77; ball peak 317 after tick 58; ball at the end (108 uu/s)
+test pogo_keepup_tap
+  car 0 0 17 rot 0 90 0
+  ball 0 0 300
+  seg 100t until ballbelow 300
+  seg 1t jump
+  seg 19t
+  seg 40t until onground
+  seg 100t until ballbelow 300
+  seg 1t jump
+  seg 19t
+  seg 40t until onground
+  seg 100t until ballbelow 300
+  seg 1t jump
+  seg 19t
+  seg 40t until onground
+end
+
+# keep-up: car at rest, ball dropped from z 300 above it; jumps held 4 ticks,
+#   ball over the origin. Each cycle: wait until the ball falls below z 300,
+#   jump, wait 20 ticks, wait for the landing (3 cycles).
+# RocketSim: hitbox 57-59 174-175 (extra impulse on 57 59 174); air jump: 202
+#   double jump; touch 1 ticks 57-59: 3 contact ticks, 2 with the extra
+#   impulse; rel 325, ball 307 -> 303 (-0 1 303), heading 90 elev 90, dv/rel
+#   1.88; touch 2 ticks 174-175: 2 contact ticks, 1 with the extra impulse;
+#   rel 309, ball 314 -> 141 (-0 2 141), heading 90 elev 89, dv/rel 1.47; ball
+#   peak 314 after tick 173; ball at the end (301 uu/s)
+test pogo_keepup_hold4
+  car 0 0 17 rot 0 90 0
+  ball 0 0 300
+  seg 100t until ballbelow 300
+  seg 4t jump
+  seg 16t
+  seg 40t until onground
+  seg 100t until ballbelow 300
+  seg 4t jump
+  seg 16t
+  seg 40t until onground
+  seg 100t until ballbelow 300
+  seg 4t jump
+  seg 16t
+  seg 40t until onground
+end
+
+# keep-up: car at rest, ball dropped from z 300 above it; jumps held 8 ticks,
+#   ball over the origin. Each cycle: wait until the ball falls below z 300,
+#   jump, wait 20 ticks, wait for the landing (3 cycles).
+# RocketSim: hitbox 50-51 170-171 (extra impulse on 50 170); air jump: 119
+#   double jump; touch 1 ticks 50-51: 2 contact ticks, 1 with the extra
+#   impulse; rel 374, ball 269 -> 283 (-0 2 283), heading 90 elev 90, dv/rel
+#   1.48; touch 2 ticks 170-171: 2 contact ticks, 1 with the extra impulse;
+#   rel 504, ball 355 -> 392 (-0 13 391), heading 90 elev 88, dv/rel 1.48;
+#   ball peak 397 after tick 170; ball at the end (243 uu/s)
+test pogo_keepup_hold8
+  car 0 0 17 rot 0 90 0
+  ball 0 0 300
+  seg 100t until ballbelow 300
+  seg 8t jump
+  seg 12t
+  seg 40t until onground
+  seg 100t until ballbelow 300
+  seg 8t jump
+  seg 12t
+  seg 40t until onground
+  seg 100t until ballbelow 300
+  seg 8t jump
+  seg 12t
+  seg 40t until onground
+end
+
+# keep-up: car at rest, ball dropped from z 300 above it; tap jumps, ball over
+#   the hitbox centre (13.88 ahead of the origin). Each cycle: wait until the
+#   ball falls below z 300, jump, wait 20 ticks, wait for the landing (3
+#   cycles).
+# RocketSim: hitbox 59-61 172-173 (extra impulse on 59 61 172); air jump: 170
+#   double jump; touch 1 ticks 59-61: 3 contact ticks, 2 with the extra
+#   impulse; rel 312, ball 317 -> 267 (-0 71 258), heading 90 elev 75, dv/rel
+#   1.85; touch 2 ticks 172-173: 2 contact ticks, 1 with the extra impulse;
+#   rel 500, ball 344 -> 397 (-0 392 63), heading 90 elev 9, dv/rel 1.03; ball
+#   peak 409 after tick 208; ball at the end (408 uu/s)
+test pogo_keepup_tap_centre
+  car 0 0 17 rot 0 90 0
+  ball 0 13.88 300
+  seg 100t until ballbelow 300
+  seg 1t jump
+  seg 19t
+  seg 40t until onground
+  seg 100t until ballbelow 300
+  seg 1t jump
+  seg 19t
+  seg 40t until onground
+  seg 100t until ballbelow 300
+  seg 1t jump
+  seg 19t
+  seg 40t until onground
+end
+
+# keep-up: car at rest, ball dropped from z 300 above it; tap jumps, ball 20
+#   uu to the side. Each cycle: wait until the ball falls below z 300, jump,
+#   wait 20 ticks, wait for the landing (3 cycles).
+# RocketSim: hitbox 59-61 163-164 (extra impulse on 59 61 163); air jump: 101
+#   double jump; touch 1 ticks 59-61: 3 contact ticks, 2 with the extra
+#   impulse; rel 312, ball 317 -> 247 (130 1 210), heading 0 elev 58, dv/rel
+#   1.74; touch 2 ticks 163-164: 2 contact ticks, 1 with the extra impulse;
+#   rel 315, ball 359 -> 393 (378 6 -107), heading 1 elev -16, dv/rel 1.08;
+#   ball peak 423 after tick 180; ball at the end (423 uu/s)
+test pogo_keepup_tap_side20
+  car 0 0 17 rot 0 90 0
+  ball 20 0 300
+  seg 100t until ballbelow 300
+  seg 1t jump
+  seg 19t
+  seg 40t until onground
+  seg 100t until ballbelow 300
+  seg 1t jump
+  seg 19t
+  seg 40t until onground
+  seg 100t until ballbelow 300
+  seg 1t jump
+  seg 19t
+  seg 40t until onground
+end
+
+# flip into it: ball dropped from z 600, back flip; the ball 80 uu behind the
+#   origin; tap jump when it falls below z 380, flip 8 ticks later; the
+#   flipping car meets the falling ball.
+# RocketSim: hitbox 126-127 (extra impulse on 126); air jump: 107 flip; touch
+#   ticks 126-127: 2 contact ticks, 1 with the extra impulse; rel 942, ball
+#   672 -> 608 (-0 -278 541), heading -90 elev 63, dv/rel 1.32; ball peak 672
+#   after tick 125; ball at the end (290 uu/s)
+test pogo_flip_back
+  car 0 0 17 rot 0 90 0
+  ball 0 -80 600
+  seg 100t until ballbelow 380
+  seg 1t jump
+  seg 7t
+  seg 1t jump pitch 1
+  seg 100t pitch 1
+end
+
+# flip into it: ball dropped from z 600, front flip; the ball 160 uu ahead;
+#   tap jump when it falls below z 500, flip 8 ticks later; the flipping car
+#   meets the falling ball.
+# RocketSim: hitbox 132-135 (extra impulse on 132 134); wheels on the ball 10
+#   ticks (up to 2); air jump: 75 flip; touch ticks 132-135: 4 contact ticks,
+#   2 with the extra impulse; rel 827, ball 703 -> 758 (134 -577 472), heading
+#   -77 elev 39, dv/rel 1.59; ball peak 761 after tick 134; ball at the end
+#   (638 uu/s)
+test pogo_flip_front
+  car 0 0 17 rot 0 90 0
+  ball 0 160 600
+  seg 100t until ballbelow 500
+  seg 1t jump
+  seg 7t
+  seg 1t jump pitch -1
+  seg 100t pitch -1
+end
+
+# car on top of the ball (level on its wheels, hitbox 1 uu above it), both at
+#   rest at go: they fall together and the ball meets the floor with the car
+#   on it.
+# RocketSim: hitbox 0-3 98-99 103-104 110-111 (extra impulse on 0 2 98 103
+#   110); wheels on the ball 209 ticks (up to 4); touch 1 ticks 0-3: 4 contact
+#   ticks, 2 with the extra impulse; rel 0, ball 0 -> 34 (0 4 -34), heading 90
+#   elev -84, dv/rel 0.00; touch 2 ticks 98-104: 4 contact ticks, 2 with the
+#   extra impulse; rel 640, ball 293 -> 318 (-1 185 -258), heading 90 elev
+#   -54, dv/rel 0.91; touch 3 ticks 110-111: 2 contact ticks, 1 with the extra
+#   impulse; rel 224, ball 173 -> 149 (-1 128 -77), heading 90 elev -31,
+#   dv/rel 0.99; ball peak 591 after tick 100; ball at the end (62 uu/s)
+test pogo_ontop_wheels
+  car 0 -13.88 390.83 rot 0 90 0
+  ball 0 0 300
+  seg 240t
+end
+
+# car on top of the ball (level on its wheels, from z 800, hitbox 1 uu above
+#   it), both at rest at go: they fall together and the ball meets the floor
+#   with the car on it.
+# RocketSim: hitbox 0-3 179-180 182-183 185-186 (extra impulse on 0 2 179 182
+#   185); wheels on the ball 96 ticks (up to 4); touch 1 ticks 0-3: 4 contact
+#   ticks, 2 with the extra impulse; rel 0, ball 0 -> 34 (0 4 -34), heading 90
+#   elev -84, dv/rel 0.00; touch 2 ticks 179-186: 6 contact ticks, 3 with the
+#   extra impulse; rel 1320, ball 555 -> 467 (-4 400 -240), heading 91 elev
+#   -31, dv/rel 0.67; ball peak 1190 after tick 180; ball at the end (296
+#   uu/s)
+test pogo_ontop_wheels_high
+  car 0 -13.88 890.83 rot 0 90 0
+  ball 0 0 800
+  seg 240t
+end
+
+# car on top of the ball (upside down on its roof, hitbox 1 uu above it), both
+#   at rest at go: they fall together and the ball meets the floor with the
+#   car on it.
+# RocketSim: hitbox 0-102 104-105 110-111 113-116 181-182 (extra impulse on
+#   0-104/2 110 113 115 181); touch 1 ticks 0-105: 105 contact ticks, 53 with
+#   the extra impulse; rel 0, ball 0 -> 254 (0 226 -116), heading 90 elev -27,
+#   dv/rel 0.00; touch 2 ticks 110-116: 6 contact ticks, 3 with the extra
+#   impulse; rel 185, ball 184 -> 145 (0 143 -19), heading 90 elev -7, dv/rel
+#   0.47; touch 3 ticks 181-182: 2 contact ticks, 1 with the extra impulse;
+#   rel 288, ball 121 -> 270 (0 269 27), heading 90 elev 6, dv/rel 0.52; ball
+#   peak 520 after tick 95; car impact tick 232: vel (-0 -30 -477) -> (-0 -76
+#   -191); car vz over the next 40 ticks max 45, min -191; ball at the end
+#   (164 uu/s)
+test pogo_ontop_roof
+  car 0 -13.88 432.33 rot 0 90 180
+  ball 0 0 300
+  seg 240t
+end
+
+# ball trapped: a slow landing on a resting ball, level, wheels down, at 200;
+#   the ball can be squeezed against the floor several times.
+# RocketSim: hitbox 2-7 (extra impulse on 2-6/2); wheels on the ball 241 ticks
+#   (up to 4); touch ticks 2-7: 6 contact ticks, 3 with the extra impulse; rel
+#   124, ball 0 -> 9 (-0 4 -7), heading 90 elev -59, dv/rel 0.07; ball peak 79
+#   after tick 2; ball at the end (2 uu/s)
+test pogo_trapped_wheels_200
+  car 0 -13.88 186.98 rot 0 90 0 vel 0 0 -200
+  ball 0 0 93.15
+  seg 240t
+end
+
+# ball trapped: a slow landing on a resting ball, roof first at 200; the ball
+#   can be squeezed against the floor several times.
+# RocketSim: hitbox 2-8 10-12 14-15 17-22 25-29 33-34 36-47 49-58 60-63 67-71
+#   73-92 94-98 100-104 106-107 109-113 115-116 119-120 122-126 128-129
+#   133-134 136-139 151-154 168-171 195-196 (extra impulse on 2-14/2 17-21/2
+#   25-29/2 33 36-46/2 49-57/2 60 62 67-91/2 94-106/2 109-115/2 119 122-128/2
+#   133 136 138 151 153 168 170 195); touch 1 ticks 2-139: 110 contact ticks,
+#   59 with the extra impulse; rel 211, ball 0 -> 46 (1 43 -16), heading 89
+#   elev -21, dv/rel 0.22; touch 2 ticks 151-154: 4 contact ticks, 2 with the
+#   extra impulse; rel 103, ball 30 -> 39 (-0 35 -19), heading 90 elev -28,
+#   dv/rel 0.23; touch 3 ticks 168-171: 4 contact ticks, 2 with the extra
+#   impulse; rel 116, ball 18 -> 78 (0 71 -31), heading 90 elev -23, dv/rel
+#   0.53; touch 4 ticks 195-196: 2 contact ticks, 1 with the extra impulse;
+#   rel 206, ball 30 -> 113 (1 107 35), heading 89 elev 18, dv/rel 0.41; ball
+#   peak 168 after tick 12; ball at the end (64 uu/s)
+test pogo_trapped_roof_200
+  car 0 -13.88 228.48 rot 0 90 180 vel 0 0 -200
+  ball 0 0 93.15
+  seg 240t
+end
+
+# ball trapped: a slow landing on a resting ball, wheels down at 400 while
+#   moving forward at 300; the ball can be squeezed against the floor several
+#   times.
+# RocketSim: hitbox 1-5 64-67 72-73 (extra impulse on 1-5/2 64 66 72); wheels
+#   on the ball 241 ticks (up to 4); touch 1 ticks 1-5: 5 contact ticks, 3
+#   with the extra impulse; rel 427, ball 0 -> 146 (0 140 -42), heading 90
+#   elev -17, dv/rel 0.34; touch 2 ticks 64-67: 4 contact ticks, 2 with the
+#   extra impulse; rel 23, ball 129 -> 79 (1 62 -49), heading 90 elev -38,
+#   dv/rel 3.63; touch 3 ticks 72-73: 2 contact ticks, 1 with the extra
+#   impulse; rel 62, ball 67 -> 65 (1 53 -37), heading 89 elev -34, dv/rel
+#   0.82; ball peak 327 after tick 1; ball at the end (55 uu/s)
+test pogo_trapped_wheels_400_fwd
+  car 0 -13.88 186.98 rot 0 90 0 vel 0 300 -400
+  ball 0 0 93.15
+  seg 240t
+end
+
+# the community pogo: no ball, the car falls front-left corner first (pitch
+#   -30, roll -30) at 1000 onto the floor. Does it bounce back up?
+# RocketSim: no hitbox contact; car impact tick 10: vel (0 0 -1054) -> (-39
+#   -82 -704); car vz over the next 40 ticks max 30, min -704; ball at the end
+#   (0 uu/s)
+test pogo_corner_floor_1000
+  car 0 0 140 rot -30 90 -30 vel 0 0 -1000
+  ball 3800 4900 93.15
+  seg 90t
+end
+
+# the community pogo: no ball, the car falls front-left corner first (pitch
+#   -30, roll -30) at 1500 onto the floor. Does it bounce back up?
+# RocketSim: no hitbox contact; car impact tick 7: vel (0 0 -1538) -> (-60
+#   -115 -1028); car vz over the next 40 ticks max 47, min -1028; ball at the
+#   end (0 uu/s)
+test pogo_corner_floor_1500
+  car 0 0 140 rot -30 90 -30 vel 0 0 -1500
+  ball 3800 4900 93.15
+  seg 90t
+end
+
+# pogo_corner_floor_1500 with a dodge (stick forward) pressed on the tick the
+#   corner meets the floor (no jump used yet, so the dodge is available).
+# RocketSim: no hitbox contact; air jump: 7 flip; ball at the end (0 uu/s)
+test pogo_corner_floor_dodge_1500
+  car 0 0 140 rot -30 90 -30 vel 0 0 -1500
+  ball 3800 4900 93.15
+  seg 6t
+  seg 1t jump pitch -1
+  seg 80t pitch -1
+end
+
+# the ceiling pogo: no ball, the car rises corner first (upside down, pitch 30
+#   roll 150) at 1000 into the ceiling.
+# RocketSim: no hitbox contact; car impact tick 12: vel (0 0 896) -> (35 -61
+#   614); car vz over the next 40 ticks max 614, min -98; ball at the end (0
+#   uu/s)
+test pogo_corner_ceiling_1000
+  car 0 0 1900 rot 30 90 150 vel 0 0 1000
+  ball 3800 4900 93.15
+  seg 90t
+end
+
+# pogo with the ball: car falling corner first at 1000 meets the floor on the
+#   tick the ball (dropped beside its nose) bounces, the nose corner on the
+#   ball's side.
+# RocketSim: hitbox 0-2 (extra impulse on 0 2); touch ticks 0-2: 3 contact
+#   ticks, 2 with the extra impulse; rel 700, ball 300 -> 1093 (18 1032 -358),
+#   heading 89 elev -19, dv/rel 1.48; ball peak 1099 after tick 6; ball at the
+#   end (829 uu/s)
+test pogo_corner_ball_1000
+  car 0 0 140 rot -30 90 -30 vel 0 0 -1000
+  ball 0 150 120.41 vel 0 0 -300
+  seg 90t
 end
