@@ -2855,7 +2855,9 @@ test diagcancel_fl_roll
   seg 60t throttle 1
 end
 
-# Zap dash: tilted tap jump, fr diagonal dodge at tick 106, cancelled next tick.
+# Not a zap dash (the name is historical): a cancelled diagonal wavedash from a
+# full hop. Tilted tap jump, fr diagonal dodge at tick 106 (4 ticks before
+# landing), stick back from the next tick. The real zap dash is zapdash2_*.
 test zapdash_fr
   car 0 -3000 17 rot 0 90 0 vel 0 1000 0
   seg 2t throttle 1 jump
@@ -2866,7 +2868,8 @@ test zapdash_fr
   seg 60t throttle 1
 end
 
-# Zap dash: tilted tap jump, fl diagonal dodge at tick 106, cancelled next tick.
+# Not a zap dash (the name is historical): the fl mirror of zapdash_fr, a
+# cancelled diagonal wavedash from a full hop. See zapdash2_* for the zap dash.
 test zapdash_fl
   car 0 -3000 17 rot 0 90 0 vel 0 1000 0
   seg 2t throttle 1 jump
