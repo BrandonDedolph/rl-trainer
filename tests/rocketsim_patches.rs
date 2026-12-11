@@ -1065,3 +1065,35 @@ fn no_jump_or_dodge_just_after_wall_jump() {
     assert!(!after.has_flipped && !after.has_double_jumped);
     assert!((after.vel.x + 279.0).abs() < 15.0, "{:?}", after.vel); // game -279.6 -> -271.5
 }
+
+/// #59: the ball's averaged world-contact normal is normalized. A ball flying
+/// at the left goal post's front corner touches the post's face and its
+/// 45-degree chamfer; the mean of those normals is shorter than 1 and stock
+/// RocketSim's friction then pushed the ball along the slide and spun it the
+/// wrong way. Recorded rows (run 20261210-191529): `frame_post_p15_1500` tick
+/// 92 -> 93 and `frame_post_p0_2500` 88 -> 89, game velocity and spin after
+/// the bounce. Stock RocketSim gave (-492.0, -799.1, -109.2), spin z +1.4
+/// (game -2.18) for the first, 142 uu/s off; the second was 87 uu/s off.
+#[test]
+fn ball_frame_contact_normal_is_unit() {
+    if !meshes() {
+        return;
+    }
+    let cases = [
+        ([907.75, 5035.92, 298.84], [0.0, 1488.221, -85.761], [-359.271, -824.311, -64.971], [0.70011, -0.13341, -2.17821]),
+        ([892.75, 5039.80, 299.05], [0.0, 2483.401, -72.011], [-1231.591, -928.221, -55.161], [0.40851, -0.18651, -5.98311]),
+    ];
+    for (pos, vel, game_v, game_w) in cases {
+        let mut arena = Arena::default_standard();
+        let ball = BallState {
+            pos: Vec3::new(pos[0], pos[1], pos[2]),
+            vel: Vec3::new(vel[0], vel[1], vel[2]),
+            ..Default::default()
+        };
+        arena.pin_mut().set_ball(ball);
+        arena.pin_mut().step(1);
+        let b = arena.pin_mut().get_ball();
+        assert!(dist(b.vel, game_v) < 0.5, "vel {:?}, game {game_v:?}", b.vel);
+        assert!(dist(b.ang_vel, game_w) < 0.01, "spin {:?}, game {game_w:?}", b.ang_vel);
+    }
+}

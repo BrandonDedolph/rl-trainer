@@ -1583,6 +1583,116 @@ or made it worse:
 With the side friction ruled out, it is probably the suspension or the brake
 on the ball wheels as the car settles onto the ball.
 
+## Ball against the world (#59–)
+
+Measured on runs 20261210-191529 (117 `frame_*` goal-frame tests),
+20261210-191751 (51 `ramp_*` back-wall ramp tests), 20261210-172247
+(`ball_backwall_ramp_*`) and 20261210-174647 (`post_*`, `spin_*`), all
+ball-only and deterministic in game. The game's contact normal on each
+bounce tick comes from the ball's velocity and spin change: with the impulse
+J at the contact point (centre − R n), Δω = −(2.5/R) n × J, so the friction
+part is J_t = 0.4 R (n × Δω) and the normal is the direction of Δv − J_t
+(after gravity and drag). The scripts are diagnostics, not committed; the
+`ballstep` binary steps a lone ball from given states for the same check.
+
+How RocketSim resolves the ball against the world (RocketSim's own change to
+Bullet, `convertContactSpecial`): every ball-world contact point of the tick
+is marked "special" and they are solved as one contact along the **mean of
+their normals**, at the mean distance, with the ball's world restitution and
+friction. The meshes are not the problem: the game's normals on the goal
+post and crossbar are exactly such means (post front corner at +15 to +30 uu
+outside the post line: (−0.187, −0.982), the mean of three points on the
+front face and one on the 45° chamfer; crossbar on the bar line: (−0.924,
+−0.383), front face and chamfer 1:1), and on 29 of the 53 `frame_post` bounce ticks
+RocketSim's mean normal is the game's to 0.1°.
+
+## #59 The ball's averaged world-contact normal is a unit vector
+
+**Files:** `libsrc/bullet3-3.24/BulletDynamics/ConstraintSolver/btSequentialImpulseConstraintSolver.cpp`
+(`convertContactSpecial`).
+
+**Change:** the mean normal is normalized before the contact is set up.
+
+**Why:** the mean of unit normals at an angle is shorter than 1 (cos 22.5° =
+0.92 for a face and a 45° chamfer). Bullet's contact setup takes the normal as
+unit length: the restitution comes out the same, but the friction direction is
+`v − n (n·v)`, which with a short n keeps part of the normal velocity, and the
+lever arm is `−distance · n`. The friction then pushed the ball along its
+slide and spun it the wrong way. `frame_post_p15_1500` tick 93 (ball at the
+post's front corner, 1488 uu/s): game v (−359.3, −824.3, −65.0), spin z
+−2.18; stock RocketSim (−492.0, −799.1, −109.2), spin z +1.40; #59
+(−359.3, −824.3, −65.0), −2.18. Flat bounces (one face, unit mean) don't
+change.
+
+One-step ball dv per tick (uu/s): rms over all ticks / median and max of each
+test's worst tick, every RLCal run with a moving ball (1061 tests):
+
+| group | n | before | #59 |
+|---|---|---|---|
+| `frame_post` | 61 | 27.8 / 87.4 / 1207 | 20.6 / **0.0** / 859 |
+| `frame_bar` | 50 | 63.7 / 182.6 / 2068 | 62.7 / 145.6 / 2079 |
+| `frame_corner` | 16 | 39.6 / 270 / 624 | 42.3 / 255 / 733 |
+| `post_*` (run -174647) | 13 | 19.0 / 96.3 / 653 | 26.2 / 2.2 / 942 |
+| `ramp_air` | 17 | 12.1 / 0.0 / 372 | 11.1 / 0.0 / 374 |
+| `ramp_diag` | 6 | 36.0 / 120 / 669 | 35.6 / 87.2 / 663 |
+| `ramp_roll` | 35 | 25.7 / 144 / 401 | 25.8 / 144 / 401 |
+| `ramp_side` | 3 | 0.03 / 0.1 / 0.5 | 0.01 / 0.0 / 0.0 |
+| `ball_backwall_ramp_*` | 2 | 21.2 / 289 / 325 | 20.8 / 282 / 313 |
+| `spin_*` | 8 | 2.73 / 0.0 / 79 | 0.01 / 0.0 / 0.0 |
+| `ballhit_*` | 18 | 0.48 / 0.0 / 38 | 0.06 / 0.0 / 4.8 |
+| all 1061 | | 34.5 / 3.8 / 3701 | 34.3 / 0.2 / 3701 |
+
+33 tests go from > 1 uu/s to exact (< 0.05), among them `frame_post_p0_*`,
+`_p15_1500/2500`, `_p30_*`, `_p60_3500`, `post_edge_3500`, `spin_hit_side*`
+(79 → 0.0: the ball spun into the wall rolled off the floor-wall edge),
+`ramp_air_x2000_z130/z175`, `ramp_diag_x1000/x1300`,
+`ballhit_boost_2200_off35` (38 → 0.2). 79 tests improve by more than 1 uu/s
+and 51 get worse (25 of those by less than 15): all of those are bounces
+where RocketSim already has a different set of contact points from the game's
+(below), so its mean normal was wrong before and the friction error happened
+to offset part of it. The worst: `post_bar_3500` 653 → 942, `frame_bar_p0_*`
+470 → 647 (2500), `frame_corner_x30_z30_*`. Car suite unchanged to the last
+digit (runs 20261209-204625, 20261210-172410, -174512, -191313).
+
+`tests/rocketsim_patches.rs`: `ball_frame_contact_normal_is_unit`
+(`frame_post_p15_1500` tick 93, `frame_post_p0_2500` tick 89).
+
+### Still open: which contact points the game averages 🧪
+
+The remaining frame and ramp errors are all ticks where the set of points in
+RocketSim's mean differs from the game's (Bullet keeps at most 4 points per
+manifold, one manifold per mesh piece; 1–42 contact callbacks per bounce).
+Tried, measured on the same runs (one-step, physcmp):
+
+- Bullet's stock manifold point merging for ball-world contacts (RocketSim's
+  `getCacheEntry` returns −1 for everything but car-world contacts, #12):
+  `ramp_air` and `ramp_diag` go to 0.00 on every test (from 12/36 rms),
+  `frame_post` rms 20.6 → 13.2, but `frame_bar` median 146 → 368,
+  `ramp_roll` max 401 → 1113, `post_*` 26 → 36 rms. Not applied. On the
+  crossbar at x = 0 (the seam between two goal-half meshes) RocketSim then
+  keeps a bottom-face point whose normal `btAdjustInternalEdgeContacts` snaps
+  to (0, 0, −1); the game's bounce there is the pure chamfer normal.
+- Without `btAdjustInternalEdgeContacts` for the ball: far worse everywhere
+  (`frame_post` rms 85, `ramp_side` 17 from 0.01).
+- The game's own collision meshes from Stadium_P (UModel export of
+  `FieldCollision_Standard`, placed with the map's actor table): the same
+  triangles as the dumped meshes (983 per goal half, every triangle matched),
+  in another order. The map also places full-width pieces (`Goal_STD_Collision`
+  1966 triangles, `Field_STD_Collision_SideBot/SideTop`) beside the halves
+  the dumper captured. Built into .cmf (gitignored, never committed) and
+  loaded instead, both sets match the game worse (frame_bar rms 388/347 vs
+  438, frame_corner 693/676 vs 309, ramp 152/140 vs 106 on a one-tick
+  `ballstep` check): the triangle order changes which 4 points survive, and
+  the dumped order is the closer one.
+- Rules over the raw contact callbacks (all points, penetrating only, merged
+  by position or normal, adjusted or raw normals): none beats RocketSim's own
+  manifold (it gets 57 % of frame bounces within 1°, the best rule 28 %).
+
+Next: the game's manifold handling, from Bullet 2.x's `btPersistentManifold`
+and RL's contact-added callback (which points are kept and merged), checked on
+the crossbar seam (`frame_bar_m60_2500`, x = 0 vs `frame_bar_x500_m60_2500`)
+and the rolling ramp ticks (`ramp_roll_x1100_3000` tick 116).
+
 ## Dodge timing (#44–)
 
 Fitted on the 2026-12-10 recordings (runs 20261210-172247 speedflips,
