@@ -1244,3 +1244,33 @@ remaining tick comes from the boost pads (RocketSim picks up the
 from the press to the landing.
 
 `src/input/mod.rs`: `rocketsim_reaches_rl_dodge` (speedflip press).
+
+## #45 Flip window: checked before this tick's timer step
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateDoubleJumpOrFlip`).
+
+**Change:** a dodge or double jump is allowed if the time since the jump
+ended, as of the start of the tick, is under 1.25 s (`DOUBLEJUMP_MAX_DELAY`).
+RocketSim added this tick's 1/120 s first and then compared, so its window
+closed one tick early. `airTimeSinceJump` itself (and `HasFlipOrJump`,
+which reads it after the tick) is unchanged.
+
+**Rule found:** it's the order of the timer update, not `<` vs `<=` nor when
+the timer starts. The game's jump component deactivates on the tick its
+jump ends (after 24 ticks held, or the 3-tick minimum) and its inactive time
+(`jump_idle_t`) then counts exactly as RocketSim's `airTimeSinceJump` does:
+both are 1/120 s on the row after the jump's last tick. On the row before
+the edge dodge (`flipwindow_hold_174`, `flipwindow_ceiltap_153`) the game's
+`jump_idle_t` is 1.25 (150 ticks: 1.2499992 in float, so `<` and `<=` agree),
+and the dodge works; one tick later (`_175`, `_154`) it is 1.2583 and the
+press does nothing, while `has_flip` already went to 0 on that row. The
+double jump has the same window (`flipwindow_dj_174`).
+
+**Before → after:** every `flipwindow_*` test's flag ticks (jumped,
+dodged, has_flip, flipping) now match the game's. Group `flipwindow` (runs
+-172410 and -173425): one-step dv rms 30.33 → 1.00 uu/s, dav 0.129 → 0.022,
+end position mean 37.5 → 2.2 uu. What's left (`flipwindow_hold_173` 6.7)
+is the car's landing after the flip. No other group changes on any run.
+
+`tests/rocketsim_patches.rs`: `flip_window_edge` (174/175 after a full jump,
+153/154 after a one-tick jump off the ceiling).

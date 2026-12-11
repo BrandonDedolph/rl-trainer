@@ -785,13 +785,21 @@ void Car::_UpdateDoubleJumpOrFlip(float tickTime, const MutatorConfig& mutatorCo
 	} else {
 		_internalState.airTime += tickTime;
 
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #45): the flip window is
+		// checked against the time since the jump as of the start of this tick, as
+		// in Rocket League (a dodge 174 ticks after a full jump's press, or 153
+		// after a minimum jump's, still flips). Was: after this tick's increment,
+		// one tick shorter. A car still jumping last tick has 0 either way.
+		bool inFlipWindow = !(_internalState.hasJumped && !_internalState.isJumping) ||
+			_internalState.airTimeSinceJump < DOUBLEJUMP_MAX_DELAY;
+
 		if (_internalState.hasJumped && !_internalState.isJumping) {
 			_internalState.airTimeSinceJump += tickTime;
 		} else {
 			_internalState.airTimeSinceJump = 0;
 		}
 
-		if (jumpPressed && _internalState.airTimeSinceJump < DOUBLEJUMP_MAX_DELAY) {
+		if (jumpPressed && inFlipWindow) {
 			float inputMagnitude = abs(controls.yaw) + abs(controls.pitch) + abs(controls.roll);
 			bool isFlipInput = inputMagnitude >= config.dodgeDeadzone;
 
