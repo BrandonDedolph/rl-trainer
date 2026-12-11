@@ -1211,3 +1211,36 @@ other path took the pad. That's the boost-pad mismatch in SESSION_NEXT.md.
 `tests/rocketsim_patches.rs`: `flip_cancel_waits_five_ticks` (the
 `flipcancel_front_1` pitch rates). `src/input/mod.rs`:
 `flip_cancel_reads_unscaled_stick`.
+
+### #44 amendment (input path only): the dodge press keeps that tick's air control
+
+**Files:** `src/input/mod.rs` (`flip_press_controls`, used by
+`rl_dodge_controls`). No RocketSim change.
+
+**Change:** on a dodge press the trainer replaced pitch/yaw/roll with RL's
+unit direction (−f, r, 0) so RocketSim would dodge the game's way; that
+dropped the tick's yaw and roll air control (RocketSim applies air control on
+the press tick since #5). Now it keeps the player's yaw and roll and picks
+pitch so that RocketSim's (−pitch, yaw + roll) points along RL's direction
+(pitch torque is locked while flipping, so pitch only steers the dodge);
+where that would need |pitch| > 1, or RocketSim would zero or not flip it, it
+keeps roll alone (yaw = r − roll), and failing that the old unit direction.
+
+**Why:** `speedflip_opt_center_left` presses with roll −1 held: the game's
+roll rate grows 1.217 rad/s on the press tick, RocketSim's 0.901 (one-step
+error 0.32, the full air-roll torque; yaw 0.11). With the patch 0.002.
+
+Per group (after #44 → with this): run 20261209-204625 `dodgeroll` dav
+0.0446 → 0.0054, `dodgerollsens` 0.0406 → 0.0284, `dodge` 0.0028 → 0.0012,
+`dodgedz` 0.0024 → 0.0011, `flip` 0.0028 → 0.0023 (whole run 0.0168 →
+0.0108); -172247 `speedflip` 0.0705 → 0.0054; -172410/-173425 `diagcancel`
+0.0058 → 0.0015. Nothing worse; dv unchanged. Touch ticks (RocketSim /
+game): `speedflip_user_median` 305 / 305, `speedflip_opt_center_left` 309 /
+310, `speedflip_opt_diag_left_left` 235 / 236, `_diag_right_right` 236 / 236;
+landing ticks now all within 1 (center 231 / 231, was 189 on main). The
+remaining tick comes from the boost pads (RocketSim picks up the
+(0, −4240) pad 4 ticks late, 416 vs 412) and 1-wheel landing contact
+(0.56 uu/s per tick), not the dodge: the flight matches to 0.7 uu open loop
+from the press to the landing.
+
+`src/input/mod.rs`: `rocketsim_reaches_rl_dodge` (speedflip press).
