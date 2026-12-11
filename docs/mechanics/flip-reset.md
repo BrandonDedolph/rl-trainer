@@ -15,6 +15,7 @@ for one tick, and you get a fresh jump that never runs out.
 | Why it never expires: a reset clears "has jumped", so the 1.25 s window (which runs from a jump) never starts | 🧪 RocketSim `Car.cpp` (`HasFlipReset` = not on ground and not jumped); consistent with ✅ above |
 | A car that never jumped has the same unlimited flip | ✅ `resetwin_nojump_3p0` |
 | Touching the ball with the wheels counts as a touch | ✅ the first wheel contact fires `Ball_TA.OnCarTouch` (type 3) without a `Car_TA.OnHitBall` |
+| Later wheel contacts are touches only when a new wheel joins 18+ ticks (0.15 s) after the last touch | ✅ `touchcad_*` (runs 20261210-191313, -192210); RocketSim since PATCHES #58 ([physics.md](physics.md#wheels-on-the-ball)) |
 | RocketSim resets on the same tick as the game | ✅ (SESSION_NEXT finding: same tick in all 3+-wheel tests) |
 
 💬 Common advice says "all four wheels", and `tests.rlcal` listed "you need
@@ -24,18 +25,23 @@ RocketSim does (`isOnGround = numWheelsInContact >= 3`, `Car.cpp`).
 ## The hard part: the wheels push the ball away
 
 The wheels are suspension rays, not solids, but in the real game they push
-the ball: about 1.75 uu/s per tick with one wheel on it, 3.2 with two, 5.6
-with four, along the contact. ✅ (`reset_1w`, `reset_2w_*`, `reset_4w_*`,
-`push_drop_wheels_*`, gravity removed). Four wheels hold a falling ball up
-against gravity (5.6 > 5.42). ✅ `push_drop_wheels_100`.
+the ball: each wheel on it adds 1.667 uu/s per tick along its own contact
+normal, through the ball's centre, whatever the speed or compression (one
+wheel about 1.75 uu/s in total with gravity removed, two 3.2, four 5.6; the
+normals differ). ✅ fit over 681 ticks, residual 0.007 uu/s (`reset_1w`,
+`reset_2w_*`, `reset_4w_*`, `push_drop_wheels_*`). Four wheels hold a
+falling ball up against gravity. ✅ `push_drop_wheels_100`.
 
-RocketSim's wheels don't push at all. ✅ (open mismatch, not patched)
+RocketSim pushes the same way since PATCHES #50 (with #51–#56 for the
+friction, stickiness, auto-roll and touches): ✅ every `reset_*` wheel mask
+and reset tick matches the game's.
 
 Consequence: a slow approach that keeps two wheels on the ball pushes it
 off before the third arrives. `reset_4w_long`, `reset_3w_long`,
 `reset_upright_4w`, `reset_rising_4w`, `reset_dj_4w` and
 `reset_jump_on_contact` all reached only 2 wheels in game and got no reset,
-though RocketSim reached 3–4 and reset. ✅ The resets that worked in game
+though stock RocketSim reached 3–4 and reset (patched RocketSim: 2 wheels,
+no reset, as in game). ✅ The resets that worked in game
 were the ones where the ball arrived fast (2000 uu/s across the wheels,
 `reset_3w_1t`) or the car met it squarely.
 
@@ -60,12 +66,11 @@ were the ones where the ball arrived fast (2000 uu/s across the wheels,
 
 ## Verified vs open
 
-- ✅ The 3-wheel rule, no expiry, the push per wheel, and that RocketSim
-  matches the reset tick when 3 wheels touch.
-- Open: the wheel push in RocketSim (needed before any training on resets
-  can be trusted for slow contacts); exactly which contact makes the push
-  (suspension force along the ray, or friction); the user-style reset
-  (an air dribble into the reset): see [air-dribble.md](air-dribble.md).
+- ✅ The 3-wheel rule, no expiry, the push per wheel (in RocketSim since
+  #50), the touch cadence (#58), and that RocketSim matches the reset tick
+  and the wheel masks in every `reset_*` test.
+- Open: whether a body hit restarts the 18-tick touch wait; the user-style
+  reset (an air dribble into the reset): see [air-dribble.md](air-dribble.md).
 
 ## Tests
 

@@ -331,15 +331,19 @@ save boost below that.
 |---|---|---|---|
 | Boost given | 12 | 100 | ✅ `boostpad_small_*` +0.12, `boostpad_big_*` +1.0 (run 20261210-172410) |
 | Respawn | 4 s | 10 s | ✅ `boostpad_small_respawn` (480 ticks), `boostpad_big_respawn` (1200 ticks) |
-| Pickup reach, horizontal, from the car's origin | **about 165–175 uu** in game; RocketSim 144 | about 205–211 uu; RocketSim 208 | ✅ small: passed 160 uu to the side it's still taken (`boostpad_small_dx160`); head on it's taken with the origin 175 uu away on the row before; big: 205 taken, 215 not (`boostpad_big_dx205` / `_dx215`) |
-| Pickup height | origin up to about 96–98 uu above the pad (z 70); RocketSim 95 | | ✅ `boostpad_height_168`: not taken at z 168–169 over the pad, taken on the way down at z 166.4; `_175` never |
-| Full tank | the pad isn't taken; it's taken later if you come back with room | ✅ `boostpad_full_skip` |
-| A pad under the car at the start | not taken until the car leaves and comes back | ✅ SESSION_NEXT ("pickup is on touch") |
+| Pickup shape | the car's origin inside a vertical cylinder around the pad; hitbox and rotation don't matter | | ✅ all 44 pickups and every miss in the boost-tracked recordings fit it ([findings/boost-pads.md](findings/boost-pads.md)) |
+| Pickup radius, 2D, from the car's origin | **175.6 uu** (fit 174.7–176.0); RocketSim was 144 | **207.8 uu** (fit 206.7–208.0) | ✅ `boostpad_small_dx*`, `_big_dx*`, kickoff pickups; [PATCHES #47](../../vendor/PATCHES.md#47-boost-pad-pickup-as-measured-in-game) |
+| Pickup height | origin less than **96.15 uu** above or below the pad (z 70 small, 72 big; fit 95.9–96.4); RocketSim was 95 | 🧪 same | ✅ `boostpad_height_*` (small pads only) |
+| Which position | the car's *drawn* position, interpolated one tick behind the physics: the pickup tick moves ±1 with the frame clock | | ✅ frame log `car_x/y/z`; RocketSim tests halfway through the tick (#47) |
+| Full tank | the pad isn't taken; it's taken later if you come back with room | | ✅ `boostpad_full_skip` |
+| A pad under the car when it respawns or pads reset | taken at once | | ✅ `boostpad_small_respawn`, `_big_respawn` |
 
-The small pads are bigger in the real game than in RocketSim. That cost the
-off-centre speedflip tests a pad and their boost in RocketSim (see
-[kickoff.md](kickoff.md)). Not patched yet. Pad positions: `RLConst.h`
-`LOCS_SMALL_SOCCAR` / `LOCS_BIG_SOCCAR` 🧪.
+So a small pad reaches about 1.5 car lengths from the car's centre (you can
+pass it with the pad 134 uu clear of your side), and in the air the car's
+centre must be below z 166. Patched in RocketSim (#47): the off-centre
+speedflip kickoffs now take the (0, −2816) pad as in game. Pad positions:
+`RLConst.h` `LOCS_SMALL_SOCCAR` / `LOCS_BIG_SOCCAR` 🧪, with (±1788, ±2302)
+and big pads at z 72 from the game's pickup events (#47).
 
 ## Throttle, braking and top speeds
 
@@ -405,6 +409,8 @@ its wheels touched last tick.
 | On a wall, at rest, no input: the car keeps its wheels on | ✅ `wallstick_nothrottle` (4 wheels for all 180 ticks) |
 | On the ceiling: the car falls off after 28 ticks (0.23 s), with or without throttle, even at 1500 uu/s | ✅ `ceiling_rest_throttle`, `_nothrottle`, `ceiling_drive_fast` (wheels 4 → 2 at row 28, 0 at 30) |
 | Auto-roll (rights the car onto the surface) only with throttle and 1–3 wheels down, or a body touching the world | ✅ [PATCHES #41](../../vendor/PATCHES.md#41-auto-roll-counts-only-touching-body-contacts) |
+| Wheels on the ball don't count: they don't start the auto-roll, and neither the auto-roll nor the sticky force takes its direction from them (only the world wheels' normals) | ✅ `autoroll_ball_*` (car leaning on a resting ball, back pair on the floor, run 20261210-191313): before, RocketSim was off by (0, −4.2, 0) uu/s and 0.46 rad/s per tick whenever throttle was on; with both rules, 0.02 uu/s; [PATCHES #53](../../vendor/PATCHES.md#53-wheels-on-the-ball-dont-start-the-auto-roll), [#57](../../vendor/PATCHES.md#57-auto-roll-and-sticky-force-the-surface-normal-from-the-world-wheels-only) |
+| Leaning on the ball with no throttle: RocketSim settles 2–3 uu/s per tick faster and adds a 0.09 rad/s roll the game doesn't have (ticks 191–212) | 🧪 open: `autoroll_ball_lean_0`; not the side friction or the stickiness of the ball wheels (PATCHES #57–#58 results) |
 | Side friction acts along the wheel's tilted axle | ✅ [PATCHES #20](../../vendor/PATCHES.md#20-side-friction-along-the-wheels-axle), #40 |
 
 The curved ramps between floor, walls and ceiling are where RocketSim was
@@ -426,8 +432,47 @@ still differs ([open-questions.md](open-questions.md#surfaces)).
 | Top speed | 6000 uu/s | 🧪 `BALL_MAX_SPEED` |
 | Top spin | 6 rad/s | 🧪 `BALL_MAX_ANG_SPEED`; ✅ `shotpower_4600_off60` spin lands exactly on −6.000 |
 
-Open: the ball on the goal frame and on the back-wall ramp beside the goal
-is off by up to 325 uu/s on the bounce tick ([open-questions.md](open-questions.md#ball-and-goal)).
+### Bounces off the goal frame and the ramps
+
+The ball bounces off the world as **one** contact per tick: the game takes
+every point where the ball touches the collision mesh that tick and bounces
+it along the average of their normals, with the usual restitution 0.6 and
+friction 0.35. On a flat wall that is just the wall. On an edge it is a
+blend: hit the corner of a post and the ball comes off at an angle
+between the post's front face and its side, not off a rounded surface.
+
+| | value | evidence |
+|---|---|---|
+| Collision shape of the goal frame | Sharp edges with one small 45° bevel (8 uu): post inner face at x 896, front face y 5120 from x 904; crossbar underside z 640, front face from z 648. The rounded posts you see are visual only | ✅ the game's own collision meshes (`FieldCollision_Standard`, UModel export of Stadium_P) are the same triangles as RocketSim's dumped meshes; 🧪 cross-sections of the mesh |
+| Edge bounce | Along the average of the touched faces' normals (made a unit vector), restitution 0.6 along it | ✅ 29 of 53 `frame_post` bounce ticks: the game's normal is RocketSim's mean to 0.1°; with [PATCHES #59](../../vendor/PATCHES.md#59-the-balls-averaged-world-contact-normal-is-a-unit-vector) the velocity and spin after the bounce match to 0.01 uu/s (`frame_post_p0_*`, `_p15_*`, `_p30_*`, `post_edge_3500`) |
+| Spin off an edge | Friction along the face spins the ball against its slide, like a flat wall | ✅ `frame_post_p15_1500`: spin z −2.18 rad/s after the post corner (before #59 RocketSim spun it +1.40) |
+| Which points count | Not settled: on some crossbar, corner and rolling-ramp bounces the game averages a different set of points than RocketSim, 100–2000 uu/s off on that tick (`frame_bar_m80_*`, `frame_bar_p0_*`, `ramp_roll_x1100_*`) | 🧪 [PATCHES "Still open"](../../vendor/PATCHES.md#still-open-which-contact-points-the-game-averages-) |
+| Back-wall ramp beside the goal | An 8-facet curve (11.25° steps) from the floor to z 160 over y 4970–5120, flatter and shorter than the side wall's ramp (to z 355). The game's normals on flying shots match its facets to 1–2° | ✅ `ramp_air_*` (run 20261210-191751); the side ramp and the flat wall above z 200 match exactly |
+
+What it means when you play:
+
+- **Posts and crossbar.** A shot that clips the front corner of a post
+  doesn't glance off a round post; it comes off a blend of the front face
+  (straight back out) and the side (into or across the goal mouth). On the
+  post's front corner (ball centre 15–30 uu outside the post line) the
+  surface it bounces off is tilted 11° toward the goal mouth, so a ball
+  coming straight in leaves about 24° off straight back, angled toward the
+  middle of the field, at 1500–3500 uu/s alike (✅ `frame_post_p15_*`,
+  `_p30_*`: v (−599, −1375) at 2500, (−842, −1929) at 3500). With its centre
+  on the crossbar line the bounce surface is tilted 22.5° down (the front
+  face and the bevel 1:1), and the ball leaves 50–53° below straight back,
+  into the floor in front of the goal (✅ `frame_bar_p0_*`).
+- **Where it meets the edge decides the angle.** Off the same spot a harder
+  shot comes off on nearly the same line, just faster (the post corner: 23.7°
+  at 2500, 23.6° at 3500).
+- **Back-wall ramp reads.** Beside the goal the curve up the back wall is
+  tight (160 uu high, the side wall's is 355). A ball flying into it with
+  its centre under z ≈ 150 bounces up as well as back (✅ `ramp_air_x2000_*`:
+  the bounce normal is 41° up at z 110, 28° at z 130, 7° at z 150, 4° at
+  z 175, the flat wall from z 200). RocketSim still misses some rolling
+  ramp ticks by 100–400 uu/s (`ramp_roll_*`), so don't trust a training
+  replay's exact pop off that ramp yet.
+
 
 ## Car–ball touches
 
@@ -481,10 +526,15 @@ The wheels are rays, not solids. When they rest on the ball:
 
 | Rule | evidence |
 |---|---|
-| The wheels push the ball: about 1.4–1.75 uu/s per wheel per tick along the contact (1 wheel 1.75, 2 wheels 3.2, 4 wheels 5.6) | ✅ `reset_1w`, `reset_2w_*`, `reset_4w_*`, `push_drop_wheels_*` (run 20261210-174512); RocketSim's push is exactly 0 (open) |
-| Four wheels hold a falling ball up against gravity (5.6 > 5.42 per tick) | ✅ `push_drop_wheels_100` |
-| Over a long contact that adds up to 20–210 uu/s, enough to keep the ball off the other wheels | ✅ `reset_4w_long`, `reset_3w_long`, `reset_upright_4w` reach only 2 wheels in game (RocketSim: 3–4) |
-| The first wheel contact counts as a ball touch (`Ball_TA.OnCarTouch`, no `Car_TA.OnHitBall`) | ✅ every `reset_*` / `push_*` test: a touch on the first wheel row |
+| Each wheel on the ball pushes it 1.667 uu/s per tick along that wheel's contact normal, through the ball's centre (no spin), whatever the speed, compression, throttle or wheel; the car feels no reaction | ✅ fit over 681 wheel-only ticks, residual 0.007 uu/s (`reset_*`, `push_drop_wheels_*`, `push_pass_*`, run 20261210-174512); in RocketSim since [PATCHES #50](../../vendor/PATCHES.md#50-each-wheel-on-the-ball-pushes-it-with-a-fixed-impulse). The earlier per-test totals (1 wheel 1.75, 2 wheels 3.2, 4 wheels 5.6 uu/s) are sums over the wheels' different normals |
+| Four wheels hold a falling ball up against gravity | ✅ `push_drop_wheels_100` |
+| Over a long contact that adds up to 20–210 uu/s, enough to keep the ball off the other wheels | ✅ `reset_4w_long`, `reset_3w_long`, `reset_upright_4w` reach only 2 wheels in game; RocketSim matches since #50 (2 wheels at most, wheel masks equal to the tick) |
+| The wheels' friction treats the ball as a static surface, and a wheel on the ball is never sticky | ✅ PATCHES #51, #52 (`push_pass_upright`, `push_pass_throttle`) |
+| The first wheel contact counts as a ball touch (`Ball_TA.OnCarTouch`, HitType 3, no `Car_TA.OnHitBall`), with no extra hit impulse | ✅ every `reset_*` / `push_*` test: a touch on the first wheel row; PATCHES #55 |
+| Later wheel contact is a touch only on a tick a **new** wheel starts touching the ball, and only if **18+ ticks** (0.15 s) have passed since the car's last touch; a join inside the wait never fires later; wheels leaving and continuous contact never fire | ✅ `touchcad_*` (runs 20261210-191313, -192210): 17 ticks never, 19+ always, 18 in 5 of 6; 171 of the 172 joins in all recordings; [PATCHES #58](../../vendor/PATCHES.md#58-a-wheel-touch-fires-only-on-a-new-wheel-18-ticks-after-the-last-touch) |
+| The wait counts from the last touch that fired, not the last join | ✅ `touchcad_seq_13_19`, `_seq_17_23`, `_seq3_1_20_25` |
+| Body contact: `OnHitBall` on every tick of contact, `OnCarTouch` only on its first tick; each new body contact fires whatever the timer | ✅ `touchcad_body_drop` (rows 266–269), `touchcad_cont_lean`, `autoroll_ball_*` |
+| Whether a body hit restarts the wheels' 18-tick wait | open: no recording has a wheel join within 18 ticks of a body hit (RocketSim assumes it does) |
 | 3 wheels on the ball on one tick give the flip back, on that tick | ✅ `reset_3w_1t`, `reset_3w_1t_y`, `reset_3w_long_x`; RocketSim resets on the same tick |
 | 2 wheels never do | ✅ `reset_2w_axles`, `reset_2w_fast`, `reset_2w_side`, `reset_1w` |
 | A reset flip never expires | ✅ `resetwin_0p5`, `_1p5`, `_3p0`, `resetwin_dj_3p0` (dodge or double jump 3 s after the reset still works) |

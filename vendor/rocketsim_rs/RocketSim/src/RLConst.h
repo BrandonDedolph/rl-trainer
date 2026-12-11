@@ -26,6 +26,11 @@ namespace RLConst {
 		ARENA_COLLISION_BASE_RESTITUTION = 0.3f,
 
 		CAR_MASS_BT = 180.f,
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #58): a new wheel on the
+		// ball is a touch (Ball_TA.OnCarTouch) only this many ticks after the
+		// car's last touch
+		WHEEL_BALL_TOUCH_MIN_TICKS = 18,
+
 		BALL_MASS_BT = CAR_MASS_BT / 6.f, // Ref: https://www.reddit.com/r/RocketLeague/comments/bmje9l/comment/emxkwrl/?context=3
 
 		CAR_COLLISION_FRICTION = 0.3f,
@@ -254,10 +259,17 @@ namespace RLConst {
 	namespace BoostPads {
 		// Mostly from a Rocket Science video: https://www.youtube.com/watch?v=xgfa-qZyInw
 		
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #47): measured in game
+		// (RLCal, 2026-12-10): the pickup test is the car's origin inside a
+		// cylinder around the pad, radius 175.6 (small) / 207.8 (big) in 2D and
+		// |dz| < 96.15 from the pad's z, at the car's position halfway through
+		// the tick (PICKUP_TICK_FRACTION; the game tests the rendered, one-tick
+		// interpolated Location). Were 95 / 208 / 144 at the end of the tick.
 		constexpr float
-			CYL_HEIGHT = 95,
-			CYL_RAD_BIG = 208,
-			CYL_RAD_SMALL = 144,
+			CYL_HEIGHT = 96.15f,
+			CYL_RAD_BIG = 207.8f,
+			CYL_RAD_SMALL = 175.6f,
+			PICKUP_TICK_FRACTION = 0.5f,
 
 			BOX_HEIGHT = 64,
 			BOX_RAD_BIG = 160,
@@ -283,8 +295,8 @@ namespace RLConst {
 			{0.f,		-2816.f,	70.f },
 			{-3584.f,	-2484.f,	70.f },
 			{3584.f,	-2484.f,	70.f },
-			{-1788.f,	-2300.f,	70.f },
-			{1788.f,	-2300.f,	70.f },
+			{-1788.f,	-2302.f,	70.f }, // RLCAL PATCH (#47): these four are at y ±2302, not ±2300 (the game reports -2302 for both -y ones; +y by symmetry)
+			{1788.f,	-2302.f,	70.f },
 			{-2048.f,	-1036.f,	70.f },
 			{0.f,		-1024.f,	70.f },
 			{2048.f,	-1036.f,	70.f },
@@ -293,8 +305,8 @@ namespace RLConst {
 			{-2048.f,	1036.f,		70.f },
 			{0.f,		1024.f,		70.f },
 			{2048.f,	1036.f,		70.f },
-			{-1788.f,	2300.f,		70.f },
-			{1788.f,	2300.f,		70.f },
+			{-1788.f,	2302.f,		70.f },
+			{1788.f,	2302.f,		70.f },
 			{-3584.f,	2484.f,		70.f },
 			{3584.f,	2484.f,		70.f },
 			{0.f,		2816.f,		70.f },
@@ -305,13 +317,13 @@ namespace RLConst {
 			{0.f,		4240.f,		70.f }
 		};
 
-		constexpr Vec LOCS_BIG_SOCCAR[LOCS_AMOUNT_BIG] = {
-			{-3584.f,     0.f, 73.f },
-			{ 3584.f,     0.f, 73.f },
-			{-3072.f,  4096.f, 73.f },
-			{ 3072.f,  4096.f, 73.f },
-			{-3072.f, -4096.f, 73.f },
-			{ 3072.f, -4096.f, 73.f }
+		constexpr Vec LOCS_BIG_SOCCAR[LOCS_AMOUNT_BIG] = { // RLCAL PATCH (#47): z 72 in game (OnPickUp location), was 73
+			{-3584.f,     0.f, 72.f },
+			{ 3584.f,     0.f, 72.f },
+			{-3072.f,  4096.f, 72.f },
+			{ 3072.f,  4096.f, 72.f },
+			{-3072.f, -4096.f, 72.f },
+			{ 3072.f, -4096.f, 72.f }
 		};
 
 		constexpr Vec LOCS_SMALL_HOOPS[LOCS_AMOUNT_SMALL_HOOPS] = {

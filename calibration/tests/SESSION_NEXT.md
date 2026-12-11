@@ -43,20 +43,80 @@ Findings: `docs/mechanics/findings/session-2026-12-10b.md`. Tests: the
 | 20261210-192021 | `airroll_*` (7), `ballland_roof`, `ballland_nose` | clean flags: use these, not -172410's |
 | 20261210-192210 | repeats (52 tests from all the groups above) | 50 identical; `autoroll_ball_onewheel*` diverge (body on the ball at the start) |
 | 20261210-192621, -192832, -193044, -193255, -193506 | `speedflip_manual_diag_right`, `_diag_left`, `_offcenter_right`, `_offcenter_left`, `_center` (20 each), the user on the DualSense | 98 of 100 with input (`diag_right_01` empty, `_02` 10 ticks: the user was just picking up the pad), 91 hit the ball. Not analysed yet: `speedflip --fit <run dir>` |
+## Next batch: zap dash (`zapdash2_*`, 17 tests)
+
+The zap dash as the community defines it (docs/mechanics/zap-chain-dash.md):
+nose-down landing on the front wheels, a stick-centred jump while only they
+touch, then a forward flip as the front pops up. The scripts are open loop
+and start from flat ground, so no one needs to be at the controls.
+
+```sh
+calibration/rcon.py --wait "rlcal_run $(names zapdash2_)"
+calibration/physsuite.sh zapdash2 <run id>
+```
+
+Game time: about 60 s (16 tests of 1.5 s settle + 220 ticks, and
+`zapdash2_chain_x3` at 1.5 s + 570 ticks), about 2 minutes with the
+plugin's teleports. What to check, per test, is in its comment: the ticks of
+each press (double jump, flip, or a ground jump in `jumped`), the 3+-wheel
+ticks, and the end speed (RocketSim: 1670 for `zapdash2_opt`, 1580 for
+`zapdash2_wavedash_ref`). The questions the run settles:
+
+1. Is a stick-centred press with only the front wheels down a double jump in
+   the game, and does the landing a few ticks later clear it (so the flip
+   works)? `zapdash2_opt`, `_press_m1`.
+2. A press on the landing tick (`zapdash2_press_p1`, tick 111): RocketSim
+   applies the press and then clears the flags on the same tick, so it
+   reports "nothing" while the car still gets the impulse. Same as the
+   game?
+3. The front pop-up: the front wheels leave on 122 and the flip window is
+   126-130 in RocketSim (`_flip_m2` … `_flip_p2`).
+4. Too early: `zapdash2_flip_early_6`/`_10` must be ground jumps (`jumped`
+   +116 / +120), not dodges.
+5. The chain's three hops identical (on_ground +114/+314/+514).
+## Next speedflip batch: the re-searched optima (v2)
+
+`speedflip_opt_*_v2` (fastest) and `speedflip_coach_*` (coached), 10 tests at
+the end of `tests.rlcal`, searched on RocketSim with #44-#46. Run:
+
+```sh
+calibration/rcon.py --wait "rlcal_run speedflip_opt_center_left_v2 speedflip_coach_center_left speedflip_opt_diag_right_right_v2 speedflip_coach_diag_right_right speedflip_opt_diag_left_left_v2 speedflip_coach_diag_left_left speedflip_opt_offcenter_right_left_v2 speedflip_coach_offcenter_right_left speedflip_opt_offcenter_left_right_v2 speedflip_coach_offcenter_left_right"
+cargo run --release --bin rlcal_kickoff -- <run dir> <the same names>
+```
+
+RocketSim's touch ticks (game should match within 1, except where the small
+pad at (0, -2816) is picked up differently):
+
+| test | touch | landing (3+ wheels) |
+|---|---|---|
+| `speedflip_opt_center_left_v2` | 297 | 192 |
+| `speedflip_coach_center_left` | 297 | 191 |
+| `speedflip_opt_diag_right_right_v2` | 228 | 192 |
+| `speedflip_coach_diag_right_right` | 229 | 192 |
+| `speedflip_opt_diag_left_left_v2` | 228 | 194 |
+| `speedflip_coach_diag_left_left` | 229 | 200 |
+| `speedflip_opt_offcenter_right_left_v2` | 258 | 192 |
+| `speedflip_coach_offcenter_right_left` | 260 | 205 |
+| `speedflip_opt_offcenter_left_right_v2` | 258 | 191 |
+| `speedflip_coach_offcenter_left_right` | 258 | 193 |
+
+This settles whether the new optima hold in game (the old ones lost 3-14
+ticks to the cancel lag). Results go in
+docs/mechanics/findings/speedflip-optimum.md.
 
 ## Still pending
 
 - `gamepad_*`: driven by `calibration/gamepad.py` (a virtual uinput pad), so
   run them with the user's controller put down.
-- A patch for the auto-roll and sticky force with wheels on the ball: take
-  the surface normal from the world wheels only (session-2026-12-10b.md has
-  the change and the numbers: 191313 one-step 0.638 → 0.310 uu/s, other
-  runs unchanged). Then `autoroll_ball_lean_0`'s leftover roll (no
-  throttle, 2–3 uu/s from tick 7).
-- A RocketSim model of the OnCarTouch cadence (≥ 18 ticks since the last
-  touch, only on a wheel join). Open: does a body hit restart the wheels'
-  wait? It needs a pass where the body touches the ball before a wheel
-  joins without throwing it off; none found in RocketSim yet.
+- Done: the auto-roll and sticky force with wheels on the ball (PATCHES
+  #57: 191313 one-step 0.643 → 0.290 uu/s, other runs unchanged) and the
+  OnCarTouch cadence (#58: ≥ 18 ticks since the last touch, only on a
+  wheel join; touch ticks now match in 46 of 50 191313 tests). Still open:
+  `autoroll_ball_lean_0`'s leftover roll (no throttle, 2–3 uu/s on ticks
+  191–212; not the ball wheels' side friction or stickiness), and whether
+  a body hit restarts the wheels' 18-tick wait. That needs a pass where
+  the body touches the ball before a wheel joins without throwing it off;
+  none found in RocketSim yet.
 - Goal frame and back-wall ramp: dense ball-only data in -191529 and -191751
   for a mesh fix (post, crossbar, corner and ramp sweeps; side-wall ramp
   matches). Spin hardly matters, so check the mesh's edge geometry first.
@@ -124,7 +184,8 @@ rlcal_kickoff and rlcal_sim on the runs above):
    after) is 1 tick faster in game.
 2. Wheels push the ball: every tick a wheel's suspension ray is on the ball,
    the ball gets ~1.4 uu/s per wheel along the contact normal (4 wheels hold
-   a falling ball against gravity); RocketSim's push is exactly 0. Over a
+   a falling ball against gravity); RocketSim's push was exactly 0 (fixed:
+   PATCHES #50, 1.667 uu/s per wheel per tick). Over a
    contact that's 20-210 uu/s, enough to keep long contacts at 2 wheels in
    game where RocketSim reaches 3-4 (`reset_4w_long`, `reset_3w_long`,
    `reset_upright_4w`). The first wheel contact also fires

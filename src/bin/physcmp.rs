@@ -15,10 +15,10 @@
 //! from the first recorded ball state, and one step with the recorded car and
 //! ball put back before every tick. The ball lines report touch ticks too:
 //! the game's (RLCal's `hit_n`/`touch_n`, on the row whose state follows the
-//! touch) and RocketSim's (the car's `ball_hit_info`, which since #55 counts
-//! every tick a wheel is on the ball; the game's `touch_n` fires only on
-//! some of those ticks). With several
-//! recordings a ranked ball summary follows.
+//! touch) and RocketSim's (the car's `ball_hit_info`: every body-contact tick,
+//! and since #58 a wheel tick only when a new wheel joins 18+ ticks after the
+//! last touch, as the game's `touch_n`). With several recordings a ranked
+//! ball summary follows.
 //!
 //! Extra lines, when the recording has the data (they never match
 //! calibration/physscore.py's segment pattern):
@@ -59,6 +59,10 @@ struct Recording {
     boost_tracked: bool,
     /// Two-car recording: the second car's team (from the `# car2` header).
     car2: Option<Team>,
+    /// Pads the game took before the first compared row (at go, or during
+    /// the go tick): their position and how many ticks of their cooldown had
+    /// passed by that row. The sim starts with them on cooldown.
+    go_pads: Vec<(f32, f32, u32)>,
 }
 
 fn load(path: &Path) -> Recording {
@@ -85,6 +89,7 @@ fn load(path: &Path) -> Recording {
         .collect();
     // The first row is read in the "go" tick before the recorder applies the
     // test's start velocities; the run starts from the second.
+    let go_pads = if header_boost_tracked { go_pads(&rows, meta("# boost=tracked", "start")) } else { Vec::new() };
     let rows: Vec<HashMap<String, f32>> = rows.into_iter().skip(1).collect();
     let name = path.file_name().unwrap().to_string_lossy().trim_end_matches(".phys.csv").to_owned();
     let frames = path.with_file_name(format!("{name}.csv"));
@@ -101,7 +106,28 @@ fn load(path: &Path) -> Recording {
         // Opposite teams unless the header says they're the same.
         if car2_team.is_some() && car2_team == car_team { Team::Blue } else { Team::Orange }
     });
-    Recording { name, rows, steer_sens, air_sens, dodge_deadzone, boost_tracked, car2 }
+    Recording { name, rows, steer_sens, air_sens, dodge_deadzone, boost_tracked, car2, go_pads }
+}
+
+/// Pads already taken when the compared rows start (`rows` still holds the
+/// go row): one picked during the go tick is logged on the next row (its
+/// cooldown started on that tick); one under the car when the recorder resets
+/// the pads at go is taken at once, before the go row is read, and isn't
+/// logged (the recorder clears the events after the reset): the go row shows
+/// more boost than the test's start amount, and the pad is the one the car
+/// stands on.
+fn go_pads(rows: &[HashMap<String, f32>], start: Option<i64>) -> Vec<(f32, f32, u32)> {
+    let (Some(go), Some(first)) = (rows.first(), rows.get(1)) else { return Vec::new() };
+    let mut out = Vec::new();
+    if first.get("pad_n").is_some_and(|n| *n > 0.0) && first.get("pad_picked") == Some(&1.0) {
+        out.push((first["pad_x"], first["pad_y"], 0));
+    }
+    if let Some(start) = start
+        && boost_of(go) - start as f32 > PICKUP_MIN
+    {
+        out.push((go["x"], go["y"], 1));
+    }
+    out
 }
 
 /// Recordings from before the `# boost=` header: the recorder kept boost at
@@ -233,12 +259,39 @@ impl Sim {
         let car2 = rec.car2.map(|team| arena.pin_mut().add_car(team, CarConfig::octane()));
         let mut s = Self { arena, car, prev_jump: false, boost_tracked: rec.boost_tracked, car2 };
         s.set_ball(first);
-        let mut st = s.state();
+        // The wheel rays run before Bullet's step, against the broadphase
+        // bounds of the last step: one tick with the ball in place and the car
+        // high up away from it (no pads, no contact) moves the ball's bounds
+        // there, so the first tick's rays see a ball under the wheels.
+        let base = s.state();
+        let base2 = car2.map(|id| s.arena.pin_mut().get_car(id));
+        let side = if first.get("bx").is_some_and(|x| *x > 0.0) { -3500.0 } else { 3500.0 };
+        let mut away = base;
+        away.pos = Vec3::new(side, 0.0, 1800.0);
+        s.arena.pin_mut().set_car(car, away).unwrap();
+        if let (Some(id), Some(mut st)) = (car2, base2) {
+            st.pos = Vec3::new(side, 1000.0, 1800.0);
+            s.arena.pin_mut().set_car(id, st).unwrap();
+        }
+        s.arena.pin_mut().step(1);
+        if let (Some(id), Some(st)) = (car2, base2) {
+            s.arena.pin_mut().set_car(id, st).unwrap();
+        }
+        s.set_go_pads(&rec.go_pads);
+        s.set_ball(first);
+        let mut st = base;
         set_kinematics(&mut st, first);
         st.boost = if rec.boost_tracked { boost_of(first) } else { 100.0 };
         // A car placed in the air with its flags set (`carflags`).
         st.has_jumped = first.get("jumped").is_some_and(|v| *v == 1.0);
         st.has_double_jumped = first.get("double_jumped").is_some_and(|v| *v == 1.0);
+        // Wheels already on the ball at go (from the settle): not a new
+        // contact, so not a touch (#58). The game's wheel order swaps left
+        // and right (bit 0 FL, 1 FR, 2 BL, 3 BR).
+        if let Some(m) = first.get("wball_mask") {
+            let m = *m as u32;
+            st.wheels_on_ball = [1, 0, 3, 2].map(|bit| m & (1 << bit) != 0);
+        }
         s.arena.pin_mut().set_car(car, st).unwrap();
         s.set_car2(first);
         s
@@ -256,6 +309,27 @@ impl Sim {
         st.ang_vel = v3(r, "c2_avx", "c2_avy", "c2_avz");
         st.boost = 100.0;
         self.arena.pin_mut().set_car(id, st).unwrap();
+    }
+    /// Put the pads the game took before the first row on cooldown: the pad
+    /// nearest each (x, y), within 250 uu (for a go pickup, the car's
+    /// position).
+    fn set_go_pads(&mut self, pads: &[(f32, f32, u32)]) {
+        for &(x, y, ticks_ago) in pads {
+            let n = self.arena.num_pads();
+            let dist = |i: usize| {
+                let p = self.arena.get_pad_config(i).position;
+                (p.x - x).hypot(p.y - y)
+            };
+            let Some(i) = (0..n).min_by(|a, b| dist(*a).total_cmp(&dist(*b))) else { continue };
+            if dist(i) > 250.0 {
+                continue;
+            }
+            let big = self.arena.get_pad_config(i).is_big;
+            let mut st = self.arena.get_pad_state(i);
+            st.is_active = false;
+            st.cooldown = if big { 10.0 } else { 4.0 } - ticks_ago as f32 / 120.0;
+            self.arena.pin_mut().set_pad_state(i, st);
+        }
     }
     fn car2_state(&mut self) -> Option<CarState> {
         let id = self.car2?;

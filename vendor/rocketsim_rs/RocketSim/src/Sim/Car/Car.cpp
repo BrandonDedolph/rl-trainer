@@ -132,11 +132,13 @@ void Car::_PreTickUpdate(GameMode gameMode, float tickTime, const MutatorConfig&
 	// Update wheelsWithContact
 	int numWheelsInContact = 0;
 	int numWheelsOnBall = 0; // RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #53, #55)
+	_newWheelOnBall = false; // RLCAL PATCH (#58)
 	for (int i = 0; i < _bulletVehicle.m_wheelInfo.size(); i++) {
 		bool inContact = _bulletVehicle.m_wheelInfo[i].m_raycastInfo.m_isInContact;
 		_internalState.wheelsWithContact[i] = inContact;
 		numWheelsInContact += inContact;
 		bool onBall = inContact && btVehicleRL::isBallContact(_bulletVehicle.m_wheelInfo[i]);
+		_newWheelOnBall |= onBall && !_internalState.wheelsOnBall[i]; // RLCAL PATCH (#58)
 		_internalState.wheelsOnBall[i] = onBall;
 		numWheelsOnBall += onBall;
 	}
@@ -568,7 +570,10 @@ void Car::_UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int 
 	bool stickyGate = _prevWheelsHaveWorldContact;
 	_prevWheelsHaveWorldContact = wheelsHaveWorldContact;
 	if (stickyGate) {
-		btVector3 upwardsDir = _bulletVehicle.getUpwardsDirFromWheelContacts();
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #57): the sticky force's
+		// normal comes from the wheels on the world; a wheel on the ball adds
+		// nothing (was: every touching wheel).
+		btVector3 upwardsDir = _bulletVehicle.getUpwardsDirFromWheelContacts(true);
 
 		bool fullStick = (realThrottle != 0) || (absForwardSpeed_UU > STOPPING_FORWARD_VEL);
 
@@ -967,7 +972,9 @@ void Car::_UpdateAutoRoll(float tickTime, const MutatorConfig& mutatorConfig, in
 
 	btVector3 groundUpDir;
 	if (numWheelsInContact > 0) {
-		groundUpDir = _bulletVehicle.getUpwardsDirFromWheelContacts();
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #57): the normal from the
+		// wheels on the world only (numWheelsInContact counts those, #53).
+		groundUpDir = _bulletVehicle.getUpwardsDirFromWheelContacts(true);
 	} else {
 		groundUpDir = _internalState.worldContact.contactNormal;
 	}

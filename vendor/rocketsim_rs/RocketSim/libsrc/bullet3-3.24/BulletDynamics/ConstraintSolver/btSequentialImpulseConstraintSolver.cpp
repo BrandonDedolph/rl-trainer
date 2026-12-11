@@ -1169,6 +1169,13 @@ void btSequentialImpulseConstraintSolver::convertContactSpecial(btCollisionObjec
 	// Calculate average distance and normal
 	float distance = obj.m_specialResolveInfo.m_totalDist / obj.m_specialResolveInfo.m_numSpecialCollisions;
 	btVector3 normal = obj.m_specialResolveInfo.m_totalNormal / obj.m_specialResolveInfo.m_numSpecialCollisions;
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #59): the mean of the
+	// contact normals is a direction. When the ball touches faces at an angle
+	// (goal post, crossbar, ramp facets) it is shorter than 1, and the contact
+	// and friction setup below, which assume a unit normal, then give the
+	// friction a part along the normal and spin of the wrong sign.
+	if (normal.length2() > SIMD_EPSILON)
+		normal.normalize();
 
 	// Create a temporary manifold for this collision
 	btManifoldPoint specialTempManifold = {};

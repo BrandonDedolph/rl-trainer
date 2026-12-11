@@ -644,6 +644,111 @@ fn set_car_resets_previous_tick_contact() {
     assert_eq!((fresh.pos, fresh.vel, fresh.ang_vel), (reset.pos, reset.vel, reset.ang_vel));
 }
 
+/// Put the car in a recorded state with no boost, then step `n` ticks with
+/// the same input (open loop); the step indices on which boost went up.
+fn pad_pickups(r: &Row, c: CarControls, n: usize) -> Vec<usize> {
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let mut st = arena.pin_mut().get_car(id);
+    st.pos = Vec3::new(r.0[0], r.0[1], r.0[2]);
+    st.rot_mat = rot_from_quat(r.1[0], r.1[1], r.1[2], r.1[3]);
+    st.vel = Vec3::new(r.2[0], r.2[1], r.2[2]);
+    st.ang_vel = Vec3::new(r.3[0], r.3[1], r.3[2]);
+    st.boost = 0.0;
+    arena.pin_mut().set_car(id, st).unwrap();
+    arena.pin_mut().set_car_controls(id, c).unwrap();
+    let mut out = Vec::new();
+    let mut boost = 0.0;
+    for i in 0..n {
+        arena.pin_mut().step(1);
+        let b = arena.pin_mut().get_car(id).boost;
+        if b > boost + 0.5 {
+            out.push(i);
+        }
+        boost = b;
+    }
+    out
+}
+
+/// Facing +y on the floor, as the boostpad_* tests drive (quaternion as recorded).
+const FACING_Y: [f32; 4] = [-0.0033691, 0.0033744, 0.7071015, 0.707096];
+
+/// #47: a small pad is picked up with the car's origin 175.6 uu away in 2D
+/// (stock: 144). Driving past (0, -2816) 160 uu to the side (recorded:
+/// boostpad_small_dx160 from tick 274; the game picks it up during the
+/// second tick, row 276). Stock RocketSim never picks it up.
+#[test]
+fn small_pad_pickup_radius() {
+    if !meshes() {
+        return;
+    }
+    let row: Row = ([160.0, -2894.37, 17.0], FACING_Y, [0.0, 1301.731, 0.371], [-0.00021, 0.0, 0.0]);
+    assert_eq!(pad_pickups(&row, CarControls { throttle: 1.0, ..Default::default() }, 30), vec![1]);
+}
+
+/// #47: the height limit is |dz| < 96.15 above the pad's z, tested halfway
+/// through the tick. Flying over (0, -1024) about 97 uu above it and coming
+/// down (recorded: boostpad_height_168 from tick 200; the game picks it up
+/// during the second tick, row 202, with the car 157-174 uu past the pad).
+/// Stock RocketSim (|dz| < 95, end of the tick) never picks it up.
+#[test]
+fn pad_pickup_height_mid_tick() {
+    if !meshes() {
+        return;
+    }
+    let row: Row = ([0.0, -883.27, 166.87], [0.0, 0.0, std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2], [0.0, 2000.0, -55.871], [0.0, 0.0, 0.0]);
+    assert_eq!(pad_pickups(&row, CarControls::default(), 10), vec![1]);
+}
+
+/// #47: big pad radius 207.8 at mid-tick: passing (3584, 0) 205 uu to the
+/// side picks it up on the game's tick (boostpad_big_dx205 from tick 261,
+/// row 263; stock one tick early), 215 uu never (boostpad_big_dx215).
+#[test]
+fn big_pad_pickup_edge() {
+    if !meshes() {
+        return;
+    }
+    let c = CarControls { throttle: 1.0, ..Default::default() };
+    let at205: Row = ([3379.0, -44.56, 17.0], FACING_Y, [0.0, 1269.251, 0.371], [-0.00021, 0.0, 0.0]);
+    assert_eq!(pad_pickups(&at205, c, 10), vec![1]);
+    let at215: Row = ([3369.0, -97.24, 17.0], FACING_Y, [0.0, 1256.681, 0.371], [-0.00021, 0.0, 0.0]);
+    assert_eq!(pad_pickups(&at215, c, 40), Vec::<usize>::new());
+}
+
+/// #47: a car parked on a pad takes it again when it respawns, through the
+/// same cylinder (stock switched to an AABB box for the car on the pad):
+/// 4 s for a small pad and 10 s for a big one (recorded: boostpad_small_respawn
+/// 480-481 ticks, boostpad_big_respawn 1199-1200; the frame clock moves it a
+/// tick). Stock gave 1202 for the big pad. Boost is emptied after
+/// each pickup, as the big pad's recording does with `setboost 0`.
+#[test]
+fn pad_respawn_under_parked_car() {
+    if !meshes() {
+        return;
+    }
+    for (pos, respawn) in [([0.0, -2816.0, 17.0], 480), ([3584.0, 0.0, 17.0], 1200)] {
+        let mut arena = Arena::default_standard();
+        let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+        let mut st = arena.pin_mut().get_car(id);
+        st.pos = Vec3::new(pos[0], pos[1], pos[2]);
+        st.rot_mat = rot_from_quat(FACING_Y[0], FACING_Y[1], FACING_Y[2], FACING_Y[3]);
+        st.boost = 0.0;
+        arena.pin_mut().set_car(id, st).unwrap();
+        let mut picks = Vec::new();
+        for i in 0..respawn + 20 {
+            arena.pin_mut().step(1);
+            let mut st = arena.pin_mut().get_car(id);
+            if st.boost > 0.5 {
+                picks.push(i);
+                st.boost = 0.0;
+                arena.pin_mut().set_car(id, st).unwrap();
+            }
+        }
+        assert_eq!(picks.len(), 2, "{pos:?}: {picks:?}");
+        assert_eq!(picks[1] - picks[0], respawn, "{pos:?}: {picks:?}");
+    }
+}
+
 /// A recorded ball row: pos, vel, angvel.
 type BallRow = ([f32; 3], [f32; 3], [f32; 3]);
 
@@ -663,10 +768,14 @@ fn step_on_ball(car: &Row, ball: &BallRow, wheels: [bool; 4], c: CarControls) ->
     step_from_row(&mut arena, id, car, c);
     arena.pin_mut().set_ball(b);
     // Last tick's contact (#8's gates): these wheels, none on the world.
+    // The warm-up tick's wheels and touch are forgotten, so the wheels join
+    // the ball on the real tick (#58).
     let mut st = arena.pin_mut().get_car(id);
     st.wheels_with_contact = wheels;
     st.is_on_ground = wheels.iter().filter(|w| **w).count() >= 3;
     st.wheels_have_world_contact = false;
+    st.wheels_on_ball = [false; 4];
+    st.ball_hit_info.is_valid = false;
     arena.pin_mut().set_car(id, st).unwrap();
     let tick = arena.get_tick_count();
     step_from_row(&mut arena, id, car, c);
@@ -739,6 +848,94 @@ fn throttle_on_the_ball() {
     let err = dist(c.vel, [0.0, 19.231, -205.221]);
     assert!(err < 0.05, "car vel {:?} ({err} uu/s off)", c.vel);
     assert!(dist(c.ang_vel, [-0.00901, 0.0, 0.0]) < 0.005, "car ang vel {:?}", c.ang_vel);
+}
+
+/// #57: the car leans on a resting ball with throttle 0.5, front pair on the
+/// ball and back pair on the floor (autoroll_ball_lean_05, run
+/// 20261210-191313, rows 2 -> 3). The auto-roll and the sticky force take
+/// their normal from the floor wheels only; with every touching wheel (#53)
+/// RocketSim was 4.3 uu/s and 0.56 rad/s off.
+#[test]
+fn auto_roll_and_sticky_normal_from_world_wheels() {
+    if !meshes() {
+        return;
+    }
+    let car: Row = (
+        [0.0, -2129.97, 39.2],
+        [0.3589576, -0.3605707, 0.6094721, 0.6080148],
+        [-0.021, 3.161, 47.911],
+        [-0.73111, 0.16791, 0.30661],
+    );
+    let ball: BallRow = ([0.0, -1999.94, 93.0], [0.0, 4.391, 0.0], [-0.04821, 0.0, 0.0]);
+    let c = CarControls { throttle: 0.5, ..Default::default() };
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let mut b = arena.pin_mut().get_ball();
+    b.pos = Vec3::new(ball.0[0], ball.0[1], ball.0[2]);
+    b.vel = Vec3::new(ball.1[0], ball.1[1], ball.1[2]);
+    b.ang_vel = Vec3::new(ball.2[0], ball.2[1], ball.2[2]);
+    arena.pin_mut().set_ball(b);
+    step_from_row(&mut arena, id, &car, c);
+    arena.pin_mut().set_ball(b);
+    // Last tick: all four wheels down, the back pair on the floor.
+    let mut st = arena.pin_mut().get_car(id);
+    st.wheels_with_contact = [true; 4];
+    st.is_on_ground = true;
+    st.wheels_have_world_contact = true;
+    arena.pin_mut().set_car(id, st).unwrap();
+    step_from_row(&mut arena, id, &car, c);
+    let s = arena.pin_mut().get_car(id);
+    assert_eq!(s.wheels_on_ball, [true, true, false, false]);
+    let dv = dist(s.vel, [0.381, 6.351, 39.271]);
+    let dav = dist(s.ang_vel, [-1.16291, 0.32921, 0.61031]);
+    assert!(dv < 0.1, "car vel {:?} ({dv} uu/s off)", s.vel);
+    assert!(dav < 0.01, "car ang vel {:?} ({dav} rad/s off)", s.ang_vel);
+}
+
+/// #58: a wheel on the ball is a touch only on a tick a new wheel joins, and
+/// only 18+ ticks after the car's last touch (touchcad_*, runs
+/// 20261210-191313 and -192210: 17 ticks never fired, 18 in 5 of 6 cases,
+/// 19+ always). The upside-down car of `wheels_push_the_ball` with all four
+/// wheels on the ball; before the tick, `before` were on it and the last
+/// touch was `ago` ticks back.
+#[test]
+fn wheel_touch_cadence() {
+    if !meshes() {
+        return;
+    }
+    let car: Row = ([0.0, -8.3, 920.41], [0.7067561, 0.7067667, -0.0220945, 0.0220999], [0.0, -39.051, -302.891], [-0.19031, 0.0, 0.0]);
+    let ball: BallRow = ([0.0, -2.39, 1019.72], [0.0, 30.271, -284.561], [0.0; 3]);
+    let touch = |before: [bool; 4], ago: Option<u64>| {
+        let mut arena = Arena::default_standard();
+        let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+        arena.pin_mut().step(40);
+        let mut b = arena.pin_mut().get_ball();
+        b.pos = Vec3::new(ball.0[0], ball.0[1], ball.0[2]);
+        b.vel = Vec3::new(ball.1[0], ball.1[1], ball.1[2]);
+        b.ang_vel = Vec3::new(ball.2[0], ball.2[1], ball.2[2]);
+        arena.pin_mut().set_ball(b);
+        step_from_row(&mut arena, id, &car, CarControls::default());
+        arena.pin_mut().set_ball(b);
+        let tick = arena.get_tick_count();
+        let mut st = arena.pin_mut().get_car(id);
+        st.wheels_with_contact = [true; 4];
+        st.wheels_have_world_contact = false;
+        st.wheels_on_ball = before;
+        st.ball_hit_info.is_valid = ago.is_some();
+        st.ball_hit_info.tick_count_when_hit = tick - ago.unwrap_or(0);
+        arena.pin_mut().set_car(id, st).unwrap();
+        step_from_row(&mut arena, id, &car, CarControls::default());
+        let s = arena.pin_mut().get_car(id);
+        assert_eq!(s.wheels_on_ball, [true; 4]);
+        s.ball_hit_info.is_valid && s.ball_hit_info.tick_count_when_hit == tick
+    };
+    let back = [false, false, true, true];
+    assert!(touch([false; 4], None), "first contact");
+    assert!(touch(back, Some(18)), "front pair joins 18 ticks after the touch");
+    assert!(touch(back, Some(40)));
+    assert!(!touch(back, Some(17)), "join 17 ticks after the touch");
+    assert!(!touch(back, Some(1)));
+    assert!(!touch([true; 4], Some(40)), "continuous contact never re-fires");
 }
 
 /// The car's pitch rate (about its right axis), rad/s.
@@ -867,4 +1064,36 @@ fn no_jump_or_dodge_just_after_wall_jump() {
     assert!(before.is_on_ground && !after.is_on_ground);
     assert!(!after.has_flipped && !after.has_double_jumped);
     assert!((after.vel.x + 279.0).abs() < 15.0, "{:?}", after.vel); // game -279.6 -> -271.5
+}
+
+/// #59: the ball's averaged world-contact normal is normalized. A ball flying
+/// at the left goal post's front corner touches the post's face and its
+/// 45-degree chamfer; the mean of those normals is shorter than 1 and stock
+/// RocketSim's friction then pushed the ball along the slide and spun it the
+/// wrong way. Recorded rows (run 20261210-191529): `frame_post_p15_1500` tick
+/// 92 -> 93 and `frame_post_p0_2500` 88 -> 89, game velocity and spin after
+/// the bounce. Stock RocketSim gave (-492.0, -799.1, -109.2), spin z +1.4
+/// (game -2.18) for the first, 142 uu/s off; the second was 87 uu/s off.
+#[test]
+fn ball_frame_contact_normal_is_unit() {
+    if !meshes() {
+        return;
+    }
+    let cases = [
+        ([907.75, 5035.92, 298.84], [0.0, 1488.221, -85.761], [-359.271, -824.311, -64.971], [0.70011, -0.13341, -2.17821]),
+        ([892.75, 5039.80, 299.05], [0.0, 2483.401, -72.011], [-1231.591, -928.221, -55.161], [0.40851, -0.18651, -5.98311]),
+    ];
+    for (pos, vel, game_v, game_w) in cases {
+        let mut arena = Arena::default_standard();
+        let ball = BallState {
+            pos: Vec3::new(pos[0], pos[1], pos[2]),
+            vel: Vec3::new(vel[0], vel[1], vel[2]),
+            ..Default::default()
+        };
+        arena.pin_mut().set_ball(ball);
+        arena.pin_mut().step(1);
+        let b = arena.pin_mut().get_ball();
+        assert!(dist(b.vel, game_v) < 0.5, "vel {:?}, game {game_v:?}", b.vel);
+        assert!(dist(b.ang_vel, game_w) < 0.01, "spin {:?}, game {game_w:?}", b.ang_vel);
+    }
 }

@@ -1161,6 +1161,113 @@ ball, the sticky force and the auto-roll were on, and nothing counted as a
 touch. In the game the slow passes are thrown off at 2 wheels and never
 reset; stock RocketSim reset all of them.
 
+## #47 Boost pad pickup as measured in game
+
+**Files:** `RocketSim/src/RLConst.h` (`BoostPads`), `RocketSim/src/Sim/BoostPad/BoostPad.cpp`
+(`_CheckCollide`, `_PreTickUpdate`). Uses #30's `Car::_tickStartPos`.
+
+**Change:**
+
+- The pad is taken when the car's origin is inside a vertical cylinder
+  around the pad: radius **175.6** (small; was 144) / **207.8** (big; was
+  208) in 2D, and |dz| < **96.15** (was 95) from the pad's z.
+- The point tested is the car's position **halfway through the tick**,
+  `lerp(tick start, tick end, 0.5)` (`PICKUP_TICK_FRACTION`), not the end
+  of the tick.
+- The same cylinder for every car. Stock RocketSim tested an AABB box (pad
+  z to z + 64, ±120 / ±160) against the car's AABB when the car had touched
+  the pad on the previous tick; that box is above a car on the floor, so a
+  parked car's "touch" flickered every tick.
+- A pad's cooldown ends on the exact tick: under 1% of a tick left counts as
+  0 (1200 float subtractions of 1/120 left ~1e-5 s of a big pad's 10 s, and
+  it came back on tick 1201).
+- Pad positions from the game's `OnPickUp` locations: (±1788, ±2302), not
+  ±2300 (the −y pair recorded, +y by symmetry); big pads at z 72, not 73
+  ((3584, 0) recorded, the rest by symmetry).
+
+physcmp (not RocketSim): pads the game took before the first compared row
+start on cooldown in the sim (one taken during the go tick is on the next
+row's pad columns; one under the car when RLCal resets the pads at go shows
+as go-row boost above the test's start amount). Before, the sim took them a
+second time (`boostpad_big_respawn` at tick 303, `boostpad_height_158/163`).
+
+**Evidence** (RLCal, 2026-12-10; runs 20261210-172410 `boostpad_*`,
+-172223 `boostpad_small_dx0`, -172247 / -173316 / -173351 the kickoff tests;
+full write-up in `docs/mechanics/findings/boost-pads.md`):
+
+- The game tests the car actor's **Location**, which RL interpolates one
+  tick behind the rigid body for drawing: on a frame drawn during tick k the
+  frame log's `car_x/y/z` lies between phys.csv rows k and k+1. Fitting a
+  cylinder on those per-frame positions (every frame before a pickup
+  outside, a frame of the pickup tick inside, pads never taken never inside;
+  frames with a full tank skipped) fits all 90 small-pad and 12 big-pad
+  constraints: small radius 174.72–176.00, big 206.70–208.00, height
+  95.92–96.38.
+- No cylinder fits the rigid body at the end of the tick (stock's point):
+  `boostpad_height_168` is not taken at (157.4 uu past the pad, 96.36 above)
+  but taken at (174.07, 95.80) one tick later; nor at the start of the tick:
+  `boostpad_small_fast` is taken at 189.2 uu, `boostpad_small_dx0` isn't at
+  186.0. The origin, not the hitbox: head on the nose is 92–103 uu from the
+  pad at the pickup, side on (`dx160`) the hitbox's side is 118 uu away.
+- The frame clock moves the game's pickup by up to a tick: the same
+  kickoff (`speedflip_opt_offcenter_right_left`) took (0, −2816) 113, 111 and
+  112 ticks after go in three runs. With no frames, RocketSim tests a fixed
+  point of the tick. Over the 44 pickups (one step, sizes inside the ranges
+  above): fraction 0.0 (start): 3 missed/extra; 0.4: 1; **0.5: 0 missed,
+  29 on the tick, 15 one off**; 0.6 and later: 15+ one tick early; 1.0
+  (end): 28 early. 175.6 / 207.8 are the radii inside the ranges that miss
+  nothing at 0.5 (207.4 misses `boostpad_big_dx195`).
+- Respawn ✅ 4 s / 10 s ±1 tick (the game's timer lands on a frame): small
+  480 ticks (`boostpad_small_respawn`), big 1199 (`boostpad_big_respawn`).
+
+**Results.** physcmp one step, pickup ticks against the game over every
+boost-tracked recording (44 pickups):
+
+| | on the game's tick | 1 tick off | 2–6 off | missed or extra |
+|---|---|---|---|---|
+| main | 3 | 6 | 19 | 20 |
+| #47 | 28 | 16 | 0 | 0 |
+
+| test (run 172410) | game | main | #47 |
+|---|---|---|---|
+| `boostpad_small_dx0` / `_dx100` | 266 / 269 | 268 / 272 | 266 / 269 |
+| `boostpad_small_dx130` / `_dx140` | 272 / 274 | 276 / 280 | 271 / 273 |
+| `boostpad_small_dx148` / `_dx160` | 275 / 276 | missed | 275 / 276 |
+| `boostpad_small_fast` | 234 | 236 | 235 |
+| `boostpad_big_dx150` / `_dx205` | 252 / 263 | 251 / 262 | 252 / 263 |
+| `boostpad_big_dx0` / `_dx195` / `_fast`, `_dx215` / `_dx230` (none) | 245 / 259 / 266 | same | same |
+| `boostpad_height_158` / `_163` (taken in the go tick) | before row 1 | again at 184 / 183 | not again |
+| `boostpad_height_168` | 202 | missed | 202 |
+| `boostpad_height_175` | none | none | none |
+| `boostpad_full_skip` | 393 | 398 | 393 |
+| `boostpad_small_respawn` (open loop) | 663 | 184, 664 | 662 |
+| `boostpad_big_respawn` (open loop) | 1381 | 303 | 1381 |
+| `speedflip_user_median` (×3 runs) | 412 / 414 / 412 | +4 | 0 |
+| `speedflip_opt_offcenter_*` (×3 runs, 2 pads) | | both pads missed | 0 or ±1 |
+
+`rlcal_kickoff` touch ticks (steps from go; game 260 for both off-centre
+tests): on main 257 → 257 (main lacks #44's cancel lag, so its car is fast
+and early anyway); on the #44–#46 branch (worktree-agent-a6260fd781d89a43f)
+**274 → 260**, approach 271.9 → 258.5 (game 258.6), and open-loop end
+position 190.0 → 11.0 uu (`_left_right`) and 177.7 → 36.2 (`_right_left`);
+the other four kickoff tests unchanged.
+
+Whole suite, against main a42aae0 (with #50–#56): physscore's line is
+unchanged on every run (car suite 20261209-204625 and all thirteen 2026-12-10
+runs), and physscore --compare finds 0 tests worse on every run; only the
+boostpad and speedflip tests' boost lines change. (On the older main 21c7cc0
+it flagged `speedflip_opt_offcenter_right_left` 330.9 → 331.0 uu end
+position: open-loop noise in a run already 330 uu off without #44.)
+
+`tests/rocketsim_patches.rs`: `small_pad_pickup_radius` (`dx160`, taken on
+the game's tick; stock never), `pad_pickup_height_mid_tick` (`height_168`),
+`big_pad_pickup_edge` (`dx205` on the game's tick, stock a tick early;
+`dx215` never), `pad_respawn_under_parked_car` (480 / 1200 ticks; stock 1202
+for the big pad). All four fail on stock.
+
+**Not done:** the game's frame clock (pickups ±1 tick in game, see above);
+the big-pad height and other car rotations aren't recorded.
+
 ## #50 Each wheel on the ball pushes it with a fixed impulse
 
 **Files:** `btVehicleRL.cpp` (`updateSuspension`, `isBallContact`),
@@ -1244,9 +1351,8 @@ impulse and its 2-tick cadence are untouched.
 never Car_TA.OnHitBall; the first wheel tick's ball dv is the plain #50 push
 (no extra impulse); and a body hit right after wheel contact gets the extra
 impulse on its first tick, so wheel ticks don't use up the cadence
-(`push_drop_wheels_200` hit 33, `_400` hit 24, as recorded). OnCarTouch
-re-fires only on some later wheel ticks (after 25–33 ticks with a new wheel
-joining, not after 10); RocketSim counts every tick (open question).
+(`push_drop_wheels_200` hit 33, `_400` hit 24, as recorded). Which wheel
+ticks are touches: #58.
 
 ## #56 Exact ray hit on the ball
 
@@ -1313,9 +1419,279 @@ back pair only, `reset_3w_long_x` 34-45 FL, 46-58 FL+BL, 59-63 FR+FL+BL,
 (#51, `push_pass_upright` row 23), `throttle_on_the_ball` (#52–#54,
 `push_pass_throttle` row 37).
 
-Open questions: when the game's OnCarTouch re-fires during long wheel
-contact; the auto-roll with wheels on both the ball and the world at once
-(not recorded).
+Open questions after #56: when the game's OnCarTouch re-fires during long
+wheel contact; the auto-roll with wheels on both the ball and the world at
+once. Both open questions are answered by the 2026-12-10b recordings: #57 and #58
+below.
+
+## #57 Auto-roll and sticky force: the surface normal from the world wheels only
+
+**Files:** `btVehicleRL.cpp`, `btVehicleRL.h`
+(`getUpwardsDirFromWheelContacts(worldOnly)`), `Car.cpp` (`_UpdateWheels`,
+`_UpdateAutoRoll`).
+
+**Change:** the sticky force's direction and the auto-roll's "ground up"
+direction average the contact normals of the wheels on the world only. A
+wheel on the ball adds nothing. With no world wheel touching, the direction is
+the car's up vector, as before. #53 already counted only the world wheels
+to decide whether the auto-roll runs. Now it also takes its direction from
+them. Was: every touching wheel's normal, the ball's included.
+
+**Why** (`autoroll_ball_*`, run 20261210-191313, repeated in -192210):
+the car leans on a resting ball, pitched 62–70°, with the back pair on the
+floor and the front pair (or one front wheel) on the ball, and throttle 0,
+±0.5 or 1. On the ticks with wheels on both the ball and the floor, RocketSim
+missed the game by a fixed amount whenever throttle was non-zero: (game −
+RocketSim) ≈ (0, −4.2, 0) uu/s and −0.46 rad/s about x per tick (one wheel on
+the ball: −2.1 uu/s, −0.31 rad/s). Both parts are needed. One-step rms on the
+clean mixed ticks (session-2026-12-10b.md):
+
+| variant | `lean_05` dv / dav | `lean70` | `onewheel` | `off20` |
+|---|---|---|---|---|
+| #53 (before) | 4.32 / 0.555 | 4.82 / 0.593 | 2.07 / 0.421 | 2.97 / 0.508 |
+| auto-roll normal from world wheels only | 3.68 / 0.001 | 3.47 / 0.001 | 1.68 / 0.001 | 2.49 / 0.001 |
+| sticky normal from world wheels only | 0.73 / 0.555 | 2.47 / 0.593 | 0.44 / 0.421 | 0.55 / 0.508 |
+| **both (this patch)** | **0.02 / 0.001** | **0.02 / 0.000** | **0.03 / 0.001** | **0.03 / 0.001** |
+
+Turning the auto-roll off whenever a wheel is on the ball is worse (`lean_05`
+3.92 / 0.562).
+
+## #58 A wheel touch fires only on a new wheel, 18+ ticks after the last touch
+
+**Files:** `Arena.cpp` (`Step`, the #55 wheel touch), `Car.cpp`
+(`_PreTickUpdate`), `Car.h` (`Car::_newWheelOnBall`), `RLConst.h`
+(`WHEEL_BALL_TOUCH_MIN_TICKS` = 18).
+
+**Change:** #55's wheel touch (setting `ballHitInfo`) now happens only on a
+tick when a wheel starts touching the ball, meaning its `wheelsOnBall` bit
+was clear the tick before. It also needs at least 18 ticks since the car's
+last touch (`ballHitInfo.tickCountWhenHit`), or no valid touch yet. A join
+inside the wait never fires later. Wheels leaving and continuous contact
+never fire. Body hits are unchanged: they set `ballHitInfo` on every contact
+tick, as `Car_TA.OnHitBall` fires. Was (#55): every tick with a wheel on the
+ball.
+
+**Rule found** (`touchcad_*`, 41 tests in run 20261210-191313 and the
+repeats in -192210; then every wheel join in every run that records
+`wball_mask`, from 20261210-174502 on):
+
+- `Ball_TA.OnCarTouch` fires on a wheel join (a new bit in `wball_mask`) if
+  at least 18 ticks have passed since the car's last OnCarTouch. Joins 1–17
+  ticks after it never fired: `join13`–`join17`, `xjoin14`, `xjoin16`,
+  `seq_12_15`, `seq_13_17`, `gap15`, and the first joins of the `seq_`
+  tests. Joins 19 or more ticks after it always fired: `join19`–`join28`,
+  `xjoin20`/`24`/`31`, `gap19`–`gap30`, and every second join of `seq_`.
+- Exactly 18 ticks fired in 5 of 6 cases: `join18` ×2, `seq_17_23` ×2, and
+  `body_after` in the repeat but not in its first run. Over all 172 joins
+  after go, "fire at ≥ 18 ticks" matches 171. The one miss isn't a
+  game-time threshold. The frame time (`t_s`) across the 18-tick cases
+  overlaps: 0.149048 s fired (`body_after`, repeat) and 0.149597 s didn't
+  (`body_after`, first run). So the boundary is 18 ticks, and the miss is
+  probably float rounding at exactly 0.15 s in the game's timer, which isn't
+  recorded (`rb_time` is 0).
+- The wait counts from the last touch that fired, not the last join:
+  `seq_13_19` (13 no, then 19 yes), `seq_17_23` (18 yes, then 7 no),
+  `seq3_1_20_25`.
+- Continuous contact never re-fires: `cont_ontop` has 163 ticks of contact,
+  `cont_frontaxle` 70 ticks after its touch.
+- Body contact: `OnHitBall` (`hit_n`) fires on every tick of contact, but
+  `OnCarTouch` only on the episode's first tick (`touchcad_body_drop` rows
+  266–269: `hit_n` on all 4, `touch_n` on 266).
+
+**Open:** does a body hit restart the wheels' 18-tick wait? No recording has
+a wheel join less than 18 ticks after a body hit. The only join after a body
+hit is `dribble_air_nose`, run 20261210-174647, 54 ticks later; it fired.
+RocketSim can't set one up either, because the body hit throws the ball off
+the wheels. The patch lets a body hit restart the wait, since it sets
+`ballHitInfo`. If the game's timer only counts `OnCarTouch`, a body contact
+longer than one tick would start the wait from its first tick, not its last.
+
+**Measurement fix (physcmp only):** RocketSim's wheel rays run before the
+Bullet step, against the broadphase bounds of the last step. physcmp's first
+tick therefore missed a ball that was already under the wheels at go: the
+`autoroll_ball_*` tests had 2 wheels instead of 4 and no push. physcmp now
+runs one tick with the car parked far away to move the ball's bounds, then
+puts everything back. The car also starts with the recorded `wball_mask` as
+its wheels on the ball, so a contact that was there from the settle doesn't
+count as new. This changes only the first tick of tests with wheels on the
+ball at go. Every number below uses it on both sides.
+
+## #57–#58 results
+
+physsuite, main (8d3124c) → patched, both with the physcmp fix. Car one-step
+dv rms / dav rms, end position mean:
+
+| run | before | after |
+|---|---|---|
+| 20261210-191313 (`touchcad_*`, `autoroll_ball_*`) | 0.643 / 0.0653, 48.9 uu | **0.290 / 0.0062, 4.3 uu** |
+| 20261210-192210 (repeats) | 42.873 / 0.4338, 49.5 uu | 42.870 / 0.4300, 27.2 uu |
+| the other 16 runs (car suite 20261209-204625, ball runs 20261209-221613, -221849, 20261210-172247 to -192021) | | identical, every test |
+
+End position, before → after: `touchcad_cont_lean` 1097 → 12.9 uu,
+`autoroll_ball_lean_1` 403 → 17.3, `_onewheel_1` 240 → 21.0, `_lean_05` 134 →
+2.0, `_lean66` 133 → 6.6, `_lean70` 140 → 14.3, `_off20` 80 → 3.7,
+`_lean_rev05` 68 → 3.9. Worse: `autoroll_ball_lean_0` (no throttle, so no
+auto-roll) 0.5 → 0.9 uu, with one-step dv 1.30 → 1.04 and dav 0.035 → 0.038.
+
+Ball one-step: `autoroll_ball_*` 0.84–1.62 → 0.10–0.18 uu/s (dw 0.024 →
+0.002). No ball test is worse one-step except one tick of
+`autoroll_ball_onewheel` in -192210. That test starts with the body on the
+ball, and a body-hit tick there goes from dw 0.046 to 0.510 rad/s, while its
+dv improves from 6.08 to 5.66.
+
+Touch ticks: tests whose one-step RocketSim touch ticks equal the game's
+`hit_n`/`touch_n` ticks.
+
+| run | before | after |
+|---|---|---|
+| 20261210-191313 | 0 / 50 | 46 / 50 |
+| 20261210-192210 | 27 / 50 | 45 / 50 |
+| 20261210-174512 (`reset_*`, `push_*`) | 3 / 29 | 29 / 29 |
+| 20261210-172410 | 3 / 7 | 7 / 7 |
+| 20261209-221613, -174647, -174502, -191224 | 24/25, 46/47, 0/1, 1/2 | all |
+
+The touch ticks that still differ:
+
+- In `touchcad_body_after` (first run), RocketSim fires the 18-tick join the
+  game didn't.
+- In `touchcad_seq_14_19` and `_seq_17_23`, physcmp's one step sees the
+  first wheel contact a tick late. The ball is set to the recorded state
+  between ticks, and the stale broadphase bounds hide it from the rays; open
+  loop gets the tick right. In `_seq_17_23` the late first touch then shifts
+  the second.
+- The two-car `fifty*` runs and the body-on-ball start of
+  `autoroll_ball_onewheel*` also differ, but that isn't the wheel rule.
+
+`tests/rocketsim_patches.rs`: `auto_roll_and_sticky_normal_from_world_wheels`
+(#57, `autoroll_ball_lean_05` rows 2 → 3) and `wheel_touch_cadence` (#58: a
+first contact fires; a join 18 or 40 ticks after the last touch fires; 17 and
+1 don't; continuous contact doesn't). `step_on_ball` now clears the warm-up
+tick's wheels and touch, so its tick is a new contact.
+
+Still open 🧪: `autoroll_ball_lean_0` (no throttle). Ticks 184–190 match to
+0.01 uu/s, but on ticks 191–212 RocketSim is 2–3 uu/s off. It falls toward
+the ball faster (vz −7.0 against −4.9 at tick 191) and has a roll rate of
+about 0.09 rad/s about world y that the game doesn't. This starts on the tick
+the car's vertical velocity turns negative. These variants left it unchanged
+or made it worse:
+
+- no brake on the ball wheels: dv 1.04 → 1.51;
+- no side friction on the ball wheels: unchanged;
+- ball wheels sticky: 4.41;
+- floor wheels sticky with no throttle: unchanged.
+
+With the side friction ruled out, it is probably the suspension or the brake
+on the ball wheels as the car settles onto the ball.
+
+## Ball against the world (#59–)
+
+Measured on runs 20261210-191529 (117 `frame_*` goal-frame tests),
+20261210-191751 (51 `ramp_*` back-wall ramp tests), 20261210-172247
+(`ball_backwall_ramp_*`) and 20261210-174647 (`post_*`, `spin_*`), all
+ball-only and deterministic in game. The game's contact normal on each
+bounce tick comes from the ball's velocity and spin change: with the impulse
+J at the contact point (centre − R n), Δω = −(2.5/R) n × J, so the friction
+part is J_t = 0.4 R (n × Δω) and the normal is the direction of Δv − J_t
+(after gravity and drag). The scripts are diagnostics, not committed; the
+`ballstep` binary steps a lone ball from given states for the same check.
+
+How RocketSim resolves the ball against the world (RocketSim's own change to
+Bullet, `convertContactSpecial`): every ball-world contact point of the tick
+is marked "special" and they are solved as one contact along the **mean of
+their normals**, at the mean distance, with the ball's world restitution and
+friction. The meshes are not the problem: the game's normals on the goal
+post and crossbar are exactly such means (post front corner at +15 to +30 uu
+outside the post line: (−0.187, −0.982), the mean of three points on the
+front face and one on the 45° chamfer; crossbar on the bar line: (−0.924,
+−0.383), front face and chamfer 1:1), and on 29 of the 53 `frame_post` bounce ticks
+RocketSim's mean normal is the game's to 0.1°.
+
+## #59 The ball's averaged world-contact normal is a unit vector
+
+**Files:** `libsrc/bullet3-3.24/BulletDynamics/ConstraintSolver/btSequentialImpulseConstraintSolver.cpp`
+(`convertContactSpecial`).
+
+**Change:** the mean normal is normalized before the contact is set up.
+
+**Why:** the mean of unit normals at an angle is shorter than 1 (cos 22.5° =
+0.92 for a face and a 45° chamfer). Bullet's contact setup takes the normal as
+unit length: the restitution comes out the same, but the friction direction is
+`v − n (n·v)`, which with a short n keeps part of the normal velocity, and the
+lever arm is `−distance · n`. The friction then pushed the ball along its
+slide and spun it the wrong way. `frame_post_p15_1500` tick 93 (ball at the
+post's front corner, 1488 uu/s): game v (−359.3, −824.3, −65.0), spin z
+−2.18; stock RocketSim (−492.0, −799.1, −109.2), spin z +1.40; #59
+(−359.3, −824.3, −65.0), −2.18. Flat bounces (one face, unit mean) don't
+change.
+
+One-step ball dv per tick (uu/s): rms over all ticks / median and max of each
+test's worst tick, every RLCal run with a moving ball (1061 tests):
+
+| group | n | before | #59 |
+|---|---|---|---|
+| `frame_post` | 61 | 27.8 / 87.4 / 1207 | 20.6 / **0.0** / 859 |
+| `frame_bar` | 50 | 63.7 / 182.6 / 2068 | 62.7 / 145.6 / 2079 |
+| `frame_corner` | 16 | 39.6 / 270 / 624 | 42.3 / 255 / 733 |
+| `post_*` (run -174647) | 13 | 19.0 / 96.3 / 653 | 26.2 / 2.2 / 942 |
+| `ramp_air` | 17 | 12.1 / 0.0 / 372 | 11.1 / 0.0 / 374 |
+| `ramp_diag` | 6 | 36.0 / 120 / 669 | 35.6 / 87.2 / 663 |
+| `ramp_roll` | 35 | 25.7 / 144 / 401 | 25.8 / 144 / 401 |
+| `ramp_side` | 3 | 0.03 / 0.1 / 0.5 | 0.01 / 0.0 / 0.0 |
+| `ball_backwall_ramp_*` | 2 | 21.2 / 289 / 325 | 20.8 / 282 / 313 |
+| `spin_*` | 8 | 2.73 / 0.0 / 79 | 0.01 / 0.0 / 0.0 |
+| `ballhit_*` | 18 | 0.48 / 0.0 / 38 | 0.06 / 0.0 / 4.8 |
+| all 1061 | | 34.5 / 3.8 / 3701 | 34.3 / 0.2 / 3701 |
+
+33 tests go from > 1 uu/s to exact (< 0.05), among them `frame_post_p0_*`,
+`_p15_1500/2500`, `_p30_*`, `_p60_3500`, `post_edge_3500`, `spin_hit_side*`
+(79 → 0.0: the ball spun into the wall rolled off the floor-wall edge),
+`ramp_air_x2000_z130/z175`, `ramp_diag_x1000/x1300`,
+`ballhit_boost_2200_off35` (38 → 0.2). 79 tests improve by more than 1 uu/s
+and 51 get worse (25 of those by less than 15): all of those are bounces
+where RocketSim already has a different set of contact points from the game's
+(below), so its mean normal was wrong before and the friction error happened
+to offset part of it. The worst: `post_bar_3500` 653 → 942, `frame_bar_p0_*`
+470 → 647 (2500), `frame_corner_x30_z30_*`. Car suite unchanged to the last
+digit (runs 20261209-204625, 20261210-172410, -174512, -191313).
+
+`tests/rocketsim_patches.rs`: `ball_frame_contact_normal_is_unit`
+(`frame_post_p15_1500` tick 93, `frame_post_p0_2500` tick 89).
+
+### Still open: which contact points the game averages 🧪
+
+The remaining frame and ramp errors are all ticks where the set of points in
+RocketSim's mean differs from the game's (Bullet keeps at most 4 points per
+manifold, one manifold per mesh piece; 1–42 contact callbacks per bounce).
+Tried, measured on the same runs (one-step, physcmp):
+
+- Bullet's stock manifold point merging for ball-world contacts (RocketSim's
+  `getCacheEntry` returns −1 for everything but car-world contacts, #12):
+  `ramp_air` and `ramp_diag` go to 0.00 on every test (from 12/36 rms),
+  `frame_post` rms 20.6 → 13.2, but `frame_bar` median 146 → 368,
+  `ramp_roll` max 401 → 1113, `post_*` 26 → 36 rms. Not applied. On the
+  crossbar at x = 0 (the seam between two goal-half meshes) RocketSim then
+  keeps a bottom-face point whose normal `btAdjustInternalEdgeContacts` snaps
+  to (0, 0, −1); the game's bounce there is the pure chamfer normal.
+- Without `btAdjustInternalEdgeContacts` for the ball: far worse everywhere
+  (`frame_post` rms 85, `ramp_side` 17 from 0.01).
+- The game's own collision meshes from Stadium_P (UModel export of
+  `FieldCollision_Standard`, placed with the map's actor table): the same
+  triangles as the dumped meshes (983 per goal half, every triangle matched),
+  in another order. The map also places full-width pieces (`Goal_STD_Collision`
+  1966 triangles, `Field_STD_Collision_SideBot/SideTop`) beside the halves
+  the dumper captured. Built into .cmf (gitignored, never committed) and
+  loaded instead, both sets match the game worse (frame_bar rms 388/347 vs
+  438, frame_corner 693/676 vs 309, ramp 152/140 vs 106 on a one-tick
+  `ballstep` check): the triangle order changes which 4 points survive, and
+  the dumped order is the closer one.
+- Rules over the raw contact callbacks (all points, penetrating only, merged
+  by position or normal, adjusted or raw normals): none beats RocketSim's own
+  manifold (it gets 57 % of frame bounces within 1°, the best rule 28 %).
+
+Next: the game's manifold handling, from Bullet 2.x's `btPersistentManifold`
+and RL's contact-added callback (which points are kept and merged), checked on
+the crossbar seam (`frame_bar_m60_2500`, x = 0 vs `frame_bar_x500_m60_2500`)
+and the rolling ramp ticks (`ramp_roll_x1100_3000` tick 116).
 
 ## Dodge timing (#44–)
 

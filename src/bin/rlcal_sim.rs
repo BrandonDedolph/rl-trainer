@@ -107,7 +107,8 @@ struct Run {
 
 /// How far the ball's surface is from the car's hitbox (uu, 0 inside), from
 /// the state at the start of the tick. Since vendor/PATCHES.md #55 a wheel on
-/// the ball also sets `ball_hit_info`, so on a tick with wheels on the ball a
+/// the ball can also set `ball_hit_info` (since #58 only when a new wheel joins
+/// 18+ ticks after the last touch), so on a tick with wheels on the ball a
 /// body hit is told apart by this gap: RocketSim's car-ball contacts form
 /// within 1.905 uu of the box (#31).
 fn hitbox_gap(cfg: &CarConfig, car0: &CarState, ball0: &BallState, radius: f32) -> f32 {
