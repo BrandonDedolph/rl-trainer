@@ -5367,3 +5367,286 @@ test fifty_dodge_vs_drive
   seg 12t throttle 1 jump pitch -1
   seg 100t throttle 1
 end
+
+# ---------------------------------------------------------------- zap dash (zapdash2_)
+# The zap dash as the community describes it (docs/mechanics/zap-chain-dash.md):
+# land with the nose slightly down so the front wheels touch first, press jump
+# with the stick centred while only they touch (the "zap jump"), and flip
+# forward when the front pops back up. The old zapdash_fr/fl are not this.
+# Hop: tap jump on tick 1, nose down (pitch -1) on ticks 20-27; the front wheels
+# land on 102, the back on 111 (RocketSim). Tick N is the Nth scripted tick;
+# "RocketSim" lines are predictions from rlcal_sim with patches #44-#46, the
+# thing to check: the presses, the 3+-wheel (on_ground) ticks and the speed.
+# In RocketSim a press with only the front wheels down is a double jump, and
+# the landing 4 ticks later clears the jump and the double jump, so the flip
+# that follows needs no jump left ("air time since jump 0").
+
+# The optimum: tap jump, nose down 8 ticks (20-27), front wheels land first;
+# zap jump (stick centred) on 110 while only the front wheels touch; forward
+# flip on 128, the 2nd tick after the front wheels pop up.
+# RocketSim: presses 110 double jump, 128 flip; on_ground -7 +114 -122 +131; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1670 (end, tick 220)
+test zapdash2_opt
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, flip 2 ticks early (126).
+# RocketSim: presses 110 double jump, 126 flip; on_ground -7 +114 -122 +129; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1669 (end, tick 220)
+test zapdash2_flip_m2
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 15t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 94t throttle 1
+end
+
+# As zapdash2_opt, flip 1 tick early (127).
+# RocketSim: presses 110 double jump, 127 flip; on_ground -7 +114 -122 +130; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1670 (end, tick 220)
+test zapdash2_flip_m1
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 16t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 93t throttle 1
+end
+
+# As zapdash2_opt, flip 1 tick late (129).
+# RocketSim: presses 110 double jump, 129 flip; on_ground -7 +114 -122 +132; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1671 (end, tick 220)
+test zapdash2_flip_p1
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 91t throttle 1
+end
+
+# As zapdash2_opt, flip 2 ticks late (130).
+# RocketSim: presses 110 double jump, 130 flip; on_ground -7 +114 -122 +133; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1671 (end, tick 220)
+test zapdash2_flip_p2
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 19t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 90t throttle 1
+end
+
+# As zapdash2_opt, zap jump 2 ticks early (108).
+# RocketSim: presses 108 double jump; on_ground -7 +119 -130 +210; jumped +1 -119 +128 -210;
+#   speed 1075 (tick 100) -> 1235 (end, tick 220)
+test zapdash2_press_m2
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 80t throttle 1
+  seg 1t throttle 1 jump
+  seg 19t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, zap jump 1 tick early (109).
+# RocketSim: presses 109 double jump, 128 flip; on_ground -7 +117 -125 +129; jumped +1 -117;
+#   speed 1075 (tick 100) -> 1676 (end, tick 220)
+test zapdash2_press_m1
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 81t throttle 1
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, zap jump 1 tick late (111, the tick the back wheels land).
+# RocketSim: presses 111 nothing, 128 flip; on_ground -7 +111 -121 +132; jumped +1 -111;
+#   speed 1075 (tick 100) -> 1669 (end, tick 220)
+test zapdash2_press_p1
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 83t throttle 1
+  seg 1t throttle 1 jump
+  seg 16t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, zap jump 2 ticks late (112: 4 wheels down, a ground jump).
+# RocketSim: presses 128 flip; on_ground -7 +111 -120 +135 -143 +149; jumped +1 -111 +112 -135;
+#   speed 1075 (tick 100) -> 1663 (end, tick 220)
+test zapdash2_press_p2
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 84t throttle 1
+  seg 1t throttle 1 jump
+  seg 15t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, the flip forward-right instead of forward.
+# RocketSim: presses 110 double jump, 128 flip; on_ground -7 +114 -122 +131; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1555 (end, tick 220)
+test zapdash2_diag_right
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 yaw 1 jump
+  seg 92t throttle 1
+end
+
+# As zapdash2_opt, the flip forward-left instead of forward.
+# RocketSim: presses 110 double jump, 128 flip; on_ground -7 +114 -122 +131; jumped +1 -114;
+#   speed 1075 (tick 100) -> 1554 (end, tick 220)
+test zapdash2_diag_left
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 yaw -1 jump
+  seg 92t throttle 1
+end
+
+# Too early: the flip 6 ticks after the zap jump (116). The car has landed
+# and the landing cleared the jump, so the press is a ground jump, not a dodge.
+# RocketSim: presses 110 double jump; on_ground -7 +114 -118; jumped +1 -114 +116;
+#   speed 1075 (tick 100) -> 1212 (end, tick 220)
+test zapdash2_flip_early_6
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 5t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 104t throttle 1
+end
+
+# Too early: the flip on 120, 4 wheels down: a ground jump.
+# RocketSim: presses 110 double jump; on_ground -7 +114 -121; jumped +1 -114 +120;
+#   speed 1075 (tick 100) -> 1147 (end, tick 220)
+test zapdash2_flip_early_10
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 9t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 100t throttle 1
+end
+
+# Reference: the same nose-down hop, no zap jump, no flip.
+# RocketSim: presses none; on_ground -7 +111; jumped +1 -111;
+#   speed 1075 (tick 100) -> 1371 (end, tick 220)
+test zapdash2_hop_only
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 193t throttle 1
+end
+
+# Reference: the same hop, a plain forward wavedash on 109 (2 ticks before
+# the back wheels land).
+# RocketSim: presses 109 flip; on_ground -7 +112; jumped +1 -112;
+#   speed 1075 (tick 100) -> 1580 (end, tick 220)
+test zapdash2_wavedash_ref
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 81t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 111t throttle 1
+end
+
+# Reference: the same hop, forward dodge on 104 while only the front wheels
+# touch (the brief's "dodge as the front wheels touch").
+# RocketSim: presses 104 flip; on_ground -7; jumped +1;
+#   speed 1075 (tick 100) -> 1305 (end, tick 220)
+test zapdash2_wavedash_front
+  car 0 -4500 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 76t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 116t throttle 1
+end
+
+# Three zap dashes, each 200 ticks after the last began: every hop starts from
+# 4 wheels settled ~70 ticks after the previous flip landed, so the three hops
+# are identical tick for tick (open loop).
+# RocketSim: presses 110 double jump, 128 flip, 310 double jump, 328 flip, 510 double jump, 528 flip; on_ground -7 +114 -122 +131 -207 +314 -322 +331 -407 +514 -522 +531; jumped +1 -114 +201 -314 +401 -514;
+#   speed 1001 -> 1670 (tick 140) -> 2281 (340) -> 2300 (end); the three hops' wheel counts are identical
+test zapdash2_chain_x3
+  car 0 -4900 17 rot 0 90 0 vel 0 1000 0
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 72t throttle 1
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 72t throttle 1
+  seg 1t throttle 1 jump
+  seg 18t throttle 1
+  seg 8t throttle 1 pitch -1
+  seg 82t throttle 1
+  seg 1t throttle 1 jump
+  seg 17t throttle 1
+  seg 1t throttle 1 pitch -1 jump
+  seg 42t throttle 1
+end
