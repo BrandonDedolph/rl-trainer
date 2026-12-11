@@ -6,6 +6,10 @@ A native Linux desktop app, written in Rust, for practicing Rocket League mechan
 
 ![Two of the author's speedflips in replay, at real speed](docs/screenshots/speedflips.gif)
 
+![The author's speedflip against the coached one on the centre kickoff, from above at half speed](docs/screenshots/speedflip-ghost.gif)
+
+*Centre kickoff from above at half speed: the solid blue Octane is the author's own speedflip (pad inputs from the median-time attempt), the see-through one is the coached flip as a ghost. The ghost reaches the ball 91 ms sooner (2462 ms against 2553 ms).*
+
 ![Replay of a supersonic speedflip with the real Octane, in front of the see-through blue goal](docs/screenshots/speedflip-blue.jpg)
 
 ![The same session along the orange side wall: per-tick state and inputs at the top left, jump/dodge/cancel markers for every speedflip, and the scrubbable timeline along the bottom](docs/screenshots/speedflip-orange.jpg)
