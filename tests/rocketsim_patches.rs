@@ -768,10 +768,14 @@ fn step_on_ball(car: &Row, ball: &BallRow, wheels: [bool; 4], c: CarControls) ->
     step_from_row(&mut arena, id, car, c);
     arena.pin_mut().set_ball(b);
     // Last tick's contact (#8's gates): these wheels, none on the world.
+    // The warm-up tick's wheels and touch are forgotten, so the wheels join
+    // the ball on the real tick (#58).
     let mut st = arena.pin_mut().get_car(id);
     st.wheels_with_contact = wheels;
     st.is_on_ground = wheels.iter().filter(|w| **w).count() >= 3;
     st.wheels_have_world_contact = false;
+    st.wheels_on_ball = [false; 4];
+    st.ball_hit_info.is_valid = false;
     arena.pin_mut().set_car(id, st).unwrap();
     let tick = arena.get_tick_count();
     step_from_row(&mut arena, id, car, c);
@@ -844,6 +848,94 @@ fn throttle_on_the_ball() {
     let err = dist(c.vel, [0.0, 19.231, -205.221]);
     assert!(err < 0.05, "car vel {:?} ({err} uu/s off)", c.vel);
     assert!(dist(c.ang_vel, [-0.00901, 0.0, 0.0]) < 0.005, "car ang vel {:?}", c.ang_vel);
+}
+
+/// #57: the car leans on a resting ball with throttle 0.5, front pair on the
+/// ball and back pair on the floor (autoroll_ball_lean_05, run
+/// 20261210-191313, rows 2 -> 3). The auto-roll and the sticky force take
+/// their normal from the floor wheels only; with every touching wheel (#53)
+/// RocketSim was 4.3 uu/s and 0.56 rad/s off.
+#[test]
+fn auto_roll_and_sticky_normal_from_world_wheels() {
+    if !meshes() {
+        return;
+    }
+    let car: Row = (
+        [0.0, -2129.97, 39.2],
+        [0.3589576, -0.3605707, 0.6094721, 0.6080148],
+        [-0.021, 3.161, 47.911],
+        [-0.73111, 0.16791, 0.30661],
+    );
+    let ball: BallRow = ([0.0, -1999.94, 93.0], [0.0, 4.391, 0.0], [-0.04821, 0.0, 0.0]);
+    let c = CarControls { throttle: 0.5, ..Default::default() };
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let mut b = arena.pin_mut().get_ball();
+    b.pos = Vec3::new(ball.0[0], ball.0[1], ball.0[2]);
+    b.vel = Vec3::new(ball.1[0], ball.1[1], ball.1[2]);
+    b.ang_vel = Vec3::new(ball.2[0], ball.2[1], ball.2[2]);
+    arena.pin_mut().set_ball(b);
+    step_from_row(&mut arena, id, &car, c);
+    arena.pin_mut().set_ball(b);
+    // Last tick: all four wheels down, the back pair on the floor.
+    let mut st = arena.pin_mut().get_car(id);
+    st.wheels_with_contact = [true; 4];
+    st.is_on_ground = true;
+    st.wheels_have_world_contact = true;
+    arena.pin_mut().set_car(id, st).unwrap();
+    step_from_row(&mut arena, id, &car, c);
+    let s = arena.pin_mut().get_car(id);
+    assert_eq!(s.wheels_on_ball, [true, true, false, false]);
+    let dv = dist(s.vel, [0.381, 6.351, 39.271]);
+    let dav = dist(s.ang_vel, [-1.16291, 0.32921, 0.61031]);
+    assert!(dv < 0.1, "car vel {:?} ({dv} uu/s off)", s.vel);
+    assert!(dav < 0.01, "car ang vel {:?} ({dav} rad/s off)", s.ang_vel);
+}
+
+/// #58: a wheel on the ball is a touch only on a tick a new wheel joins, and
+/// only 18+ ticks after the car's last touch (touchcad_*, runs
+/// 20261210-191313 and -192210: 17 ticks never fired, 18 in 5 of 6 cases,
+/// 19+ always). The upside-down car of `wheels_push_the_ball` with all four
+/// wheels on the ball; before the tick, `before` were on it and the last
+/// touch was `ago` ticks back.
+#[test]
+fn wheel_touch_cadence() {
+    if !meshes() {
+        return;
+    }
+    let car: Row = ([0.0, -8.3, 920.41], [0.7067561, 0.7067667, -0.0220945, 0.0220999], [0.0, -39.051, -302.891], [-0.19031, 0.0, 0.0]);
+    let ball: BallRow = ([0.0, -2.39, 1019.72], [0.0, 30.271, -284.561], [0.0; 3]);
+    let touch = |before: [bool; 4], ago: Option<u64>| {
+        let mut arena = Arena::default_standard();
+        let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+        arena.pin_mut().step(40);
+        let mut b = arena.pin_mut().get_ball();
+        b.pos = Vec3::new(ball.0[0], ball.0[1], ball.0[2]);
+        b.vel = Vec3::new(ball.1[0], ball.1[1], ball.1[2]);
+        b.ang_vel = Vec3::new(ball.2[0], ball.2[1], ball.2[2]);
+        arena.pin_mut().set_ball(b);
+        step_from_row(&mut arena, id, &car, CarControls::default());
+        arena.pin_mut().set_ball(b);
+        let tick = arena.get_tick_count();
+        let mut st = arena.pin_mut().get_car(id);
+        st.wheels_with_contact = [true; 4];
+        st.wheels_have_world_contact = false;
+        st.wheels_on_ball = before;
+        st.ball_hit_info.is_valid = ago.is_some();
+        st.ball_hit_info.tick_count_when_hit = tick - ago.unwrap_or(0);
+        arena.pin_mut().set_car(id, st).unwrap();
+        step_from_row(&mut arena, id, &car, CarControls::default());
+        let s = arena.pin_mut().get_car(id);
+        assert_eq!(s.wheels_on_ball, [true; 4]);
+        s.ball_hit_info.is_valid && s.ball_hit_info.tick_count_when_hit == tick
+    };
+    let back = [false, false, true, true];
+    assert!(touch([false; 4], None), "first contact");
+    assert!(touch(back, Some(18)), "front pair joins 18 ticks after the touch");
+    assert!(touch(back, Some(40)));
+    assert!(!touch(back, Some(17)), "join 17 ticks after the touch");
+    assert!(!touch(back, Some(1)));
+    assert!(!touch([true; 4], Some(40)), "continuous contact never re-fires");
 }
 
 /// The car's pitch rate (about its right axis), rad/s.

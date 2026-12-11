@@ -65,8 +65,10 @@ RocketSim already matches the game for that group.
 
 | question | settles it |
 |---|---|
-| The wheels push the ball about 1.75 uu/s per wheel per tick in game; RocketSim's push is 0 | find the force (suspension along the ray, or friction) from `push_drop_*` and patch it |
-| Slow 3- and 4-wheel resets in game (all reached only 2 wheels) | after the push patch, a RocketSim search for a slow approach that does reach 3 wheels, then a recording |
+| ~~The wheels' push on the ball~~ settled: 1.667 uu/s per wheel per tick along its contact normal, in RocketSim since PATCHES #50 | ✅ [physics.md](physics.md#wheels-on-the-ball) |
+| Slow 3- and 4-wheel resets in game (all reached only 2 wheels) | a RocketSim search (it has the push now, #50) for a slow approach that does reach 3 wheels, then a recording |
+| Does a body hit restart the wheels' 18-tick touch wait (PATCHES #58) | a pass where the body touches the ball and a wheel joins within 18 ticks without the ball being thrown off; none found in RocketSim yet |
+| Leaning on the ball with no throttle, RocketSim settles faster and rolls 0.09 rad/s (`autoroll_ball_lean_0` ticks 191–212) | per-wheel suspension and brake impulses on those ticks against the game's; PATCHES #57–#58 results |
 | Does holding jump while the wheels touch the ball matter | `reset_jump_on_contact` with 3+ wheels |
 | A recorded air dribble (ground and wall take-off) | `airdribble_search` (unmerged branch) then a recording |
 | When a boosted nose carry pops the ball | variants of `dribble_air_nose` with boost feathered |

@@ -9619,6 +9619,8 @@ test zapdash2_chain_x3
   seg 17t throttle 1
   seg 1t throttle 1 pitch -1 jump
   seg 42t throttle 1
+end
+
 # ---------------------------------------------------------------- speedflip v2: re-searched after #44-#46
 # From `cargo run --release --bin speedflip_user -- --rlcal-pinned` on RocketSim
 # with the dodge-timing patches (flip cancel acts from 5 ticks after the dodge,

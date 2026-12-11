@@ -750,9 +750,17 @@ void Arena::Step(int ticksToSimulate) {
 					n++;
 				}
 			}
-			if (n) {
+			// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #58): only on a tick a
+			// new wheel starts touching the ball, and only if at least
+			// WHEEL_BALL_TOUCH_MIN_TICKS (18) ticks have passed since the car's
+			// last touch (ballHitInfo, which body hits set too). A join inside the
+			// wait never fires later; leaving wheels and continuous contact never
+			// fire. Was (#55): every tick with a wheel on the ball.
+			BallHitInfo& hit = car->_internalState.ballHitInfo;
+			bool waited = !hit.isValid || hit.tickCountWhenHit > tickCount
+				|| tickCount - hit.tickCountWhenHit >= (uint64_t)RLConst::WHEEL_BALL_TOUCH_MIN_TICKS;
+			if (n && car->_newWheelOnBall && waited) {
 				const btTransform& ballTrans = ball->_rigidBody.getWorldTransform();
-				BallHitInfo& hit = car->_internalState.ballHitInfo;
 				hit.isValid = true;
 				// As Ball::_OnHit: the contact point in the ball's frame
 				hit.relativePosOnBall = ballTrans.invXform(sum / n) * BT_TO_UU;

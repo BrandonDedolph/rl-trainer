@@ -26,6 +26,11 @@ namespace RLConst {
 		ARENA_COLLISION_BASE_RESTITUTION = 0.3f,
 
 		CAR_MASS_BT = 180.f,
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #58): a new wheel on the
+		// ball is a touch (Ball_TA.OnCarTouch) only this many ticks after the
+		// car's last touch
+		WHEEL_BALL_TOUCH_MIN_TICKS = 18,
+
 		BALL_MASS_BT = CAR_MASS_BT / 6.f, // Ref: https://www.reddit.com/r/RocketLeague/comments/bmje9l/comment/emxkwrl/?context=3
 
 		CAR_COLLISION_FRICTION = 0.3f,
