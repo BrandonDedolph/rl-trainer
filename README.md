@@ -31,6 +31,10 @@ The vendored RocketSim (`vendor/rocketsim_rs/RocketSim`) is patched to match the
 
 Over the full car suite, the one-step velocity error is about 0.30 uu/s RMS per tick (1 uu ≈ 1 cm), down from 3.56 with stock RocketSim. Ball-only motion matches to within 0.01 uu/s, and car–ball touches to about 0.5 uu/s.
 
+### Mechanics knowledge base
+
+[docs/mechanics](docs/mechanics/README.md): what each mechanic takes, tick by tick (speedflip, flip reset, wavedash, half flip and more), with every number marked as verified in the real game, RocketSim only, or community claim.
+
 ## Setup
 
 You need:
