@@ -313,15 +313,28 @@ impl DodgeInput {
 /// direction from (-pitch, yaw + roll) and zeroes it when both parts are under
 /// 0.1. RL decides and steers the dodge with the unscaled bytes
 /// ([`DodgeInput`]). On the tick jump is pressed in the air, pitch/yaw/roll are
-/// replaced by values that make RocketSim reach RL's outcome. That tick's air
-/// torque differs slightly; every other tick is untouched.
+/// replaced by values that make RocketSim reach RL's outcome, keeping that
+/// tick's yaw and roll air control where it can ([`flip_press_controls`]).
+///
+/// While the car is flipping (`flipping`: RocketSim's `is_flipping` after
+/// the last tick), pitch is the unscaled stick (`-dodge.forward`): RL scales
+/// a flip cancel by the unscaled DodgeForward (1 - |forward|), RocketSim by
+/// its pitch, and during a flip RocketSim uses pitch for nothing else (pitch
+/// torque is locked, pitch damping is full). Measured in game
+/// (`speedflip_opt_*`, run 20261210-172247): pitch 0.6842 at sensitivity 1.35
+/// leaves 1 - 0.6842 of the flip's pitch torque, not 1 - 0.924. See
+/// vendor/PATCHES.md #44.
 pub fn rl_dodge_controls(
     input: &TickInput,
     prev_jump: bool,
     on_ground: bool,
+    flipping: bool,
     dodge_deadzone: f32,
 ) -> CarControls {
     let mut c = input.controls;
+    if flipping {
+        c.pitch = -input.dodge.forward;
+    }
     if !c.jump || prev_jump || on_ground {
         return c;
     }
@@ -331,8 +344,7 @@ pub fn rl_dodge_controls(
             // Stall: a flip with no direction.
             (c.pitch, c.yaw, c.roll) = (0.0, 1.0, -1.0);
         } else {
-            // A unit vector: |f| + |r| >= 1 >= deadzone, and max(|f|, |r|) >= 0.7.
-            (c.pitch, c.yaw, c.roll) = (-f, r, 0.0);
+            (c.pitch, c.yaw, c.roll) = flip_press_controls(&c, f, r, dodge_deadzone);
         }
     } else {
         let sum = c.pitch.abs() + c.yaw.abs() + c.roll.abs();
@@ -343,6 +355,44 @@ pub fn rl_dodge_controls(
         }
     }
     c
+}
+
+/// Pitch, yaw and roll for a dodge press in RL's direction (`f`, `r`), a unit
+/// vector, that keep as much of the tick's air control as RocketSim allows.
+///
+/// RocketSim flips along (-pitch, yaw + roll), normalized, and on the press
+/// tick also applies yaw and roll air control (pitch torque is locked while
+/// flipping, so pitch only steers the dodge). Keeping the player's yaw and
+/// roll and choosing pitch to give the direction makes that tick's torque
+/// RL's; when that can't be done within the stick's range, roll alone is kept
+/// (roll torque is the larger), and failing that the plain unit direction
+/// (no air control on that tick). Measured in game (`speedflip_opt_*`, run
+/// 20261210-172247): roll held through a dodge press adds the full air-roll
+/// torque on that tick (0.32 rad/s).
+fn flip_press_controls(c: &CarControls, f: f32, r: f32, dodge_deadzone: f32) -> (f32, f32, f32) {
+    // RocketSim: a flip input, and a direction it doesn't zero (both parts < 0.1).
+    let ok = |p: f32, y: f32, ro: f32| {
+        p.abs() <= 1.0
+            && y.abs() <= 1.0
+            && p.abs() + y.abs() + ro.abs() >= dodge_deadzone
+            && (p.abs() >= 0.1 || (y + ro).abs() >= 0.1)
+    };
+    // (-pitch, yaw + roll) = s (f, r) with s > 0.
+    let side = c.yaw + c.roll;
+    if r != 0.0 && side / r > 0.0 {
+        let p = -f * side / r;
+        if ok(p, c.yaw, c.roll) {
+            return (p, c.yaw, c.roll);
+        }
+    } else if r == 0.0 && side == 0.0 && ok(-f, c.yaw, c.roll) {
+        return (-f, c.yaw, c.roll);
+    }
+    let y = r - c.roll;
+    if ok(-f, y, c.roll) {
+        return (-f, y, c.roll);
+    }
+    // A unit vector: |f| + |r| >= 1 >= deadzone, and max(|f|, |r|) >= 0.7.
+    (-f, r, 0.0)
 }
 
 /// Rocket League's input compression: each analog axis is sent as a signed
@@ -442,15 +492,46 @@ mod tests {
         // Forward 0.4 with aerial sensitivity 1.35: RocketSim alone would flip, RL double-jumps.
         let t = mk(-0.4, 0.0, 0.0, 1.35);
         assert!(rs_flip(&t.controls, 0.5));
-        assert!(!rs_flip(&rl_dodge_controls(&t, false, false, 0.5), 0.5));
+        assert!(!rs_flip(&rl_dodge_controls(&t, false, false, false, 0.5), 0.5));
         // Yaw -0.3 + roll 0.3: RocketSim alone stalls (both parts < 0.1); RL dodges right.
-        let c = rl_dodge_controls(&mk(0.0, -0.3, 0.3, 1.35), false, false, 0.5);
+        let c = rl_dodge_controls(&mk(0.0, -0.3, 0.3, 1.35), false, false, false, 0.5);
         assert!(rs_flip(&c, 0.5) && (c.yaw + c.roll - 1.0).abs() < 1e-6 && c.pitch == 0.0);
         // Not a jump press, or on the ground: untouched.
         let t = mk(-0.4, 0.0, 0.0, 1.35);
         let same = |c: CarControls| (c.pitch, c.yaw, c.roll) == (t.controls.pitch, t.controls.yaw, t.controls.roll);
-        assert!(same(rl_dodge_controls(&t, true, false, 0.5)));
-        assert!(same(rl_dodge_controls(&t, false, true, 0.5)));
+        assert!(same(rl_dodge_controls(&t, true, false, false, 0.5)));
+        assert!(same(rl_dodge_controls(&t, false, true, false, 0.5)));
+
+        // A speedflip's dodge press (speedflip_opt_center_left): yaw and roll
+        // stay as given (that tick's air control), pitch gives RL's direction.
+        let t = mk(-0.7537, 0.624, -1.0, 1.35);
+        let c = rl_dodge_controls(&t, false, false, false, 0.4);
+        assert_eq!((c.yaw, c.roll), (t.controls.yaw, t.controls.roll));
+        let (f, r) = t.dodge.direction();
+        let n = (c.pitch * c.pitch + (c.yaw + c.roll).powi(2)).sqrt();
+        assert!((-c.pitch / n - f).abs() < 1e-5 && ((c.yaw + c.roll) / n - r).abs() < 1e-5, "{c:?}");
+        // Forward with full roll: RL dodges diagonally (roll adds to right);
+        // yaw 0 and roll 1 kept, pitch -1.
+        let c = rl_dodge_controls(&mk(-1.0, 0.0, 1.0, 1.35), false, false, false, 0.4);
+        let (f, r) = mk(-1.0, 0.0, 1.0, 1.35).dodge.direction();
+        let n = (c.pitch * c.pitch + (c.yaw + c.roll).powi(2)).sqrt();
+        assert_eq!(c.roll, 1.0);
+        assert!((-c.pitch / n - f).abs() < 1e-5 && ((c.yaw + c.roll) / n - r).abs() < 1e-5, "{c:?}");
+    }
+
+    /// While flipping, RocketSim's pitch is the unscaled stick, which RL's flip
+    /// cancel reads (speedflip_opt_*: 0.6842 at sensitivity 1.35).
+    #[test]
+    fn flip_cancel_reads_unscaled_stick() {
+        let t = TickInput {
+            controls: CarControls { pitch: super::sens(quantize(0.6842), 1.35), roll: -1.0, ..Default::default() },
+            dodge: DodgeInput { forward: quantize(-0.6842), right: 0.0, roll: quantize(-1.0) },
+        };
+        assert!(t.controls.pitch > 0.92);
+        let c = rl_dodge_controls(&t, false, false, true, 0.4);
+        assert_eq!(c.pitch, 88.0 / 128.0);
+        assert_eq!(c.roll, -1.0);
+        assert_eq!(rl_dodge_controls(&t, false, false, false, 0.4).pitch, t.controls.pitch);
     }
 
     #[test]
