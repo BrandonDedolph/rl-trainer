@@ -1,17 +1,17 @@
 //! Running scripted kickoffs in RocketSim, and the search for the ideal
 //! speedflip's timing.
 
-use std::sync::Once;
+use std::{pin::Pin, sync::Once};
 
 use rocketsim_rs::{
     cxx::UniquePtr,
-    sim::{Arena, CarConfig, CarState, Team},
+    sim::{Arena, CarConfig, CarControls, CarState, Team},
 };
 
 use super::metrics::{Frame, FrameCar, FrameInput, MetricsConfig, SpeedflipMetrics, analyze};
 use super::script::SpeedflipParams;
 use crate::config::Controls;
-use crate::input::{InputMap, ScriptPad, rl_dodge_controls};
+use crate::input::{InputMap, ScriptPad, TickInput, rl_dodge_controls};
 use crate::kickoff::{Spawn, setup_kickoff};
 
 pub const MESH_DIR: &str = "collision_meshes";
@@ -75,13 +75,34 @@ pub fn run_script(
     map: &InputMap,
     max_ticks: u32,
 ) -> Vec<Frame> {
+    run_script_observed(arena, car, script, map, max_ticks, 0, |_, _, _, _| {})
+}
+
+/// [`run_script`], calling `observe(arena, pad, input, controls)` after
+/// every tick (the arena already stepped), and carrying on `after_touch`
+/// ticks past the touch (the ball chase still steering) before stopping.
+/// The returned metric frames still end at the touch.
+pub fn run_script_observed(
+    arena: &mut UniquePtr<Arena>,
+    car: u32,
+    script: &[ScriptPad],
+    map: &InputMap,
+    max_ticks: u32,
+    after_touch: u32,
+    mut observe: impl FnMut(Pin<&mut Arena>, &ScriptPad, &TickInput, CarControls),
+) -> Vec<Frame> {
     let dz = map.controls().dodge_deadzone;
     let mut frames = Vec::with_capacity(max_ticks as usize);
     let mut state = arena.pin_mut().get_car(car);
     let mut prev_jump = false;
     let mut last_hit = state.ball_hit_info.is_valid.then_some(state.ball_hit_info.tick_count_when_hit);
     let (mut airborne, mut landed) = (false, false);
-    for t in 0..max_ticks as usize {
+    // Ticks still to run after the touch.
+    let mut touched: Option<u32> = None;
+    for t in 0..(max_ticks + after_touch) as usize {
+        if touched.is_none() && t >= max_ticks as usize {
+            break;
+        }
         let mut pad = script.get(t).copied().unwrap_or_default();
         if landed {
             let ball = arena.pin_mut().get_ball().pos;
@@ -99,7 +120,15 @@ pub fn run_script(
         prev_jump = c.jump;
         arena.pin_mut().set_car_controls(car, c).expect("car exists");
         arena.pin_mut().step(1);
+        observe(arena.pin_mut(), &pad, &input, c);
         state = arena.pin_mut().get_car(car);
+        if let Some(left) = touched.as_mut() {
+            if *left == 0 {
+                break;
+            }
+            *left -= 1;
+            continue;
+        }
         let wheels = state.wheels_with_contact.iter().filter(|w| **w).count();
         airborne |= wheels == 0;
         landed |= airborne && wheels >= 3;
@@ -124,7 +153,10 @@ pub fn run_script(
             ball_touch: touch,
         });
         if touch {
-            break;
+            if after_touch == 0 {
+                break;
+            }
+            touched = Some(after_touch - 1);
         }
     }
     frames

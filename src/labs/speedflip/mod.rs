@@ -10,6 +10,7 @@
 //! - [`recorded`]: attempts recorded in game (RLCal) as metric frames, and
 //!   script parameters read off them to fit the ghost to the player.
 
+pub mod compare;
 pub mod ideal;
 pub mod metrics;
 pub mod recorded;
