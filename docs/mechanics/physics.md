@@ -432,8 +432,46 @@ still differs ([open-questions.md](open-questions.md#surfaces)).
 | Top speed | 6000 uu/s | 🧪 `BALL_MAX_SPEED` |
 | Top spin | 6 rad/s | 🧪 `BALL_MAX_ANG_SPEED`; ✅ `shotpower_4600_off60` spin lands exactly on −6.000 |
 
-Open: the ball on the goal frame and on the back-wall ramp beside the goal
-is off by up to 325 uu/s on the bounce tick ([open-questions.md](open-questions.md#ball-and-goal)).
+### Bounces off the goal frame and the ramps
+
+The ball bounces off the world as **one** contact per tick: the game takes
+every point where the ball touches the collision mesh that tick and bounces
+it along the average of their normals, with the usual restitution 0.6 and
+friction 0.35. On a flat wall that is just the wall. On an edge it is a
+blend: hit the corner of a post and the ball comes off at an angle
+between the post's front face and its side, not off a rounded surface.
+
+| | value | evidence |
+|---|---|---|
+| Collision shape of the goal frame | Sharp edges with one small 45° bevel (8 uu): post inner face at x 896, front face y 5120 from x 904; crossbar underside z 640, front face from z 648. The rounded posts you see are visual only | ✅ the game's own collision meshes (`FieldCollision_Standard`, UModel export of Stadium_P) are the same triangles as RocketSim's dumped meshes; 🧪 cross-sections of the mesh |
+| Edge bounce | Along the average of the touched faces' normals (made a unit vector), restitution 0.6 along it | ✅ 29 of 53 `frame_post` bounce ticks: the game's normal is RocketSim's mean to 0.1°; with [PATCHES #59](../../vendor/PATCHES.md#59-the-balls-averaged-world-contact-normal-is-a-unit-vector) the velocity and spin after the bounce match to 0.01 uu/s (`frame_post_p0_*`, `_p15_*`, `_p30_*`, `post_edge_3500`) |
+| Spin off an edge | Friction along the face spins the ball against its slide, like a flat wall | ✅ `frame_post_p15_1500`: spin z −2.18 rad/s after the post corner (before #59 RocketSim spun it +1.40) |
+| Which points count | Not settled: on some crossbar, corner and rolling-ramp bounces the game averages a different set of points than RocketSim, 100–2000 uu/s off on that tick (`frame_bar_m80_*`, `frame_bar_p0_*`, `ramp_roll_x1100_*`) | 🧪 [PATCHES "Still open"](../../vendor/PATCHES.md#still-open-which-contact-points-the-game-averages-) |
+| Back-wall ramp beside the goal | An 8-facet curve (11.25° steps) from the floor to z 160 over y 4970–5120, flatter and shorter than the side wall's ramp (to z 355). The game's normals on flying shots match its facets to 1–2° | ✅ `ramp_air_*` (run 20261210-191751); the side ramp and the flat wall above z 200 match exactly |
+
+What it means when you play:
+
+- **Posts and crossbar.** A shot that clips the front corner of a post
+  doesn't glance off a round post; it comes off a blend of the front face
+  (straight back out) and the side (into or across the goal mouth). On the
+  post's front corner (ball centre 15–30 uu outside the post line) the
+  surface it bounces off is tilted 11° toward the goal mouth, so a ball
+  coming straight in leaves about 24° off straight back, angled toward the
+  middle of the field, at 1500–3500 uu/s alike (✅ `frame_post_p15_*`,
+  `_p30_*`: v (−599, −1375) at 2500, (−842, −1929) at 3500). With its centre
+  on the crossbar line the bounce surface is tilted 22.5° down (the front
+  face and the bevel 1:1), and the ball leaves 50–53° below straight back,
+  into the floor in front of the goal (✅ `frame_bar_p0_*`).
+- **Where it meets the edge decides the angle.** Off the same spot a harder
+  shot comes off on nearly the same line, just faster (the post corner: 23.7°
+  at 2500, 23.6° at 3500).
+- **Back-wall ramp reads.** Beside the goal the curve up the back wall is
+  tight (160 uu high). A ball rolled into it pops up the wall more steeply
+  than off the side wall's long ramp, and one hit low into it (centre under
+  z ≈ 150) bounces up as well as back. RocketSim still misses some rolling
+  ramp ticks by 100–400 uu/s (`ramp_roll_*`), so don't trust a training
+  replay's exact pop off that ramp yet.
+
 
 ## Car–ball touches
 
