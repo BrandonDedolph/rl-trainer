@@ -6768,3 +6768,2569 @@ test pogo_corner_ball_1000
   ball 0 150 120.41 vel 0 0 -300
   seg 90t
 end
+
+# ================================================================ session 2026-12-10b: touch cadence, auto-roll on the ball, frame/ramp sweeps, 50/50s
+# Designed for the second 2026-12-10 session (docs/mechanics/findings/
+# session-2026-12-10b.md). Predictions are from this branch's RocketSim
+# (PATCHES.md up to #56, with #44-#46) via `rlcal_sim`; tick N = the Nth
+# scripted tick after go, as in the ball-contact section above.
+#
+# ---------------------------------------------------------------- touchcad_: when does OnCarTouch re-fire during wheel contact?
+# The game fires Ball_TA.OnCarTouch (touch_n, HitType 3) on the first tick a
+# wheel touches the ball, then only on some later ticks: in run
+# 20261210-174512 a wheel joining 25 or 33 ticks after the first touch fired
+# again, joins 10-12 ticks after it didn't, and 35-37 ticks of contact with
+# the same wheels never re-fired; a body hit (Car_TA.OnHitBall) always fires
+# it, even 4 ticks after the last one (dribble_musty). These isolate the
+# rule. The car is upside down in free fall (wheels up, no input) and the
+# ball passes over its wheels, as in reset_*; RocketSim's wheel masks matched
+# the game's on every tick there. For each test compare touch_n with
+# wball_mask: which joins fire.
+#
+# join<D>: along the car, the back pair first, the front pair joins D ticks
+# later (RocketSim) while the back pair still touches. xjoin<D>: across the
+# car, FL first, FR joins D ticks later. seq_<a>_<b>: across the car, a
+# wheel joins at a and another at b ticks after the first (does the delay
+# count from the last touch or from the last join?). gap<D>: the back pair
+# leaves and the front pair touches D ticks after the first touch, with no
+# wheel on the ball for 1-3 ticks between. cont_*: long contact with the
+# same wheels (60-300 ticks): does it ever re-fire? body_*: wheel contact and
+# a body hit in one pass (does a body hit restart the wait?).
+
+# the front pair joins 13 ticks after the first touch (pass at 850, ball 100 uu above the car).
+# RocketSim: hitbox none; wheels on ball 30-42 BR+BL, 43-44 FR+FL+BR+BL, 45-55
+#   FR+FL; ball at the end pos (0 410 910) vel (0.0 826.9 -457.5)
+test touchcad_join13
+  car 0 0 1000 rot 0 90 180
+  ball 0 -294.5 1100 vel 0 850 0
+  seg 100t
+end
+
+# the front pair joins 14 ticks after the first touch (pass at 800, ball 98 uu above the car).
+# RocketSim: hitbox none; wheels on ball 30-43 BR+BL, 44-46 FR+FL+BR+BL, 47-57
+#   FR+FL; ball at the end pos (0 376 911) vel (0.0 776.6 -449.2)
+test touchcad_join14
+  car 0 0 1000 rot 0 90 180
+  ball 0 -286.0 1098 vel 0 800 0
+  seg 100t
+end
+
+# the front pair joins 15 ticks after the first touch (pass at 750, ball 100 uu above the car).
+# RocketSim: hitbox none; wheels on ball 31-45 BR+BL, 46-47 FR+FL+BR+BL, 48-59
+#   FR+FL; ball at the end pos (0 343 912) vel (0.0 727.1 -448.4)
+test touchcad_join15
+  car 0 0 1000 rot 0 90 180
+  ball 0 -277.5 1100 vel 0 750 0
+  seg 100t
+end
+
+# the front pair joins 16 ticks after the first touch (pass at 700, ball 96 uu above the car).
+# RocketSim: hitbox none; wheels on ball 31-46 BR+BL, 47-50 FR+FL+BR+BL, 51-62
+#   FR+FL; ball at the end pos (0 309 913) vel (0.0 676.7 -434.8)
+test touchcad_join16
+  car 0 0 1000 rot 0 90 180
+  ball 0 -269.0 1096 vel 0 700 0
+  seg 100t
+end
+
+# the front pair joins 17 ticks after the first touch (pass at 650, ball 96 uu above the car).
+# RocketSim: hitbox none; wheels on ball 32-48 BR+BL, 49-52 FR+FL+BR+BL, 53-65
+#   FR+FL; ball at the end pos (0 275 914) vel (0.0 626.7 -428.5)
+test touchcad_join17
+  car 0 0 1000 rot 0 90 180
+  ball 0 -260.5 1096 vel 0 650 0
+  seg 100t
+end
+
+# the front pair joins 18 ticks after the first touch (pass at 620, ball 94 uu above the car).
+# RocketSim: hitbox none; wheels on ball 32-49 BR+BL, 50-54 FR+FL+BR+BL, 55-67
+#   FR+FL; ball at the end pos (0 254 915) vel (0.0 595.2 -420.4)
+test touchcad_join18
+  car 0 0 1000 rot 0 90 180
+  ball 0 -255.4 1094 vel 0 620 0
+  seg 100t
+end
+
+# the front pair joins 19 ticks after the first touch (pass at 600, ball 100 uu above the car).
+# RocketSim: hitbox none; wheels on ball 34-52 BR+BL, 53 FR+FL+BR+BL, 54-67
+#   FR+FL; ball at the end pos (0 242 913) vel (0.0 577.7 -435.6)
+test touchcad_join19
+  car 0 0 1000 rot 0 90 180
+  ball 0 -252.0 1100 vel 0 600 0
+  seg 100t
+end
+
+# the front pair joins 20 ticks after the first touch (pass at 560, ball 96 uu above the car).
+# RocketSim: hitbox none; wheels on ball 34-53 BR+BL, 54-57 FR+FL+BR+BL, 58-70
+#   FR+FL; ball at the end pos (0 214 914) vel (0.0 535.4 -419.3)
+test touchcad_join20
+  car 0 0 1000 rot 0 90 180
+  ball 0 -245.2 1096 vel 0 560 0
+  seg 100t
+end
+
+# the front pair joins 21 ticks after the first touch (pass at 550, ball 100 uu above the car).
+# RocketSim: hitbox none; wheels on ball 35-55 BR+BL, 56 FR+FL+BR+BL, 57-70
+#   FR+FL; ball at the end pos (0 208 914) vel (0.0 526.2 -429.7)
+test touchcad_join21
+  car 0 0 1000 rot 0 90 180
+  ball 0 -243.5 1100 vel 0 550 0
+  seg 100t
+end
+
+# the front pair joins 22 ticks after the first touch (pass at 540, ball 96 uu above the car).
+# RocketSim: hitbox none; wheels on ball 34-55 BR+BL, 56-58 FR+FL+BR+BL, 59-72
+#   FR+FL; ball at the end pos (0 200 915) vel (0.0 514.6 -416.1)
+test touchcad_join22
+  car 0 0 1000 rot 0 90 180
+  ball 0 -241.8 1096 vel 0 540 0
+  seg 100t
+end
+
+# the front pair joins 23 ticks after the first touch (pass at 530, ball 96 uu above the car).
+# RocketSim: hitbox none; wheels on ball 34-56 BR+BL, 57-59 FR+FL+BR+BL, 60-72
+#   FR+FL; ball at the end pos (0 194 914) vel (0.0 504.1 -416.4)
+test touchcad_join23
+  car 0 0 1000 rot 0 90 180
+  ball 0 -240.1 1096 vel 0 530 0
+  seg 100t
+end
+
+# the front pair joins 24 ticks after the first touch (pass at 500, ball 96 uu above the car).
+# RocketSim: hitbox none; wheels on ball 35-58 BR+BL, 59-61 FR+FL+BR+BL, 62-74
+#   FR+FL; ball at the end pos (0 173 914) vel (0.0 472.4 -413.4)
+test touchcad_join24
+  car 0 0 1000 rot 0 90 180
+  ball 0 -235.0 1096 vel 0 500 0
+  seg 100t
+end
+
+# the front pair joins 28 ticks after the first touch (pass at 450, ball 96 uu above the car).
+# RocketSim: hitbox none; wheels on ball 37-64 BR+BL, 65-66 FR+FL+BR+BL, 67-77
+#   FR+FL; ball at the end pos (-0 141 911) vel (-0.0 424.9 -413.3)
+test touchcad_join28
+  car 0 0 1000 rot 0 90 180
+  ball 0 -226.5 1096 vel 0 450 0
+  seg 100t
+end
+
+# across the car at 450, 40 uu ahead of the origin: FL, then FR joins 14 ticks later.
+# RocketSim: hitbox none; wheels on ball 26-39 FL, 40-58 FR+FL, 59-69 FR; ball
+#   at the end pos (290 29 773) vel (426.7 -15.5 -604.0)
+test touchcad_xjoin14
+  car 0 0 1000 rot 0 90 180
+  ball -185.0 40 1094 vel 450 0 0
+  seg 130t
+end
+
+# across the car at 400, 35 uu ahead of the origin: FL, then FR joins 16 ticks later.
+# RocketSim: hitbox none; wheels on ball 28-43 FL, 44-64 FR+FL, 65-75 FR; ball
+#   at the end pos (240 19 775) vel (376.5 -24.4 -596.0)
+test touchcad_xjoin16
+  car 0 0 1000 rot 0 90 180
+  ball -180.0 35 1094 vel 400 0 0
+  seg 130t
+end
+
+# across the car at 350, 35 uu ahead of the origin: FL, then FR joins 20 ticks later.
+# RocketSim: hitbox none; wheels on ball 31-50 FL, 51-69 FR+FL, 70-81 FR; ball
+#   at the end pos (190 20 776) vel (325.2 -25.1 -593.1)
+test touchcad_xjoin20
+  car 0 0 1000 rot 0 90 180
+  ball -175.0 35 1097 vel 350 0 0
+  seg 130t
+end
+
+# across the car at 300, 35 uu ahead of the origin: FL, then FR joins 24 ticks later.
+# RocketSim: hitbox none; wheels on ball 33-56 FL, 57-79 FR+FL, 80-90 FR; ball
+#   at the end pos (137 18 776) vel (269.4 -30.9 -577.6)
+test touchcad_xjoin24
+  car 0 0 1000 rot 0 90 180
+  ball -170.0 35 1094 vel 300 0 0
+  seg 130t
+end
+
+# across the car at 250, 35 uu ahead of the origin: FL, then FR joins 31 ticks later.
+# RocketSim: hitbox none; wheels on ball 37-67 FL, 68-91 FR+FL, 92-97 FR; ball
+#   at the end pos (85 19 771) vel (213.0 -33.7 -572.4)
+test touchcad_xjoin31
+  car 0 0 1000 rot 0 90 180
+  ball -165.0 35 1094 vel 250 0 0
+  seg 130t
+end
+
+# across the car at 450, 30 uu ahead: FL first, BL joins 12 ticks later, FR 15.
+# RocketSim: hitbox none; wheels on ball 26-37 FL, 38-40 FL+BL, 41-46
+#   FR+FL+BL, 47-58 FR+FL, 59-68 FR; ball at the end pos (290 20 778) vel (427.0
+#   -15.4 -598.3)
+test touchcad_seq_12_15
+  car 0 0 1000 rot 0 90 180
+  ball -185.0 30 1094 vel 450 0 0
+  seg 130t
+end
+
+# across the car at 400, 30 uu ahead: FL first, BL joins 13 ticks later, FR 17.
+# RocketSim: hitbox none; wheels on ball 28-40 FL, 41-44 FL+BL, 45-50
+#   FR+FL+BL, 51-63 FR+FL, 64-74 FR; ball at the end pos (239 20 781) vel (375.9
+#   -16.9 -589.3)
+test touchcad_seq_13_17
+  car 0 0 1000 rot 0 90 180
+  ball -180.0 30 1094 vel 400 0 0
+  seg 130t
+end
+
+# across the car at 350, 30 uu ahead: FL first, BL joins 14 ticks later, FR 19.
+# RocketSim: hitbox none; wheels on ball 31-44 FL, 45-49 FL+BL, 50-55
+#   FR+FL+BL, 56-70 FR+FL, 71-80 FR; ball at the end pos (189 20 782) vel (324.1
+#   -18.4 -580.4)
+test touchcad_seq_14_19
+  car 0 0 1000 rot 0 90 180
+  ball -175.0 30 1094 vel 350 0 0
+  seg 130t
+end
+
+# across the car at 350, 25 uu ahead: FL first, BL joins 13 ticks later, FR 19.
+# RocketSim: hitbox none; wheels on ball 34-46 FL, 47-52 FL+BL, 53-67 FR+FL,
+#   68-78 FR; ball at the end pos (193 10 774) vel (328.2 -24.7 -601.9)
+test touchcad_seq_13_19
+  car 0 0 1000 rot 0 90 180
+  ball -175.0 25 1100 vel 350 0 0
+  seg 130t
+end
+
+# across the car at 300, 30 uu ahead: FL first, BL joins 17 ticks later, FR 23.
+# RocketSim: hitbox none; wheels on ball 34-50 FL, 51-56 FL+BL, 57-61
+#   FR+FL+BL, 62-79 FR+FL, 80-87 FR; ball at the end pos (137 18 781) vel (269.7
+#   -22.1 -571.6)
+test touchcad_seq_17_23
+  car 0 0 1000 rot 0 90 180
+  ball -170.0 30 1094 vel 300 0 0
+  seg 130t
+end
+
+# across the car at 300, 25 uu ahead: FL first, BL joins 11 ticks later, FR 25.
+# RocketSim: hitbox none; wheels on ball 34-44 FL, 45-58 FL+BL, 59-66
+#   FR+FL+BL, 67-79 FR+FL, 80-83 FR; ball at the end pos (137 18 785) vel (269.7
+#   -13.5 -567.6)
+test touchcad_seq_11_25
+  car 0 0 1000 rot 0 90 180
+  ball -170.0 25 1094 vel 300 0 0
+  seg 130t
+end
+
+# across the car at 250, 30 uu ahead: FL first, BL joins 21 ticks later, FR 31.
+# RocketSim: hitbox none; wheels on ball 38-58 FL, 59-68 FL+BL, 69-70
+#   FR+FL+BL, 71-91 FR+FL, 92 FR; ball at the end pos (87 19 775) vel (215.5
+#   -22.5 -569.3)
+test touchcad_seq_21_31
+  car 0 0 1000 rot 0 90 180
+  ball -165.0 30 1094 vel 250 0 0
+  seg 130t
+end
+
+# across the car at 250, 25 uu ahead: FL first, BL joins 13 ticks later, FR 34.
+# RocketSim: hitbox none; wheels on ball 39-51 FL, 52-72 FL+BL, 73-76
+#   FR+FL+BL, 77-85 FR+FL, 86-91 FL; ball at the end pos (89 22 776) vel (221.1
+#   -8.4 -570.7)
+test touchcad_seq_13_34
+  car 0 0 1000 rot 0 90 180
+  ball -165.0 25 1094 vel 250 0 0
+  seg 130t
+end
+
+# across the car at 400, 10 uu ahead: BL, FL 1 tick later, FR 20, BR 25.
+# RocketSim: hitbox none; wheels on ball 33 BL, 34-52 FL+BL, 53-56 FR+FL+BL,
+#   57 FR+FL, 58 FR+FL+BR, 59-60 FR+BR, 61-65 FR; ball at the end pos (243 6
+#   777) vel (379.6 -6.6 -607.5)
+test touchcad_seq3_1_20_25
+  car 0 0 1000 rot 0 90 180
+  ball -180.0 10 1100 vel 400 0 0
+  seg 130t
+end
+
+# across the car at 350, 10 uu ahead: BL, FL 1 tick later, FR 23, BR 30.
+# RocketSim: hitbox none; wheels on ball 33 BL, 34-55 FL+BL, 56-62 FR+FL+BL,
+#   63-65 FR+FL+BR+BL, 66 FR+FL+BR, 67-68 FR+FL, 69-72 FR; ball at the end pos
+#   (189 5 787) vel (324.4 -8.9 -576.3)
+test touchcad_seq3_1_23_30
+  car 0 0 1000 rot 0 90 180
+  ball -175.0 10 1094 vel 350 0 0
+  seg 130t
+end
+
+# across the car at 450, 15 uu ahead: FL, BL 2 ticks later, FR 15, BR 24.
+# RocketSim: hitbox none; wheels on ball 31-32 FL, 33-45 FL+BL, 46-50
+#   FR+FL+BL, 51-54 FR+FL, 55 FR+BR, 56-63 FR; ball at the end pos (294 8 775)
+#   vel (430.6 -11.0 -612.4)
+test touchcad_seq3_2_15_24
+  car 0 0 1000 rot 0 90 180
+  ball -185.0 15 1100 vel 450 0 0
+  seg 130t
+end
+
+# the back pair leaves, 3 tick(s) with no wheel on the ball, then the front pair touches 30 ticks after the first touch.
+# RocketSim: hitbox none; wheels on ball 38-64 BR+BL, 68-75 FR+FL; ball at the
+#   end pos (0 142 909) vel (0.0 428.5 -435.9)
+test touchcad_gap30
+  car 0 0 1000 rot 0 90 180
+  ball 0 -226.5 1100 vel 0 450 0
+  seg 100t
+end
+
+# the back pair leaves, 2 tick(s) with no wheel on the ball, then the front pair touches 25 ticks after the first touch.
+# RocketSim: hitbox none; wheels on ball 37-59 BR+BL, 62-72 FR+FL; ball at the
+#   end pos (0 176 911) vel (0.0 478.5 -438.1)
+test touchcad_gap25
+  car 0 0 1000 rot 0 90 180
+  ball 0 -235.0 1102 vel 0 500 0
+  seg 100t
+end
+
+# the back pair leaves, 2 tick(s) with no wheel on the ball, then the front pair touches 22 ticks after the first touch.
+# RocketSim: hitbox none; wheels on ball 36-55 BR+BL, 58-68 FR+FL; ball at the
+#   end pos (0 210 912) vel (0.0 528.9 -446.8)
+test touchcad_gap22
+  car 0 0 1000 rot 0 90 180
+  ball 0 -243.5 1104 vel 0 550 0
+  seg 100t
+end
+
+# the back pair leaves, 1 tick(s) with no wheel on the ball, then the front pair touches 19 ticks after the first touch.
+# RocketSim: hitbox none; wheels on ball 35-52 BR+BL, 54-65 FR+FL; ball at the
+#   end pos (-0 243 912) vel (-0.0 578.3 -449.8)
+test touchcad_gap19
+  car 0 0 1000 rot 0 90 180
+  ball 0 -252.0 1104 vel 0 600 0
+  seg 100t
+end
+
+# the back pair leaves, 1 tick(s) with no wheel on the ball, then the front pair touches 15 ticks after the first touch.
+# RocketSim: hitbox none; wheels on ball 34-47 BR+BL, 49-59 FR+FL; ball at the
+#   end pos (0 310 910) vel (0.0 678.4 -464.5)
+test touchcad_gap15
+  car 0 0 1000 rot 0 90 180
+  ball 0 -269.0 1106 vel 0 700 0
+  seg 100t
+end
+
+# the car leans on the ball (pitched 62 deg, rear wheels on the floor, front
+#   pair on the ball) with throttle 1: ~150 ticks with the same two wheels on
+#   the ball and no body contact. Does OnCarTouch ever re-fire?
+# RocketSim: hitbox 172-180 249-250 296-297 (extra impulse on 172-180/2 249
+#   296); wheels on ball 0-149 FR+FL, 150 FL, 152-156 FR, 157-158 FL, 159-167
+#   FR+FL; ball-world tick 181 at (0 -1695 93) dv (-0 -8 23), tick 185 at (0
+#   -1675 93) dv (-0 -7 21), tick 269 at (0 -1227 93) dv (-0 -30 85); ball at
+#   the end pos (0 -986 94) vel (-2.5 1092.6 5.9)
+test touchcad_cont_lean
+  car 0 -2130 35.0 rot 62 90 0
+  ball 0 -2000 93
+  seg 300t throttle 1
+end
+
+# the car lands level on top of a resting ball: back pair, the front pair 15
+#   ticks later, then all four for ~80 ticks, the back pair for ~70 more.
+# RocketSim: hitbox none; wheels on ball 19-33 BR+BL, 34-113 FR+FL+BR+BL,
+#   114-182 BR+BL; ball at the end pos (-0 -2201 93) vel (-0.0 -187.8 0.0)
+test touchcad_cont_ontop
+  car 0 -1991.25 215 rot 0 90 0
+  ball 0 -2000 93
+  seg 240t
+end
+
+# ballhit_wheels_on_ball for longer: front pair on the ball, the back pair
+#   joins ~40 ticks later, ~110 ticks of contact.
+# RocketSim: hitbox none; wheels on ball 0-39 FR+FL, 40-82 FR+FL+BR+BL, 83-109
+#   FR+FL; ball at the end pos (0 -1786 93) vel (0.0 150.6 0.0)
+test touchcad_cont_frontaxle
+  car 0 -2051.25 205 rot 0 90 0
+  ball 0 -2000 93
+  seg 240t
+end
+
+# car pitched 4 deg up lands on top of the ball: back pair, front pair 8
+#   ticks later, a body hit ~16 ticks after the first touch, then all four
+#   wheels to the end (~150 ticks).
+# RocketSim: hitbox 55-56 58-59 (extra impulse on 55 58); wheels on ball 39-46
+#   BR+BL, 47-209 FR+FL+BR+BL, 210-240 BR+BL; ball at the end pos (0 -2072 93)
+#   vel (0.0 -134.6 1.7)
+test touchcad_cont_body
+  car 0 -2001.25 240 rot 4 90 0
+  ball 0 -2000 93
+  seg 240t
+end
+
+# ball dropped onto the upside-down car's back wheels rolling forward: back
+#   pair, body hit ~18 ticks later, the front pair joins the tick after.
+# RocketSim: hitbox 38-39 (extra impulse on 38); wheels on ball 20-38 BR+BL,
+#   39-40 FR+FL+BR+BL, 41-52 BR+BL; ball at the end pos (-0 32 944) vel (-0.0
+#   84.3 -375.8)
+test touchcad_body_join
+  car 0 0 1000 rot 0 90 180
+  ball 0 -60 1150 vel 0 150 -200
+  seg 100t
+end
+
+# slower drop: back pair, the front pair joins ~18 ticks later, body hit ~30.
+# RocketSim: hitbox 57-58 (extra impulse on 57); wheels on ball 27-44 BR+BL,
+#   45-62 FR+FL+BR+BL, 63-78 FR+FL; ball at the end pos (-0 89 865) vel (-0.0
+#   140.5 -442.0)
+test touchcad_body_after
+  car 0 0 1000 rot 0 90 180
+  ball 0 -60 1150 vel 0 150 -150
+  seg 120t
+end
+
+# the car dropped from 300 with its front axle over a resting ball: front
+#   pair, back pair 13 ticks later, body hit 20 ticks after the first touch.
+# RocketSim: hitbox 83-86 (extra impulse on 84 86); wheels on ball 63-75
+#   FR+FL, 76-91 FR+FL+BR+BL, 92-97 FR+FL; ball-world tick 102 at (0 -1962 93)
+#   dv (-0 -13 64), tick 111 at (0 -1942 93) dv (0 0 40), tick 117 at (0 -1928
+#   93) dv (0 0 28); ball at the end pos (0 -1741 93) vel (0.0 265.8 0.0)
+test touchcad_body_drop
+  car 0 -2051.25 300 rot 0 90 0
+  ball 0 -2000 93
+  seg 200t
+end
+
+# ---------------------------------------------------------------- autoroll_ball_: auto-roll with wheels on the ball and the world
+# The car leans on a resting ball: pitched nose up (62-70 deg), the back
+# pair on the floor, the front pair (or one front wheel) on the ball, with
+# throttle (the auto-roll needs throttle). RocketSim (#53) counts only the
+# world wheels: 2 of 4 -> the auto-roll runs (100 uu/s^2 toward the surface
+# plus its torque), with the up direction from all the wheels in contact,
+# the ball's included. The open questions: is the ball's normal in that up
+# direction, and does a ball wheel count? Compare the car's one-step dv/dav
+# against RocketSim on the mixed ticks (physcmp --ticks). The ball on the
+# side of a car (left wheels on the ball, right on the floor) and a car on
+# the wall can't touch both in RocketSim (the ball is too big for the track
+# width; on the wall the body meets the ball first), so they aren't here.
+
+# pitched 62 deg, back pair on the floor, front pair on the ball, throttle 0.5.
+# RocketSim: hitbox 13-30 48-55 130-135 (extra impulse on 14 25 27 130-134/2);
+#   wheels on ball 0-123 FR+FL; ball at the end pos (1 -1707 93) vel (2.0 488.6
+#   0.0)
+test autoroll_ball_lean_05
+  car 0 -2130 35.0 rot 62 90 0
+  ball 0 -2000 93
+  seg 150t throttle 0.5
+end
+
+# pitched 62 deg, back pair on the floor, front pair on the ball, throttle 1.
+# RocketSim: hitbox none; wheels on ball 0-149 FR+FL, 150 FL; ball at the end
+#   pos (-0 -1788 93) vel (-0.5 329.6 0.0)
+test autoroll_ball_lean_1
+  car 0 -2130 35.0 rot 62 90 0
+  ball 0 -2000 93
+  seg 150t throttle 1
+end
+
+# pitched 62 deg, back pair on the floor, front pair on the ball, throttle -0.5.
+# RocketSim: hitbox 10-19 25-26 (extra impulse on 11 15 25); wheels on ball
+#   0-21 FR+FL; ball at the end pos (-0 -1820 93) vel (-0.4 134.8 0.0)
+test autoroll_ball_lean_rev05
+  car 0 -2130 35.0 rot 62 90 0
+  ball 0 -2000 93
+  seg 150t throttle -0.5
+end
+
+# pitched 62 deg, back pair on the floor, front pair on the ball, throttle 0 (control: no auto-roll).
+# RocketSim: hitbox 16-24 70-71 (extra impulse on 19 21 70); wheels on ball
+#   0-28 FR+FL, 29 FL; ball at the end pos (0 -1893 93) vel (0.1 91.8 0.0)
+test autoroll_ball_lean_0
+  car 0 -2130 35.0 rot 62 90 0
+  ball 0 -2000 93
+  seg 150t throttle 0
+end
+
+# pitched 66 deg, throttle 0.5 (longest 2+2 contact).
+# RocketSim: hitbox 32-64 (extra impulse on 35 45 54); wheels on ball 0-143
+#   FR+FL, 145-147 FR, 150 FL; ball at the end pos (0 -1776 93) vel (1.1 317.1
+#   0.0)
+test autoroll_ball_lean66
+  car 0 -2125 36.1 rot 66 90 0
+  ball 0 -2000 93
+  seg 150t throttle 0.5
+end
+
+# pitched 70 deg, throttle 0.5.
+# RocketSim: hitbox 35-64 (extra impulse on 38 51-57/2); wheels on ball 0-145
+#   FR+FL; ball at the end pos (-1 -1779 93) vel (-1.0 314.1 0.0)
+test autoroll_ball_lean70
+  car 0 -2125 36.9 rot 70 90 0
+  ball 0 -2000 93
+  seg 150t throttle 0.5
+end
+
+# ball 30 uu to the side: back pair on the floor, one front wheel on the ball.
+# RocketSim: hitbox 0-4 16-23 25-32 40-41 109-111 (extra impulse on 0 2 17 19
+#   29 31 40 109 111); wheels on ball 0-32 FR; ball-world tick 132 at (-64 -1721
+#   93) dv (7 -31 92), tick 145 at (-79 -1664 93) dv (5 -20 57); ball at the end
+#   pos (-85 -1638 93) vel (-127.1 508.6 -7.6)
+test autoroll_ball_onewheel
+  car 30 -2120 35.0 rot 62 90 0
+  ball 0 -2000 93
+  seg 150t throttle 0.5
+end
+
+# ball 20 uu to the side, throttle 0.5.
+# RocketSim: hitbox 0-4 26-32 50-60 133-141 (extra impulse on 0 2 27 29 56
+#   134-140/2); wheels on ball 0-124 FR+FL, 126-128 FR, 131-134 FL; ball at the
+#   end pos (-44 -1720 93) vel (-69.2 488.8 0.0)
+test autoroll_ball_off20
+  car 20 -2120 35.0 rot 62 90 0
+  ball 0 -2000 93
+  seg 150t throttle 0.5
+end
+
+# one front wheel, throttle 1.
+# RocketSim: hitbox 0-4 21-52 (extra impulse on 0 2 23 25); wheels on ball
+#   0-13 FR, 14-138 FR+FL, 139 FR, 141-144 FL, 145 FR+FL, 146-147 FR, 148-150
+#   FR+FL; ball at the end pos (-77 -1769 93) vel (-107.6 325.6 -0.0)
+test autoroll_ball_onewheel_1
+  car 30 -2120 35.0 rot 62 90 0
+  ball 0 -2000 93
+  seg 150t throttle 1
+end
+
+# ---------------------------------------------------------------- frame_: ball on the goal frame (dense sweeps)
+# Ball only (car parked), settle 0.5. The ball is aimed so that its centre is
+# at the target (x, z) when its y reaches 5027.25 (the back-wall plane minus
+# the radius), with gravity and drag: frame_post_* at z 300 across the post
+# line x 892.755 (m = inside, toward the goal centre; p = outside), frame_bar_*
+# at x 0 across the crossbar line z 642.775, frame_corner_* both. Spin in
+# rad/s at go. For a patch agent fitting the frame's rounded edges: compare
+# the bounce tick's one-step ball dv (physcmp) across the sweep. RocketSim's
+# edge sits inside the nominal lines.
+
+# post: centre -150 uu from the post line (x 742.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball at the end pos (743 5591 220) vel (0.0 1471.3
+#   -327.2)
+test frame_post_m150_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 742.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre -120 uu from the post line (x 772.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball at the end pos (773 5591 220) vel (0.0 1471.3
+#   -327.2)
+test frame_post_m120_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 772.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre -100 uu from the post line (x 792.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball at the end pos (793 5591 220) vel (0.0 1471.3
+#   -327.2)
+test frame_post_m100_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 792.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre -80 uu from the post line (x 812.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 36 at (813 5098 295) dv (-807 -865
+#   35); ball at the end pos (543 5303 232) vel (-799.4 614.5 -293.0)
+test frame_post_m80_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 812.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre -60 uu from the post line (x 832.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 33 at (833 5061 297) dv (-977 -1397
+#   29); ball at the end pos (484 5093 231) vel (-966.9 89.1 -298.3)
+test frame_post_m60_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre -45 uu from the post line (x 847.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 32 at (848 5048 298) dv (-971 -1519
+#   28); ball at the end pos (494 5037 230) vel (-960.0 -31.5 -299.8)
+test frame_post_m45_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 847.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre -30 uu from the post line (x 862.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 32 at (863 5048 298) dv (-945 -1656
+#   28); ball at the end pos (515 4981 230) vel (-934.7 -166.5 -299.9)
+test frame_post_m30_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre -15 uu from the post line (x 877.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (878 5036 299) dv (-795 -1984
+#   24); ball at the end pos (580 4848 229) vel (-786.5 -491.0 -303.5)
+test frame_post_m15_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 877.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre +0 uu from the post line (x 892.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (893 5036 299) dv (-783 -2025
+#   18); ball at the end pos (600 4830 227) vel (-774.5 -531.2 -309.0)
+test frame_post_p0_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 892.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre +15 uu from the post line (x 907.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (908 5036 299) dv (-492 -2287
+#   -18); ball at the end pos (724 4732 214) vel (-486.5 -790.2 -345.0)
+test frame_post_p15_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 907.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre +30 uu from the post line (x 922.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (923 5036 299) dv (-492 -2287
+#   -18); ball at the end pos (739 4732 214) vel (-486.7 -790.0 -344.8)
+test frame_post_p30_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 922.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre +60 uu from the post line (x 952.8), z 300, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (953 5036 299) dv (1 -2381
+#   26); ball at the end pos (953 4697 230) vel (0.6 -882.8 -301.4)
+test frame_post_p60_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 952.75 4650.00 300.00 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# post: centre -150 uu from the post line (x 742.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 68 at (743 5904 233) dv (0 -3937
+#   413); ball at the end pos (743 5867 236) vel (0.0 -1480.1 99.5)
+test frame_post_m150_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 742.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre -120 uu from the post line (x 772.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 68 at (773 5904 233) dv (0 -3937
+#   413); ball at the end pos (773 5867 236) vel (0.0 -1480.1 99.5)
+test frame_post_m120_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 772.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre -100 uu from the post line (x 792.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 68 at (793 5904 233) dv (0 -3937
+#   413); ball at the end pos (793 5867 236) vel (0.0 -1480.1 99.5)
+test frame_post_m100_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 792.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre -80 uu from the post line (x 812.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 29 at (813 5102 297) dv (-1432 -1592
+#   28); ball at the end pos (311 5410 235) vel (-1417.4 879.8 -286.2)
+test frame_post_m80_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 812.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre -60 uu from the post line (x 832.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (833 5061 298) dv (-1631 -2332
+#   24); ball at the end pos (238 5115 234) vel (-1613.5 148.6 -290.0)
+test frame_post_m60_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre -45 uu from the post line (x 847.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (848 5061 298) dv (-1631 -2386
+#   24); ball at the end pos (248 5090 234) vel (-1612.9 95.5 -290.0)
+test frame_post_m45_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 847.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre -30 uu from the post line (x 862.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (863 5040 299) dv (-1498 -2995
+#   22); ball at the end pos (304 4848 234) vel (-1481.8 -506.1 -291.8)
+test frame_post_m30_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre -15 uu from the post line (x 877.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (878 5040 299) dv (-1471 -3069
+#   21); ball at the end pos (328 4816 234) vel (-1454.6 -579.6 -292.6)
+test frame_post_m15_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 877.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre +0 uu from the post line (x 892.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (893 5040 299) dv (-1311 -3375
+#   16); ball at the end pos (403 4699 232) vel (-1296.4 -882.2 -298.1)
+test frame_post_p0_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 892.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre +15 uu from the post line (x 907.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (908 5040 299) dv (-839 -3813
+#   -18); ball at the end pos (595 4535 219) vel (-829.6 -1315.3 -331.6)
+test frame_post_p15_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 907.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre +30 uu from the post line (x 922.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (923 5040 299) dv (-839 -3813
+#   -18); ball at the end pos (610 4535 219) vel (-829.9 -1315.0 -331.4)
+test frame_post_p30_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 922.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre +60 uu from the post line (x 952.8), z 300, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (953 5040 299) dv (1 -3973
+#   22); ball at the end pos (953 4475 234) vel (1.0 -1473.2 -291.6)
+test frame_post_p60_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 952.75 4500.00 300.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: centre -150 uu from the post line (x 742.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 49 at (743 5920 265) dv (0 -5448
+#   -457); ball at the end pos (743 5661 175) vel (0.0 -1985.1 -750.5)
+test frame_post_m150_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 742.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre -120 uu from the post line (x 772.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 49 at (773 5920 265) dv (-124 -5498
+#   -210); ball at the end pos (757 5655 205) vel (-123.7 -2034.9 -505.2)
+test frame_post_m120_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 772.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre -100 uu from the post line (x 792.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 49 at (793 5920 265) dv (-934 -5295
+#   -494); ball at the end pos (676 5681 170) vel (-930.6 -1832.6 -787.5)
+test frame_post_m100_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 792.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre -80 uu from the post line (x 812.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 21 at (813 5111 298) dv (-1885 -2051
+#   21); ball at the end pos (136 5619 240) vel (-1865.4 1414.2 -274.7)
+test frame_post_m80_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 812.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre -60 uu from the post line (x 832.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 20 at (833 5082 299) dv (-2258 -2920
+#   19); ball at the end pos (1 5280 239) vel (-2233.4 555.4 -277.1)
+test frame_post_m60_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre -45 uu from the post line (x 847.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (848 5053 299) dv (-2279 -3486
+#   17); ball at the end pos (-4 5049 239) vel (-2254.1 -3.4 -278.6)
+test frame_post_m45_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 847.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre -30 uu from the post line (x 862.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (863 5053 299) dv (-2227 -3815
+#   17); ball at the end pos (27 4920 239) vel (-2202.4 -328.8 -278.6)
+test frame_post_m30_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre -15 uu from the post line (x 877.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (878 5053 299) dv (-1961 -4530
+#   14); ball at the end pos (141 4648 238) vel (-1938.8 -1036.5 -281.3)
+test frame_post_m15_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 877.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre +0 uu from the post line (x 892.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (893 5053 299) dv (-1852 -4712
+#   12); ball at the end pos (199 4576 237) vel (-1831.6 -1216.1 -283.3)
+test frame_post_p0_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 892.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre +15 uu from the post line (x 907.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (908 5053 299) dv (-1184 -5346
+#   -14); ball at the end pos (466 4339 227) vel (-1170.6 -1843.0 -309.6)
+test frame_post_p15_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 907.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre +30 uu from the post line (x 922.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (923 5053 299) dv (-1184 -5346
+#   -14); ball at the end pos (481 4339 227) vel (-1170.6 -1843.0 -309.6)
+test frame_post_p30_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 922.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: centre +60 uu from the post line (x 952.8), z 300, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (953 5053 299) dv (-1183 -5346
+#   -15); ball at the end pos (511 4338 227) vel (-1170.3 -1843.3 -310.0)
+test frame_post_p60_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 952.75 4500.00 300.00 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# post: -60 uu, z 300, at 2500, spin (-6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (833 5061 298) dv (-1631 -2332
+#   134); ball at the end pos (238 5115 275) vel (-1613.5 148.7 -180.9)
+test frame_post_m60_2500_top
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel -6 0 0
+  seg 70t
+end
+
+# post: -60 uu, z 300, at 2500, spin (6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (833 5061 298) dv (-1631 -2332
+#   -86); ball at the end pos (238 5115 194) vel (-1613.5 148.6 -399.1)
+test frame_post_m60_2500_back
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel 6 0 0
+  seg 70t
+end
+
+# post: -60 uu, z 300, at 2500, spin (0, 0, 6) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (833 5061 298) dv (-1521 -2443
+#   24); ball at the end pos (278 5075 234) vel (-1504.4 39.0 -290.0)
+test frame_post_m60_2500_side
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel 0 0 6
+  seg 70t
+end
+
+# post: -60 uu, z 300, at 2500, spin (0, 0, -6) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (833 5061 298) dv (-1742 -2221
+#   24); ball at the end pos (198 5156 234) vel (-1722.6 258.3 -290.0)
+test frame_post_m60_2500_sideneg
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel 0 0 -6
+  seg 70t
+end
+
+# post: -30 uu, z 300, at 2500, spin (-6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (863 5040 299) dv (-1497 -2996
+#   150); ball at the end pos (304 4848 282) vel (-1480.5 -506.9 -164.9)
+test frame_post_m30_2500_top
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel -6 0 0
+  seg 70t
+end
+
+# post: -30 uu, z 300, at 2500, spin (6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (863 5040 299) dv (-1498 -2995
+#   -106); ball at the end pos (304 4848 186) vel (-1481.1 -506.6 -418.2)
+test frame_post_m30_2500_back
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel 6 0 0
+  seg 70t
+end
+
+# post: -30 uu, z 300, at 2500, spin (0, 0, 6) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (863 5040 299) dv (-1364 -3082
+#   22); ball at the end pos (354 4815 234) vel (-1348.9 -592.8 -291.4)
+test frame_post_m30_2500_side
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel 0 0 6
+  seg 70t
+end
+
+# post: -30 uu, z 300, at 2500, spin (0, 0, -6) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (863 5040 299) dv (-1636 -2905
+#   21); ball at the end pos (252 4882 233) vel (-1618.3 -417.0 -292.9)
+test frame_post_m30_2500_sideneg
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel 0 0 -6
+  seg 70t
+end
+
+# post: +0 uu, z 300, at 2500, spin (-6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (893 5040 299) dv (-1288 -3385
+#   122); ball at the end pos (411 4695 271) vel (-1274.1 -892.4 -192.5)
+test frame_post_p0_2500_top
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 892.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel -6 0 0
+  seg 70t
+end
+
+# post: +0 uu, z 300, at 2500, spin (6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (893 5040 299) dv (-1298 -3381
+#   -83); ball at the end pos (407 4697 195) vel (-1283.9 -887.9 -395.9)
+test frame_post_p0_2500_back
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 892.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel 6 0 0
+  seg 70t
+end
+
+# post: +0 uu, z 300, at 2500, spin (0, 0, 6) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (893 5040 299) dv (-1130 -3458
+#   21); ball at the end pos (470 4668 233) vel (-1117.4 -963.8 -293.3)
+test frame_post_p0_2500_side
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 892.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel 0 0 6
+  seg 70t
+end
+
+# post: +0 uu, z 300, at 2500, spin (0, 0, -6) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (893 5040 299) dv (-1558 -3262
+#   -9); ball at the end pos (311 4741 222) vel (-1540.8 -770.8 -323.0)
+test frame_post_p0_2500_sideneg
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 892.75 4500.00 300.00 vel 0.0 2500.0 68.83 angvel 0 0 -6
+  seg 70t
+end
+
+# post: -45 uu, z 150, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (848 5061 148) dv (-1531 -2948
+#   22), tick 68 at (322 4897 91) dv (150 43 446); ball at the end pos (288 4886
+#   95) vel (-1364.7 -416.8 154.5)
+test frame_post_m45_2500_z150
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 847.75 4500.00 150.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: -45 uu, z 500, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (848 5061 498) dv (-1631 -2386
+#   24); ball at the end pos (248 5090 434) vel (-1612.9 95.3 -290.0)
+test frame_post_m45_2500_z500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 847.75 4500.00 500.00 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post: -60 uu, z 300, at 2500, +20 deg off +y (vx 855) (reaches y 5027 on tick ~27)
+# RocketSim: hitbox none; ball-world tick 29 at (847 5066 298) dv (-2335 -2748
+#   26); ball at the end pos (298 4907 232) vel (-1470.3 -412.0 -294.5)
+test frame_post_m60_2500_a20
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 640.85 4500.00 300.00 vel 855.1 2349.2 73.27
+  seg 72t
+end
+
+# post: -30 uu, z 300, at 2500, +20 deg off +y (vx 855) (reaches y 5027 on tick ~27)
+# RocketSim: hitbox none; ball-world tick 28 at (870 5046 299) dv (-2084 -3224
+#   19); ball at the end pos (406 4707 230) vel (-1221.2 -881.7 -301.5)
+test frame_post_m30_2500_a20
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 670.85 4500.00 300.00 vel 855.1 2349.2 73.27
+  seg 72t
+end
+
+# post: -60 uu, z 300, at 2500, +40 deg off +y (vx 1607) (reaches y 5027 on tick ~33)
+# RocketSim: hitbox none; ball-world tick 35 at (857 5056 298) dv (-2588 -3001
+#   -23); ball at the end pos (488 4646 209) vel (-985.3 -1091.7 -357.9)
+test frame_post_m60_2500_a40
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 390.34 4500.00 300.00 vel 1607.0 1915.1 89.97
+  seg 78t
+end
+
+# post: -30 uu, z 300, at 2500, +40 deg off +y (vx 1607) (reaches y 5027 on tick ~33)
+# RocketSim: hitbox none; ball-world tick 34 at (874 5040 299) dv (-2097 -3329
+#   -16); ball at the end pos (684 4502 211) vel (-498.8 -1415.1 -350.9)
+test frame_post_m30_2500_a40
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 420.34 4500.00 300.00 vel 1607.0 1915.1 89.97
+  seg 78t
+end
+
+# post: -60 uu, z 300, at 2500, -20 deg off +y (vx -855) (reaches y 5027 on tick ~27)
+# RocketSim: hitbox none; ball at the end pos (509 5916 223) vel (-839.4
+#   2306.1 -319.9)
+test frame_post_m60_2500_am20
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1024.66 4500.00 300.00 vel -855.1 2349.2 73.27
+  seg 72t
+end
+
+# post: -30 uu, z 300, at 2500, -20 deg off +y (vx -855) (reaches y 5027 on tick ~27)
+# RocketSim: hitbox none; ball-world tick 28 at (856 5046 299) dv (-812 -1971
+#   24); ball at the end pos (235 5179 232) vel (-1642.1 356.9 -296.0)
+test frame_post_m30_2500_am20
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1054.66 4500.00 300.00 vel -855.1 2349.2 73.27
+  seg 72t
+end
+
+# crossbar: centre -150 uu from the bar line (z 492.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball at the end pos (0 5591 413) vel (0.0 1471.3
+#   -327.2)
+test frame_bar_m150_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 492.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre -120 uu from the bar line (z 522.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball at the end pos (0 5591 443) vel (0.0 1471.3
+#   -327.2)
+test frame_bar_m120_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 522.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre -100 uu from the bar line (z 542.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball at the end pos (0 5591 463) vel (0.0 1471.3
+#   -327.2)
+test frame_bar_m100_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 542.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre -80 uu from the bar line (z 562.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 35 at (0 5086 558) dv (-0 -230
+#   -348); ball at the end pos (-0 5513 365) vel (-0.0 1243.5 -671.6)
+test frame_bar_m80_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 562.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre -60 uu from the bar line (z 582.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 33 at (0 5061 580) dv (-0 -1356
+#   -863); ball at the end pos (-0 5106 195) vel (-0.0 129.3 -1181.2)
+test frame_bar_m60_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 582.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre -45 uu from the bar line (z 597.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 32 at (0 5048 596) dv (-0 -1413
+#   -865); ball at the end pos (-0 5074 202) vel (-0.0 73.6 -1182.7)
+test frame_bar_m45_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 597.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre -30 uu from the bar line (z 612.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (0 5036 612) dv (-0 -2031
+#   -691); ball at the end pos (-0 4833 276) vel (-0.0 -537.4 -1010.1)
+test frame_bar_m30_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 612.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre -15 uu from the bar line (z 627.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (0 5036 627) dv (-0 -1514
+#   -882); ball at the end pos (-0 5023 219) vel (-0.0 -25.7 -1199.1)
+test frame_bar_m15_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 627.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre +0 uu from the bar line (z 642.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (0 5036 642) dv (0 -2266
+#   -440); ball at the end pos (0 4740 399) vel (0.0 -769.6 -762.6)
+test frame_bar_p0_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 642.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre +15 uu from the bar line (z 657.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (0 5036 657) dv (0 -2165
+#   -580); ball at the end pos (0 4778 361) vel (0.0 -669.9 -900.8)
+test frame_bar_p15_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 657.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre +30 uu from the bar line (z 672.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (0 5036 672) dv (0 -2270
+#   -435); ball at the end pos (0 4738 431) vel (0.0 -773.9 -757.1)
+test frame_bar_p30_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 672.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre +60 uu from the bar line (z 702.8), x 0, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (0 5036 702) dv (0 -2381 26);
+#   ball at the end pos (0 4697 633) vel (0.0 -882.8 -301.4)
+test frame_bar_p60_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4650.00 702.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# crossbar: centre -150 uu from the bar line (z 492.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 54 at (0 5617 457) dv (0 -547 -725);
+#   ball at the end pos (0 5888 316) vel (0.0 1910.8 -1035.6)
+test frame_bar_m150_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 492.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre -120 uu from the bar line (z 522.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 48 at (0 5494 497) dv (0 -579 -768);
+#   ball at the end pos (0 5855 301) vel (0.0 1879.4 -1077.3)
+test frame_bar_m120_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 522.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre -100 uu from the bar line (z 542.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 44 at (0 5411 523) dv (0 -601 -797);
+#   ball at the end pos (0 5831 289) vel (0.0 1858.5 -1105.0)
+test frame_bar_m100_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 542.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre -80 uu from the bar line (z 562.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 28 at (0 5081 560) dv (-0 -556
+#   -793); ball at the end pos (-0 5767 206) vel (-0.0 1904.8 -1097.7)
+test frame_bar_m80_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 562.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre -60 uu from the bar line (z 582.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (0 5061 581) dv (-0 -2311
+#   -1532), tick 62 at (-0 5109 84) dv (0 -205 2859); ball at the end pos (-0
+#   5106 168) vel (-0.0 -35.0 1024.6)
+test frame_bar_m60_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 582.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre -45 uu from the bar line (z 597.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (0 5061 596) dv (-0 -2355
+#   -1523), tick 63 at (-0 5088 80) dv (0 -192 2853); ball at the end pos (-0
+#   5084 159) vel (-0.0 -66.5 1027.9)
+test frame_bar_m45_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 597.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre -30 uu from the bar line (z 612.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 612) dv (-0 -2487
+#   -1545), tick 63 at (-0 5036 83) dv (0 -155 2888); ball at the end pos (-0
+#   5026 160) vel (-0.0 -158.8 1041.1)
+test frame_bar_m30_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 612.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre -15 uu from the bar line (z 627.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 627) dv (-0 -2555
+#   -1551), tick 64 at (-0 5011 80) dv (0 -136 2904); ball at the end pos (-0
+#   4998 151) vel (-0.0 -207.0 1053.0)
+test frame_bar_m15_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 627.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre +0 uu from the bar line (z 642.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 642) dv (0 -3795
+#   -787); ball at the end pos (0 4542 275) vel (0.0 -1297.6 -1092.0)
+test frame_bar_p0_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 642.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre +15 uu from the bar line (z 657.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 657) dv (0 -3669
+#   -994); ball at the end pos (0 4589 212) vel (0.0 -1173.0 -1297.0)
+test frame_bar_p15_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 657.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre +30 uu from the bar line (z 672.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 672) dv (0 -3801
+#   -780); ball at the end pos (0 4539 308) vel (0.0 -1303.3 -1085.1)
+test frame_bar_p30_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 672.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre +60 uu from the bar line (z 702.8), x 0, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 702) dv (0 -3973 22);
+#   ball at the end pos (0 4475 637) vel (0.0 -1473.2 -291.7)
+test frame_bar_p60_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 702.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar: centre -150 uu from the bar line (z 492.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 37 at (0 5574 476) dv (0 -928
+#   -1230), tick 53 at (0 5911 282) dv (-0 -3505 -310); ball at the end pos (0
+#   5817 117) vel (0.0 -973.9 -1826.4)
+test frame_bar_m150_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 492.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre -120 uu from the bar line (z 522.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 33 at (0 5458 511) dv (0 -950
+#   -1259), tick 55 at (0 5918 243) dv (-0 -4193 593); ball at the end pos (0
+#   5783 174) vel (0.0 -1683.0 -953.5)
+test frame_bar_m120_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 522.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre -100 uu from the bar line (z 542.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 30 at (0 5372 534) dv (0 -966
+#   -1281), tick 56 at (0 5913 217) dv (0 -4354 1249); ball at the end pos (0
+#   5781 199) vel (0.0 -1861.2 -319.3)
+test frame_bar_m100_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 542.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre -80 uu from the bar line (z 562.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 20 at (0 5082 561) dv (-0 -835
+#   -1190), tick 56 at (-0 5872 158) dv (-0 -3625 2905); ball at the end pos (-0
+#   5805 255) vel (-0.0 -1001.1 1426.7)
+test frame_bar_m80_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 562.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre -60 uu from the bar line (z 582.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 20 at (0 5082 581) dv (-0 -3972
+#   -2169), tick 45 at (-0 4969 90) dv (0 -17 3763); ball at the end pos (-0
+#   4890 306) vel (-0.0 -502.0 1305.6)
+test frame_bar_m60_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 582.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre -45 uu from the bar line (z 597.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (0 5053 597) dv (-0 -3372
+#   -2205), tick 45 at (-0 5071 90) dv (0 -188 3820); ball at the end pos (-0
+#   5059 309) vel (-0.0 -78.0 1326.8)
+test frame_bar_m45_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 597.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre -30 uu from the bar line (z 612.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (0 5053 612) dv (-0 -3468
+#   -2216), tick 46 at (-0 5043 79) dv (0 -160 3846); ball at the end pos (-0
+#   5021 297) vel (-0.0 -146.0 1342.2)
+test frame_bar_m30_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 612.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre -15 uu from the bar line (z 627.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (0 5053 627) dv (-0 -3579
+#   -2226), tick 46 at (-0 5013 91) dv (0 -129 3861); ball at the end pos (-0
+#   4979 301) vel (-0.0 -223.9 1347.9)
+test frame_bar_m15_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 627.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre +0 uu from the bar line (z 642.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (0 5053 642) dv (-0 -5330
+#   -1144); ball at the end pos (-0 4345 148) vel (-0.0 -1826.8 -1427.3)
+test frame_bar_p0_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 642.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre +15 uu from the bar line (z 657.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (0 5053 657) dv (0 -5164
+#   -1430), tick 62 at (0 4434 84) dv (-0 505 2725); ball at the end pos (0 4415
+#   107) vel (0.0 -1158.0 1014.2)
+test frame_bar_p15_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 657.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre +30 uu from the bar line (z 672.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (0 5053 672) dv (0 -5394
+#   -1184); ball at the end pos (0 4321 164) vel (0.0 -1890.2 -1466.6)
+test frame_bar_p30_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 672.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: centre +60 uu from the bar line (z 702.8), x 0, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (0 5053 702) dv (0 -5338
+#   -1134); ball at the end pos (0 4342 212) vel (0.0 -1835.0 -1417.2)
+test frame_bar_p60_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 702.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# crossbar: -60 uu, x 0, at 2500, spin (-6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (0 5061 581) dv (-0 -2441
+#   -1401), tick 65 at (-0 5072 80) dv (0 -168 2676); ball at the end pos (-0
+#   5066 138) vel (-0.0 -127.3 973.2)
+test frame_bar_m60_2500_top
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 582.77 vel 0.0 2500.0 68.83 angvel -6 0 0
+  seg 70t
+end
+
+# crossbar: -60 uu, x 0, at 2500, spin (6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (0 5061 581) dv (-0 -2171
+#   -1671), tick 59 at (-0 5142 92) dv (0 -245 3057); ball at the end pos (-0
+#   5148 203) vel (-0.0 63.8 1081.5)
+test frame_bar_m60_2500_back
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 582.77 vel 0.0 2500.0 68.83 angvel 6 0 0
+  seg 70t
+end
+
+# crossbar: -60 uu, x 0, at 2500, spin (0, 0, 6) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (0 5061 581) dv (101 -2313
+#   -1529), tick 62 at (29 5108 85) dv (-10 -195 2856); ball at the end pos (36
+#   5106 168) vel (90.2 -27.3 1023.4)
+test frame_bar_m60_2500_side
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 582.77 vel 0.0 2500.0 68.83 angvel 0 0 6
+  seg 70t
+end
+
+# crossbar: -30 uu, x 0, at 2500, spin (-6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 612) dv (-0 -2624
+#   -1391), tick 66 at (-0 4991 89) dv (0 -117 2668); ball at the end pos (-0
+#   4980 132) vel (-0.0 -255.9 975.8)
+test frame_bar_m30_2500_top
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 612.77 vel 0.0 2500.0 68.83 angvel -6 0 0
+  seg 70t
+end
+
+# crossbar: -30 uu, x 0, at 2500, spin (6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 612) dv (-0 -2333
+#   -1717), tick 60 at (-0 5080 79) dv (0 -199 3136); ball at the end pos (-0
+#   5075 194) vel (-0.0 -50.3 1116.8)
+test frame_bar_m30_2500_back
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 612.77 vel 0.0 2500.0 68.83 angvel 6 0 0
+  seg 70t
+end
+
+# crossbar: -30 uu, x 0, at 2500, spin (0, 0, 6) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 612) dv (94 -2491
+#   -1541), tick 63 at (29 5035 84) dv (-9 -141 2881); ball at the end pos (34
+#   5025 160) vel (83.9 -148.6 1038.4)
+test frame_bar_m30_2500_side
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 612.77 vel 0.0 2500.0 68.83 angvel 0 0 6
+  seg 70t
+end
+
+# crossbar: +0 uu, x 0, at 2500, spin (-6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 642) dv (0 -3846
+#   -528); ball at the end pos (0 4523 371) vel (0.0 -1347.8 -835.6)
+test frame_bar_p0_2500_top
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 642.77 vel 0.0 2500.0 68.83 angvel -6 0 0
+  seg 70t
+end
+
+# crossbar: +0 uu, x 0, at 2500, spin (6, 0, 0) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 642) dv (0 -3744
+#   -1043); ball at the end pos (0 4561 179) vel (0.0 -1247.0 -1344.8)
+test frame_bar_p0_2500_back
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 642.77 vel 0.0 2500.0 68.83 angvel 6 0 0
+  seg 70t
+end
+
+# crossbar: +0 uu, x 0, at 2500, spin (0, 0, 6) (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (0 5040 642) dv (50 -3814
+#   -691); ball at the end pos (19 4535 311) vel (49.3 -1316.3 -996.5)
+test frame_bar_p0_2500_side
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 0.00 4500.00 642.77 vel 0.0 2500.0 68.83 angvel 0 0 6
+  seg 70t
+end
+
+# crossbar at x 500: -60 uu, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (500 5061 581) dv (-186 -2827
+#   -1482), tick 63 at (444 4957 84) dv (52 -58 2789); ball at the end pos (436
+#   4930 158) vel (-132.2 -398.5 1004.0)
+test frame_bar_x500_m60_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 500.00 4500.00 582.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# crossbar at x 500: -30 uu, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (500 5040 612) dv (-103 -3152
+#   -1366), tick 67 at (465 4810 84) dv (29 33 2635); ball at the end pos (463
+#   4789 122) vel (-72.9 -628.8 969.1)
+test frame_bar_x500_m30_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 500.00 4500.00 612.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post-crossbar corner: +0 uu in x, +0 uu in z from the lines, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (893 5040 642) dv (-719 -3821
+#   -483); ball at the end pos (625 4532 388) vel (-711.1 -1323.5 -790.8)
+test frame_corner_x0_z0_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 892.75 4500.00 642.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post-crossbar corner: -15 uu in x, -15 uu in z from the lines, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (878 5040 627) dv (-1041 -3519
+#   -619); ball at the end pos (490 4645 323) vel (-1029.0 -1024.1 -925.8)
+test frame_corner_x15_z15_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 877.75 4500.00 627.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post-crossbar corner: -30 uu in x, -30 uu in z from the lines, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (863 5040 612) dv (-1070 -3350
+#   -734); ball at the end pos (463 4708 264) vel (-1058.0 -857.3 -1039.7)
+test frame_corner_x30_z30_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4500.00 612.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post-crossbar corner: -45 uu in x, -45 uu in z from the lines, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (848 5040 597) dv (-1268 -2987
+#   -851); ball at the end pos (374 4848 205) vel (-1253.9 -498.7 -1155.1)
+test frame_corner_x45_z45_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 847.75 4500.00 597.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post-crossbar corner: -60 uu in x, -60 uu in z from the lines, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 27 at (833 5061 581) dv (-1294 -2676
+#   -877); ball at the end pos (357 4983 184) vel (-1279.6 -192.0 -1181.3)
+test frame_corner_x60_z60_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4500.00 582.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post-crossbar corner: -80 uu in x, -80 uu in z from the lines, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 28 at (813 5081 560) dv (-466 -1946
+#   -1392), tick 64 at (672 5240 88) dv (130 -301 2654); ball at the end pos
+#   (653 5253 148) vel (-331.3 229.7 959.2)
+test frame_corner_x80_z80_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 812.75 4500.00 562.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post-crossbar corner: -60 uu in x, -20 uu in z from the lines, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (833 5040 622) dv (-208 -3212
+#   -1336), tick 68 at (760 4779 89) dv (58 51 2597); ball at the end pos (756
+#   4762 115) vel (-147.9 -669.6 960.5)
+test frame_corner_x60_z20_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4500.00 622.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post-crossbar corner: -20 uu in x, -60 uu in z from the lines, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (873 5040 582) dv (-1377 -2857
+#   -669); ball at the end pos (358 4894 258) vel (-1361.3 -370.1 -975.1)
+test frame_corner_x20_z60_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 872.75 4500.00 582.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post-crossbar corner: -90 uu in x, -30 uu in z from the lines, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (803 5040 612) dv (-239 -3254
+#   -1273), tick 69 at (717 4762 89) dv (67 64 2504); ball at the end pos (715
+#   4751 106) vel (-169.7 -698.7 931.4)
+test frame_corner_x90_z30_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 802.75 4500.00 612.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# post-crossbar corner: -30 uu in x, -90 uu in z from the lines, at 2500 (reaches y 5027 on tick ~25)
+# RocketSim: hitbox none; ball-world tick 26 at (863 5040 552) dv (-1360 -3098
+#   -451); ball at the end pos (355 4809 310) vel (-1344.4 -608.5 -759.4)
+test frame_corner_x30_z90_2500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4500.00 552.77 vel 0.0 2500.0 68.83
+  seg 70t
+end
+
+# corner: -30/-30, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 31 at (863 5036 612) dv (-503 -2210
+#   -240); ball at the end pos (674 4762 443) vel (-497.2 -714.2 -564.4)
+test frame_corner_x30_z30_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4650.00 612.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# corner: -30/-30, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (863 5053 612) dv (-1259 -4678
+#   -1363), tick 60 at (432 4628 88) dv (354 220 2602); ball at the end pos (402
+#   4596 123) vel (-890.8 -962.2 956.7)
+test frame_corner_x30_z30_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 862.75 4500.00 612.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# corner: -60/-60, at 1500 (reaches y 5027 on tick ~30)
+# RocketSim: hitbox none; ball-world tick 32 at (833 5048 581) dv (-666 -1514
+#   -620); ball at the end pos (590 5038 276) vel (-658.6 -25.9 -940.5)
+test frame_corner_x60_z60_1500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4650.00 582.77 vel 0.0 1500.0 82.15
+  seg 75t
+end
+
+# corner: -60/-60, at 3500 (reaches y 5027 on tick ~18)
+# RocketSim: hitbox none; ball-world tick 19 at (833 5053 582) dv (-1379 -3979
+#   -1645), tick 52 at (453 4913 89) dv (389 19 2985); ball at the end pos (355
+#   4866 199) vel (-976.1 -472.4 1054.9)
+test frame_corner_x60_z60_3500
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 832.75 4500.00 582.77 vel 0.0 3500.0 49.11
+  seg 63t
+end
+
+# ---------------------------------------------------------------- ramp_: ball on the back-wall ramp beside the goal (dense sweeps)
+# Ball only. ramp_roll_*: rolling on the floor (+y) into the back wall at x
+# 1000..3500 (the goal mouth ends at x 892.755) at 1000/2000/3000;
+# ramp_air_*: flying at 2000 with the centre at height z when it reaches y
+# 5027 (from the floor-ramp foot to the flat wall); ramp_diag_*:
+# ball_backwall_ramp_goalside's shot moved along x; ramp_side_*: the side
+# wall's ramp as a control.
+
+# back-wall ramp: ball rolling at 1000 into the back wall at x 1000
+# RocketSim: hitbox none; ball-world tick 68 at (1000 5030 107) dv (-1 -212
+#   12); ball at the end pos (993 5026 303) vel (-15.9 -5.3 300.8)
+test ramp_roll_x1000_1000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1000.00 4520.00 93.15 vel 0.0 1000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 1000 into the back wall at x 1100
+# RocketSim: hitbox none; ball at the end pos (1077 5024 297) vel (-49.2 -8.6
+#   274.3)
+test ramp_roll_x1100_1000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4520.00 93.15 vel 0.0 1000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 1000 into the back wall at x 1250
+# RocketSim: hitbox none; ball-world tick 60 at (1250 4986 95) dv (-6 -102
+#   158), tick 66 at (1249 5015 114) dv (-4 -83 39), tick 72 at (1247 5027 139)
+#   dv (0 -38 10); ball at the end pos (1232 5026 308) vel (-38.7 -7.1 283.9)
+test ramp_roll_x1250_1000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1250.00 4520.00 93.15 vel 0.0 1000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 1000 into the back wall at x 1500
+# RocketSim: hitbox none; ball-world tick 71 at (1500 5024 137) dv (0 -29 12),
+#   tick 76 at (1500 5028 159) dv (0 -48 9), tick 81 at (1500 5029 181) dv (0
+#   -27 8); ball at the end pos (1500 5025 313) vel (0.0 -10.2 290.1)
+test ramp_roll_x1500_1000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1500.00 4520.00 93.15 vel 0.0 1000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 1000 into the back wall at x 2000
+# RocketSim: hitbox none; ball-world tick 72 at (2000 5026 143) dv (0 -23 5),
+#   tick 76 at (2000 5028 160) dv (0 -38 7), tick 81 at (2000 5029 182) dv (0
+#   -34 8); ball at the end pos (2000 5025 316) vel (0.0 -12.6 295.7)
+test ramp_roll_x2000_1000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4520.00 93.15 vel 0.0 1000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 1000 into the back wall at x 2500
+# RocketSim: hitbox none; ball-world tick 59 at (2500 4979 96) dv (-2 -164
+#   221), tick 61 at (2500 4990 101) dv (0 -71 64), tick 63 at (2500 5000 107)
+#   dv (0 -140 109); ball at the end pos (2499 5025 317) vel (-1.9 -7.4 294.3)
+test ramp_roll_x2500_1000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2500.00 4520.00 93.15 vel 0.0 1000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 1000 into the back wall at x 3000
+# RocketSim: hitbox none; ball-world tick 35 at (2998 4794 106) dv (-25 -65
+#   85); ball at the end pos (2828 4985 322) vel (-296.8 87.4 136.7)
+test ramp_roll_x3000_1000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 3000.00 4520.00 93.15 vel 0.0 1000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 1000 into the back wall at x 3500
+# RocketSim: hitbox none; ball-world tick 2 at (3551 4588 86) dv (0 -8 23);
+#   ball at the end pos (3551 5449 91) vel (0.0 743.8 0.0)
+test ramp_roll_x3500_1000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 3500.00 4520.00 93.15 vel 0.0 1000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 2000 into the back wall at x 1000
+# RocketSim: hitbox none; ball-world tick 59 at (999 5030 119) dv (1 -90 -27);
+#   ball at the end pos (985 5021 615) vel (-27.1 -14.5 788.0)
+test ramp_roll_x1000_2000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1000.00 4120.00 93.15 vel 0.0 2000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 2000 into the back wall at x 1100
+# RocketSim: hitbox none; ball-world tick 58 at (1098 5028 117) dv (12 -724
+#   -145); ball at the end pos (1049 4915 554) vel (-92.2 -213.6 659.7)
+test ramp_roll_x1100_2000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4120.00 93.15 vel 0.0 2000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 2000 into the back wall at x 1250
+# RocketSim: hitbox none; ball at the end pos (1206 5025 561) vel (-78.9 -7.0
+#   651.2)
+test ramp_roll_x1250_2000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1250.00 4120.00 93.15 vel 0.0 2000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 2000 into the back wall at x 1500
+# RocketSim: hitbox none; ball-world tick 59 at (1500 5026 139) dv (0 -470
+#   -18), tick 61 at (1500 5027 156) dv (0 -132 -36), tick 64 at (1500 5028 181)
+#   dv (0 -30 -11); ball at the end pos (1500 5023 568) vel (0.0 -11.1 657.5)
+test ramp_roll_x1500_2000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1500.00 4120.00 93.15 vel 0.0 2000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 2000 into the back wall at x 2000
+# RocketSim: hitbox none; ball-world tick 59 at (2000 5026 139) dv (0 -369 4),
+#   tick 64 at (2000 5029 182) dv (0 -86 -30); ball at the end pos (2000 5014
+#   568) vel (0.0 -31.8 655.5)
+test ramp_roll_x2000_2000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4120.00 93.15 vel 0.0 2000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 2000 into the back wall at x 2500
+# RocketSim: hitbox none; ball-world tick 64 at (2499 5029 182) dv (0 -78
+#   -27); ball at the end pos (2492 5015 570) vel (-14.8 -28.8 659.1)
+test ramp_roll_x2500_2000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2500.00 4120.00 93.15 vel 0.0 2000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 2000 into the back wall at x 3000
+# RocketSim: hitbox none; ball-world tick 39 at (3000 4753 96) dv (-27 -98
+#   187), tick 45 at (2995 4834 122) dv (-37 -80 70), tick 49 at (2987 4876 148)
+#   dv (-50 -116 57); ball at the end pos (2637 5024 566) vel (-576.9 17.6
+#   473.8)
+test ramp_roll_x3000_2000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 3000.00 4120.00 93.15 vel 0.0 2000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 2000 into the back wall at x 3500
+# RocketSim: hitbox none; ball-world tick 9 at (3500 4267 99) dv (-79 -220
+#   351), tick 12 at (3497 4309 111) dv (-53 -115 132), tick 15 at (3494 4348
+#   127) dv (-111 -214 175); ball at the end pos (2943 4939 674) vel (-713.5
+#   385.5 328.6)
+test ramp_roll_x3500_2000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 3500.00 4120.00 93.15 vel 0.0 2000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 3000 into the back wall at x 1000
+# RocketSim: hitbox none; ball at the end pos (990 5001 1038) vel (-16.6 -51.1
+#   1494.5)
+test ramp_roll_x1000_3000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1000.00 3720.00 93.15 vel 0.0 3000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 3000 into the back wall at x 1100
+# RocketSim: hitbox none; ball at the end pos (1033 4998 883) vel (-117.4
+#   -57.3 1201.4)
+test ramp_roll_x1100_3000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 3720.00 93.15 vel 0.0 3000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 3000 into the back wall at x 1250
+# RocketSim: hitbox none; ball-world tick 58 at (1245 5028 169) dv (1 -42
+#   -15); ball at the end pos (1182 5020 855) vel (-119.1 -15.4 1127.8)
+test ramp_roll_x1250_3000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1250.00 3720.00 93.15 vel 0.0 3000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 3000 into the back wall at x 1500
+# RocketSim: hitbox none; ball at the end pos (1500 5026 875) vel (0.0 -2.6
+#   1157.6)
+test ramp_roll_x1500_3000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1500.00 3720.00 93.15 vel 0.0 3000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 3000 into the back wall at x 2000
+# RocketSim: hitbox none; ball-world tick 54 at (2000 5015 120) dv (0 -831
+#   246), tick 59 at (2000 5029 186) dv (0 -125 -44); ball at the end pos (2000
+#   5005 855) vel (0.0 -46.1 1120.0)
+test ramp_roll_x2000_3000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 3720.00 93.15 vel 0.0 3000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 3000 into the back wall at x 2500
+# RocketSim: hitbox none; ball at the end pos (2480 5008 874) vel (-35.3 -40.9
+#   1154.5)
+test ramp_roll_x2500_3000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2500.00 3720.00 93.15 vel 0.0 3000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 3000 into the back wall at x 3000
+# RocketSim: hitbox none; ball-world tick 42 at (3000 4749 97) dv (-66 -214
+#   383), tick 44 at (2999 4792 106) dv (-177 -408 457), tick 48 at (2990 4864
+#   140) dv (-346 -760 381); ball at the end pos (2443 5020 795) vel (-893.2
+#   -24.0 817.1)
+test ramp_roll_x3000_3000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 3000.00 3720.00 93.15 vel 0.0 3000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: ball rolling at 3000 into the back wall at x 3500
+# RocketSim: hitbox none; ball-world tick 22 at (3500 4263 97) dv (-43 -153
+#   291), tick 26 at (3495 4346 124) dv (-136 -267 244), tick 28 at (3489 4381
+#   143) dv (-141 -255 160); ball at the end pos (2714 5009 963) vel (-1092.8
+#   162.2 693.7)
+test ramp_roll_x3500_3000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 3500.00 3720.00 93.15 vel 0.0 3000.0 0.00
+  seg 120t
+end
+
+# back-wall ramp: rolling at 2000 at x 1100, spin (-6, 0, 0)
+# RocketSim: hitbox none; ball-world tick 58 at (1098 5028 117) dv (12 -724
+#   -145); ball at the end pos (1050 4915 554) vel (-91.2 -213.5 659.8)
+test ramp_roll_x1100_2000_top
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4120.00 93.15 vel 0.0 2000.0 0.00 angvel -6 0 0
+  seg 120t
+end
+
+# back-wall ramp: rolling at 2000 at x 1100, spin (6, 0, 0)
+# RocketSim: hitbox none; ball-world tick 59 at (1097 5030 124) dv (9 -604
+#   -126); ball at the end pos (1048 4939 523) vel (-95.3 -172.8 600.5)
+test ramp_roll_x1100_2000_back
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4120.00 93.15 vel 0.0 2000.0 0.00 angvel 6 0 0
+  seg 120t
+end
+
+# back-wall ramp: rolling at 2000 at x 1100, spin (0, 0, 6)
+# RocketSim: hitbox none; ball-world tick 58 at (1099 5027 116) dv (17 -652
+#   -134); ball at the end pos (1088 4937 549) vel (-20.6 -170.8 650.2)
+test ramp_roll_x1100_2000_side
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4120.00 93.15 vel 0.0 2000.0 0.00 angvel 0 0 6
+  seg 120t
+end
+
+# back-wall ramp: rolling at 2000 at x 2000, spin (-6, 0, 0)
+# RocketSim: hitbox none; ball-world tick 59 at (2000 5026 139) dv (0 -369 4),
+#   tick 64 at (2000 5029 182) dv (0 -86 -30); ball at the end pos (2000 5014
+#   568) vel (0.0 -31.8 655.5)
+test ramp_roll_x2000_2000_top
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4120.00 93.15 vel 0.0 2000.0 0.00 angvel -6 0 0
+  seg 120t
+end
+
+# back-wall ramp: rolling at 2000 at x 2000, spin (6, 0, 0)
+# RocketSim: hitbox none; ball-world tick 59 at (2000 5026 139) dv (0 -369 4),
+#   tick 64 at (2000 5029 182) dv (0 -86 -30); ball at the end pos (2000 5014
+#   568) vel (0.0 -31.8 655.5)
+test ramp_roll_x2000_2000_back
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4120.00 93.15 vel 0.0 2000.0 0.00 angvel 6 0 0
+  seg 120t
+end
+
+# back-wall ramp: rolling at 2000 at x 2000, spin (0, 0, 6)
+# RocketSim: hitbox none; ball-world tick 59 at (2001 5026 139) dv (3 -370 4),
+#   tick 64 at (2003 5029 182) dv (-1 -86 -30); ball at the end pos (2019 5014
+#   568) vel (34.2 -31.8 656.2)
+test ramp_roll_x2000_2000_side
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4120.00 93.15 vel 0.0 2000.0 0.00 angvel 0 0 6
+  seg 120t
+end
+
+# back-wall ramp: flying at 2000, centre at z 110 at y 5027 (tick ~44), x 1100
+# RocketSim: hitbox none; ball-world tick 44 at (1100 5029 109) dv (-165 -2808
+#   1017); ball at the end pos (1032 4684 424) vel (-162.9 -820.5 617.3)
+test ramp_air_x1100_z110
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4300.00 110.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 130 at y 5027 (tick ~44), x 1100
+# RocketSim: hitbox none; ball-world tick 44 at (1100 5029 129) dv (-63 -3167
+#   125), tick 85 at (1079 4625 92) dv (6 122 350); ball at the end pos (1074
+#   4546 100) vel (-55.7 -1052.6 85.5)
+test ramp_air_x1100_z130
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4300.00 130.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 150 at y 5027 (tick ~44), x 1100
+# RocketSim: hitbox none; ball-world tick 44 at (1100 5029 149) dv (0 -3164
+#   36), tick 81 at (1100 4665 92) dv (0 160 457); ball at the end pos (1100
+#   4555 106) vel (0.0 -1012.2 104.0)
+test ramp_air_x1100_z150
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4300.00 150.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 175 at y 5027 (tick ~44), x 1100
+# RocketSim: hitbox none; ball-world tick 44 at (1100 5029 174) dv (0 -3164
+#   36), tick 91 at (1100 4567 91) dv (0 190 543); ball at the end pos (1100
+#   4542 96) vel (0.0 -981.9 190.5)
+test ramp_air_x1100_z175
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4300.00 175.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 200 at y 5027 (tick ~44), x 1100
+# RocketSim: hitbox none; ball-world tick 44 at (1100 5029 199) dv (-0 -3164
+#   36); ball at the end pos (1100 4538 107) vel (-0.0 -1171.7 -351.8)
+test ramp_air_x1100_z200
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4300.00 200.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 250 at y 5027 (tick ~44), x 1100
+# RocketSim: hitbox none; ball-world tick 44 at (1100 5029 249) dv (-0 -3164
+#   36); ball at the end pos (1100 4538 157) vel (-0.0 -1171.7 -351.8)
+test ramp_air_x1100_z250
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4300.00 250.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 320 at y 5027 (tick ~44), x 1100
+# RocketSim: hitbox none; ball-world tick 44 at (1100 5029 319) dv (-0 -3164
+#   36); ball at the end pos (1100 4538 227) vel (-0.0 -1171.7 -351.8)
+test ramp_air_x1100_z320
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1100.00 4300.00 320.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 110 at y 5027 (tick ~44), x 2000
+# RocketSim: hitbox none; ball-world tick 43 at (2000 5013 110) dv (0 -1571
+#   1377), tick 48 at (2000 5027 164) dv (0 -462 -111); ball at the end pos
+#   (2000 5005 544) vel (0.0 -55.4 862.6)
+test ramp_air_x2000_z110
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4300.00 110.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 130 at y 5027 (tick ~44), x 2000
+# RocketSim: hitbox none; ball-world tick 44 at (2000 5029 129) dv (0 -2634
+#   1181); ball at the end pos (2000 4752 514) vel (0.0 -648.7 779.4)
+test ramp_air_x2000_z130
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4300.00 130.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 150 at y 5027 (tick ~44), x 2000
+# RocketSim: hitbox none; ball-world tick 44 at (2000 5029 149) dv (0 -3103
+#   538); ball at the end pos (2000 4561 265) vel (0.0 -1111.8 144.1)
+test ramp_air_x2000_z150
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4300.00 150.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 175 at y 5027 (tick ~44), x 2000
+# RocketSim: hitbox none; ball-world tick 44 at (2000 5029 174) dv (0 -3150
+#   395); ball at the end pos (2000 4543 231) vel (0.0 -1158.5 3.5)
+test ramp_air_x2000_z175
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4300.00 175.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 200 at y 5027 (tick ~44), x 2000
+# RocketSim: hitbox none; ball-world tick 44 at (2000 5029 199) dv (0 -3164
+#   36); ball at the end pos (2000 4538 107) vel (0.0 -1171.7 -351.8)
+test ramp_air_x2000_z200
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4300.00 200.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 250 at y 5027 (tick ~44), x 2000
+# RocketSim: hitbox none; ball-world tick 44 at (2000 5029 249) dv (0 -3164
+#   36); ball at the end pos (2000 4538 157) vel (0.0 -1171.7 -351.8)
+test ramp_air_x2000_z250
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4300.00 250.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: flying at 2000, centre at z 320 at y 5027 (tick ~44), x 2000
+# RocketSim: hitbox none; ball-world tick 44 at (2000 5029 319) dv (0 -3164
+#   36); ball at the end pos (2000 4538 227) vel (0.0 -1171.7 -351.8)
+test ramp_air_x2000_z320
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 2000.00 4300.00 320.00 vel 0.0 2000.0 119.04
+  seg 93t
+end
+
+# back-wall ramp: ball_backwall_ramp_goalside's shot (400 2400 -300 from z 270) started at x 1000
+# RocketSim: hitbox none; ball-world tick 47 at (1156 5034 102) dv (-298 -2699
+#   2123); ball at the end pos (1214 4824 945) vel (95.1 -322.0 1147.6)
+test ramp_diag_x1000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1000.00 4100.00 270.00 vel 400.0 2400.0 -300.00
+  seg 120t
+end
+
+# back-wall ramp: ball_backwall_ramp_goalside's shot (400 2400 -300 from z 270) started at x 1050
+# RocketSim: hitbox none; ball-world tick 46 at (1202 5015 107) dv (-391 -2898
+#   2000); ball at the end pos (1205 4689 881) vel (3.7 -516.5 1026.5)
+test ramp_diag_x1050
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1050.00 4100.00 270.00 vel 400.0 2400.0 -300.00
+  seg 120t
+end
+
+# back-wall ramp: ball_backwall_ramp_goalside's shot (400 2400 -300 from z 270) started at x 1150
+# RocketSim: hitbox none; ball-world tick 46 at (1302 5015 107) dv (-190 -2399
+#   2122); ball at the end pos (1429 4993 959) vel (201.2 -27.1 1145.7)
+test ramp_diag_x1150
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1150.00 4100.00 270.00 vel 400.0 2400.0 -300.00
+  seg 120t
+end
+
+# back-wall ramp: ball_backwall_ramp_goalside's shot (400 2400 -300 from z 270) started at x 1200
+# RocketSim: hitbox none; ball-world tick 46 at (1352 5015 107) dv (-112 -2221
+#   2118), tick 60 at (1385 5027 290) dv (-17 -240 -82); ball at the end pos
+#   (1519 4982 916) vel (261.2 -88.7 1060.9)
+test ramp_diag_x1200
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1200.00 4100.00 270.00 vel 400.0 2400.0 -300.00
+  seg 120t
+end
+
+# back-wall ramp: ball_backwall_ramp_goalside's shot (400 2400 -300 from z 270) started at x 1300
+# RocketSim: hitbox none; ball-world tick 46 at (1452 5015 107) dv (-109 -2587
+#   2083); ball at the end pos (1629 4876 936) vel (280.7 -211.6 1108.1)
+test ramp_diag_x1300
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 1300.00 4100.00 270.00 vel 400.0 2400.0 -300.00
+  seg 120t
+end
+
+# side-wall ramp control: rolling +x at 2000 into the side wall at y 0
+# RocketSim: hitbox none; ball-world tick 49 at (3886 0 99) dv (-321 0 433),
+#   tick 51 at (3910 0 110) dv (-166 0 151), tick 54 at (3942 0 129) dv (-325 0
+#   197); ball at the end pos (4001 0 603) vel (-6.3 0.0 655.4)
+test ramp_side_y0_2000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 3096.00 0.00 93.15 vel 2000.0 0.0 0.00
+  seg 120t
+end
+
+# side-wall ramp control: rolling +x at 2000 into the side wall at y 2000
+# RocketSim: hitbox none; ball-world tick 48 at (3871 2000 96) dv (-152 -0
+#   255), tick 51 at (3911 2000 109) dv (-367 0 332), tick 54 at (3941 2000 130)
+#   dv (-177 -0 107); ball at the end pos (3986 2000 598) vel (-38.6 0.0 642.6)
+test ramp_side_y2000_2000
+  car 0 -4500 17 rot 0 90 0
+  settle 0.5
+  ball 3096.00 2000.00 93.15 vel 2000.0 0.0 0.00
+  seg 120t
+end
+
+# ---------------------------------------------------------------- fifty2_: more 50/50s (timing, offsets, flips, pinned ball)
+# As fifty_: car2 is the plugin's bot Octane with a constant input (it can't
+# jump), the ball at rest on the centre spot, both cars 1000 uu away at 1400
+# unless said; 11.67 uu = 1 tick at 1400. pin_: car2 at rest with its nose a
+# couple of uu from the ball, our car hits the ball into it. Score: one-step
+# ball dv on the touch ticks, and the car-car / car-ball hit ticks.
+
+# head-on, car2 3 ticks early (-35.00 uu)
+# RocketSim: hitbox 71-72 (extra impulse on 71); car2 hitbox 69-70 72-73
+#   (extra on 69 72); ball at the end pos (0 -725 1394) vel (0.0 -1080.6 1717.4)
+test fifty2_early_3t
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 965.00 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# head-on, car2 0.5 ticks early (-5.83 uu)
+# RocketSim: hitbox 72-73 (extra impulse on 72); car2 hitbox 72-73 (extra on
+#   72); ball at the end pos (0 8 985) vel (0.0 16.6 1125.9)
+test fifty2_early_halft
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 994.17 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# head-on, car2 0.5 ticks late (+5.83 uu)
+# RocketSim: hitbox 72-75 (extra impulse on 72 74); car2 hitbox 73-74 (extra
+#   on 73); ball at the end pos (0 557 1204) vel (0.0 869.2 1478.1)
+test fifty2_late_halft
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 1005.83 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# head-on, car2 2 ticks late (+23.33 uu)
+# RocketSim: hitbox 72-75 (extra impulse on 72 74); car2 hitbox 73-74 (extra
+#   on 73); ball at the end pos (0 616 1185) vel (0.0 950.9 1464.4)
+test fifty2_late_2t
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 1023.33 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# head-on, car2 3 ticks late (+35.00 uu)
+# RocketSim: hitbox 72-73 75-76 (extra impulse on 72 75); car2 hitbox 74-75
+#   (extra on 74); ball at the end pos (0 696 1351) vel (0.0 1078.8 1734.4)
+test fifty2_late_3t
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 1035.00 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# head-on, car2 5 ticks late (+58.33 uu)
+# RocketSim: hitbox 72-73 (extra impulse on 72); car2 hitbox 75-76 (extra on
+#   75); ball at the end pos (0 -863 1053) vel (0.0 -1422.4 1276.1)
+test fifty2_late_5t
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 1058.33 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# mirror image at 1000: both hit on the same tick
+# RocketSim: hitbox 87-88 (extra impulse on 87); car2 hitbox 87-89 (extra on
+#   87 89); ball at the end pos (0 -443 889) vel (0.0 -862.1 1327.9)
+test fifty2_same_1000
+  car 0 -1000 17 rot 0 90 0 vel 0 1000 0
+  car2 0 1000.00 17 rot 0 -90 0 vel 0 -1000 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# mirror image at 1800: both hit on the same tick
+# RocketSim: hitbox 57-58 (extra impulse on 57); car2 hitbox 57-58 (extra on
+#   57); ball at the end pos (0 10 1457) vel (0.0 13.5 1459.3)
+test fifty2_same_1800
+  car 0 -1000 17 rot 0 90 0 vel 0 1800 0
+  car2 0 1000.00 17 rot 0 -90 0 vel 0 -1800 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# same tick, car2 20 uu to the side
+# RocketSim: hitbox 72-73 (extra impulse on 72); car2 hitbox 72-74 (extra on
+#   72 74); ball at the end pos (-211 -515 1103) vel (-325.6 -809.3 1320.4)
+test fifty2_off20
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 20 1000.00 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# same tick, car2 60 uu to the side
+# RocketSim: hitbox 72-73 (extra impulse on 72); car2 hitbox 72-73 (extra on
+#   72); ball at the end pos (-453 191 953) vel (-686.2 287.5 1085.2)
+test fifty2_off60
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 60 1000.00 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# same tick, car2 90 uu to the side
+# RocketSim: hitbox 72-75 (extra impulse on 72 74); car2 hitbox 73-74 (extra
+#   on 73); ball at the end pos (-1052 946 967) vel (-1609.1 1457.4 1127.7)
+test fifty2_off90
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 90 1000.00 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# car2 40 uu to the side and 1 tick early
+# RocketSim: hitbox 72-73 (extra impulse on 72); car2 hitbox 71-74 (extra on
+#   71 73); ball at the end pos (-451 -506 1173) vel (-690.6 -779.2 1414.0)
+test fifty2_off40_early_1t
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 40 988.33 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# car2 40 uu to the side and 1 tick late
+# RocketSim: hitbox 72-75 (extra impulse on 72 74); car2 hitbox 73-75 (extra
+#   on 73 75); ball at the end pos (-569 -397 1109) vel (-889.9 -647.6 1348.1)
+test fifty2_off40_late_1t
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 40 1011.67 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# our car jumps (held 10 ticks from tick 55) into car2's drive
+# RocketSim: hitbox 71-74 (extra impulse on 71 73); car2 hitbox 72-73 75
+#   (extra on 72 75); ball at the end pos (0 191 1339) vel (0.0 251.5 1685.6)
+test fifty2_jump
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 1000.00 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 55t throttle 1
+  seg 10t throttle 1 jump
+  seg 85t throttle 1
+end
+
+# our car front-flips into it later than fifty_dodge_vs_drive (jump on tick 50, dodge on 62)
+# RocketSim: hitbox 69-70 72-73 (extra impulse on 69 72); car2 hitbox 71-72
+#   (extra on 71); ball at the end pos (0 1120 1398) vel (0.0 1574.0 1606.0)
+test fifty2_dodge_late
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 1000.00 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 50t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t throttle 1
+  seg 12t throttle 1 jump pitch -1
+  seg 80t throttle 1
+end
+
+# our car side-flips (right) into it (jump 50, dodge 62)
+# RocketSim: hitbox 71-74 (extra impulse on 71 73); car2 hitbox 72-73 (extra
+#   on 72); ball at the end pos (825 643 1258) vel (1198.0 937.3 1442.1)
+test fifty2_sideflip
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 1000.00 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 50t throttle 1
+  seg 6t throttle 1 jump
+  seg 6t throttle 1
+  seg 12t throttle 1 jump yaw 1
+  seg 80t throttle 1
+end
+
+# control: car2 alone drives into the resting ball (our car parked)
+# RocketSim: hitbox none; car2 hitbox 72-73 (extra on 72); ball at the end pos
+#   (0 -1205 324) vel (0.0 -1820.0 137.6)
+test fifty2_car2_solo
+  car 0 -4500 17 rot 0 90 0
+  car2 0 1000.00 17 rot 0 -90 0 vel 0 -1400 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t
+end
+
+# control: our car alone (car2 parked far away, not moving)
+# RocketSim: hitbox 72-73 (extra impulse on 72); car2 hitbox none; ball at the
+#   end pos (0 1206 323) vel (0.0 1821.1 136.2)
+test fifty2_solo
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 -3000 4000 17 rot 0 -90 0
+  car2input throttle 0
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# car vs a ball pinned against car2's nose (car2 at rest): our car at 1000
+# RocketSim: hitbox 87-90 (extra impulse on 87 89); car2 hitbox 88-89 (extra
+#   on 88); ball at the end pos (0 635 618) vel (0.0 1212.1 831.2)
+test fifty2_pin_1000
+  car 0 -1000 17 rot 0 90 0 vel 0 1000 0
+  car2 0 160 17 rot 0 -90 0
+  car2input throttle 0
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# car vs a ball pinned against car2's nose (car2 at rest): our car at 1400
+# RocketSim: hitbox 72-75 (extra impulse on 72 74); car2 hitbox 73-74 (extra
+#   on 73); ball at the end pos (0 832 788) vel (0.0 1275.9 851.9)
+test fifty2_pin_1400
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 160 17 rot 0 -90 0
+  car2input throttle 0
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# car vs a ball pinned against car2's nose (car2 at rest): our car at 2000
+# RocketSim: hitbox 70-71 (extra impulse on 70); car2 hitbox 71-72 (extra on
+#   71); ball at the end pos (0 -63 1129) vel (0.0 -137.7 1302.9)
+test fifty2_pin_2000
+  car 0 -1437 17 rot 0 90 0 vel 0 2000 0
+  car2 0 160 17 rot 0 -90 0
+  car2input throttle 0
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1 boost
+end
+
+# pinned ball, our car 40 uu to the side at 1400
+# RocketSim: hitbox 72-75 (extra impulse on 72 74); car2 hitbox 73-74 (extra
+#   on 73); ball at the end pos (-346 763 718) vel (-536.1 1170.0 745.6)
+test fifty2_pin_off40
+  car 40 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 160 17 rot 0 -90 0
+  car2input throttle 0
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end
+
+# pinned ball, car2 pushing it (throttle 1 from rest) while our car hits at 1400
+# RocketSim: hitbox 60-61 (extra impulse on 60); car2 hitbox 3-62 (extra on
+#   3-61/2); ball at the end pos (-140 -537 1167) vel (-181.0 -533.2 1158.2)
+test fifty2_pin_push
+  car 0 -1000 17 rot 0 90 0 vel 0 1400 0
+  car2 0 160 17 rot 0 -90 0
+  car2input throttle 1
+  ball 0 0 93
+  settle 2.0
+  seg 150t throttle 1
+end

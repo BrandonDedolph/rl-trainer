@@ -150,7 +150,7 @@ fn controls(seg: &ScriptSeg, s: Settings, car: &CarState, ball: &BallState, prev
         // The plugin's dodge stick: forward = -pitch, strafe = yaw.
         dodge: DodgeInput { forward: quantize(-seg.pitch), right: quantize(seg.yaw), roll: quantize(seg.roll) },
     };
-    rl_dodge_controls(&input, prev_jump, car.is_on_ground, s.dodge_deadzone)
+    rl_dodge_controls(&input, prev_jump, car.is_on_ground, car.is_flipping, s.dodge_deadzone)
 }
 
 fn place_car(arena: &mut rocketsim_rs::cxx::UniquePtr<Arena>, id: u32, b: &ScriptBody, with_vel: bool) {

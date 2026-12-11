@@ -147,7 +147,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         viser.poll(&mut arena);
         let car_now = arena.pin_mut().get_car(car_id);
         let controls =
-            rl_dodge_controls(&tick_input, last_jump, car_now.is_on_ground, cfg.controls.dodge_deadzone);
+            rl_dodge_controls(&tick_input, last_jump, car_now.is_on_ground, car_now.is_flipping, cfg.controls.dodge_deadzone);
 
         if !viser.paused {
             // Only stepped ticks count: a jump held through a pause is still a
