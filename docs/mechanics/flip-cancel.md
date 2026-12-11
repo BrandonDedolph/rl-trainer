@@ -1,7 +1,8 @@
 # Flip cancel and diagonal cancel
 
 Stopping a dodge from rotating the car by pulling the stick against it.
-It is the core of the speedflip, the half flip and the zap dash. The kick
+It is the core of the speedflip and the half flip (not of the zap dash: there
+the floor stops the flip; see [zap-chain-dash.md](zap-chain-dash.md)). The kick
 of the dodge is kept; only the spin is stopped.
 
 ## How it works physically

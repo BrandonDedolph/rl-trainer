@@ -42,7 +42,7 @@ physics step, 8.33 ms.
 | Flip cancel / diagonal cancel | [flip-cancel.md](flip-cancel.md) | fully measured: 5-tick lag, pitch only |
 | Half flip | [half-flip.md](half-flip.md) | three cancel timings measured |
 | Wavedash | [wavedash.md](wavedash.md) | press window measured (0–4 ticks before landing) |
-| Zap dash / chain dash | [zap-chain-dash.md](zap-chain-dash.md) | zap measured; chain dash scripts desynced |
+| Zap dash / chain dash | [zap-chain-dash.md](zap-chain-dash.md) | zap dash: RocketSim optimum, `zapdash2_` tests pending; chain dash scripts desynced |
 | Wall dash | [wall-dash.md](wall-dash.md) | pieces measured; no working wall dash recorded |
 | Stall | [stall.md](stall.md) | fully measured |
 | Flip reset | [flip-reset.md](flip-reset.md) | 3-wheel rule and no expiry measured; wheel push not in RocketSim |
