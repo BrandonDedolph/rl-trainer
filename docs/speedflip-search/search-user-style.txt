@@ -1,0 +1,98 @@
+center left: fastest 2461.2 ms (25 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 9, dodge_angle_deg: -45.0, cancel_delay: 5, cancel_pitch: 0.90, cancel_hold: 62, cancel_release: 35, cancel_x: -0.50, roll_dir: 1, roll_start: -7, roll_ticks: 126, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached 2463.0 ms mean under error (127 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 58, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 9, dodge_angle_deg: -45.0, cancel_delay: 3, cancel_pitch: 0.90, cancel_hold: 62, cancel_release: 40, cancel_x: -0.50, roll_dir: 1, roll_start: -14, roll_ticks: 133, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  fastest: 2461.2 ms, touch tick 297, dodge -23.9° (stick +45.0°), landing 19.4° after 127 ticks airborne
+    ±2 ticks ±5°: loss mean 4.7 ms, median 3.6, p90 10.7, worst 46.0; clean 40%
+    ±1 tick ±5°: loss mean 2.6 ms, median 2.1, p90 7.0, worst 13.1; clean 50%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..4 (+0.3/+0.1); jump hold -4..4 (+0.6/-3.0); jump->dodge -4..4 (+0.0/+0.2); pre-aim -4..4 (+0.0/+0.8); dodge->cancel -4..1 (+0.8/+5.9); cancel hold -4..4 (+0.8/-0.3); air roll press -4..4 (+0.1/+0.0); air roll length -4..4 (+0.1/+0.0); dodge stick angle -10..10 (-0.7/+1.8); cancel stick angle -4..10 (+6.7/-0.8)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 9, dodge_angle_deg: -45.0, cancel_delay: 5, cancel_pitch: 0.90, cancel_hold: 62, cancel_release: 35, cancel_x: -0.50, roll_dir: 1, roll_start: -7, roll_ticks: 126, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached: 2461.7 ms, touch tick 297, dodge -23.9° (stick +45.0°), landing 16.9° after 128 ticks airborne
+    ±2 ticks ±5°: loss mean 1.5 ms, median 1.3, p90 5.2, worst 30.0; clean 53%
+    ±1 tick ±5°: loss mean 1.4 ms, median 1.2, p90 5.0, worst 9.7; clean 62%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..4 (+0.0/+0.0); jump hold -4..4 (+0.1/-3.4); jump->dodge -4..4 (+0.0/-0.2); pre-aim -4..4 (+0.0/+0.4); dodge->cancel -2..3 (+0.6/-0.8); cancel hold -4..4 (+0.5/-0.9); air roll press -4..4 (-0.2/-0.0); air roll length -4..4 (-0.2/-0.0); dodge stick angle -10..10 (-1.1/+2.2); cancel stick angle -4..10 (+6.1/+0.2)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 58, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 9, dodge_angle_deg: -45.0, cancel_delay: 3, cancel_pitch: 0.90, cancel_hold: 62, cancel_release: 40, cancel_x: -0.50, roll_dir: 1, roll_start: -14, roll_ticks: 133, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+diag_right left: fastest 1895.7 ms (48 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 52, jump_hold: 10, jump_yaw: -1.00, preaim: 0, dodge_delay: 20, dodge_angle_deg: -45.0, cancel_delay: 1, cancel_pitch: 0.95, cancel_hold: 76, cancel_release: 1, cancel_x: -0.50, roll_dir: 1, roll_start: -13, roll_ticks: 138, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached 1909.8 ms mean under error (235 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 46, jump_hold: 12, jump_yaw: -1.00, preaim: 0, dodge_delay: 19, dodge_angle_deg: -42.5, cancel_delay: 3, cancel_pitch: 0.95, cancel_hold: 64, cancel_release: 39, cancel_x: -0.10, roll_dir: 1, roll_start: -15, roll_ticks: 145, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  fastest: 1895.7 ms, touch tick 229, dodge -23.9° (stick +45.0°), landing 16.0° after 144 ticks airborne
+    ±2 ticks ±5°: loss mean 1164.5 ms, median 1794.2, p90 2104.3, worst 2104.3; clean 16%
+    ±1 tick ±5°: loss mean 973.6 ms, median 1759.7, p90 2104.3, worst 2104.3; clean 20%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..4 (+0.4/+0.5); jump hold -4..4 (+1.3/-0.0); jump->dodge -3..2 (+2.3/+4.7); pre-aim -4..4 (+0.0/+0.3); dodge->cancel 0..0 (+1860.4/+41.9); cancel hold 0..0 (+2104.3/+40.8); air roll press -4..4 (+0.2/+1.1); air roll length -4..4 (+0.2/+0.0); dodge stick angle -9..5 (+0.4/+4.9); cancel stick angle -4..10 (+5.6/-0.3)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 52, jump_hold: 10, jump_yaw: -1.00, preaim: 0, dodge_delay: 20, dodge_angle_deg: -45.0, cancel_delay: 1, cancel_pitch: 0.95, cancel_hold: 76, cancel_release: 1, cancel_x: -0.50, roll_dir: 1, roll_start: -13, roll_ticks: 138, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached: 1901.1 ms, touch tick 230, dodge -25.1° (stick +42.4°), landing 16.0° after 143 ticks airborne
+    ±2 ticks ±5°: loss mean 55.9 ms, median 5.6, p90 25.4, worst 2098.9; clean 60%
+    ±1 tick ±5°: loss mean 3.7 ms, median 2.3, p90 9.2, worst 60.3; clean 60%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -2..4 (+3.2/-1.6); jump hold -3..4 (+3.2/-0.5); jump->dodge -4..1 (+1.3/+8.5); pre-aim -4..4 (+0.0/+0.8); dodge->cancel -2..1 (+0.0/+9.2); cancel hold -3..1 (-0.3/+9.9); air roll press -4..4 (+0.0/+0.0); air roll length -4..4 (+0.0/+0.0); dodge stick angle -9..6 (+1.5/+3.0); cancel stick angle -9..10 (+0.5/-0.3)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 46, jump_hold: 12, jump_yaw: -1.00, preaim: 0, dodge_delay: 19, dodge_angle_deg: -42.5, cancel_delay: 3, cancel_pitch: 0.95, cancel_hold: 64, cancel_release: 39, cancel_x: -0.10, roll_dir: 1, roll_start: -15, roll_ticks: 145, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+diag_right right: fastest 1887.8 ms (102 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 7, jump_yaw: 0.20, preaim: 0, dodge_delay: 8, dodge_angle_deg: -37.5, cancel_delay: 1, cancel_pitch: 0.85, cancel_hold: 70, cancel_release: 23, cancel_x: -0.50, roll_dir: 1, roll_start: -13, roll_ticks: 123, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached 1898.2 ms mean under error (291 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 63, jump_hold: 12, jump_yaw: 0.30, preaim: 0, dodge_delay: 13, dodge_angle_deg: -32.5, cancel_delay: 3, cancel_pitch: 0.80, cancel_hold: 66, cancel_release: 33, cancel_x: -0.20, roll_dir: 1, roll_start: -12, roll_ticks: 145, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  fastest: 1887.8 ms, touch tick 228, dodge +28.0° (stick -36.9°), landing 17.8° after 127 ticks airborne
+    ±2 ticks ±5°: loss mean 750.8 ms, median 12.6, p90 1798.5, worst 2112.2; clean 31%
+    ±1 tick ±5°: loss mean 676.1 ms, median 8.4, p90 1774.4, worst 1838.5; clean 38%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..4 (+0.2/+0.2); jump hold -2..4 (+3.5/+1.6); jump->dodge -4..4 (+0.0/+1.8); pre-aim -4..3 (+0.0/+0.4); dodge->cancel 0..4 (+1749.9/+1.3); cancel hold -4..4 (+0.7/+1.2); air roll press -4..4 (-0.0/+0.1); air roll length -4..4 (-0.0/+0.1); dodge stick angle -6..10 (+1.3/+1.2); cancel stick angle -3..9 (+10.4/-0.6)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 7, jump_yaw: 0.20, preaim: 0, dodge_delay: 8, dodge_angle_deg: -37.5, cancel_delay: 1, cancel_pitch: 0.85, cancel_hold: 70, cancel_release: 23, cancel_x: -0.50, roll_dir: 1, roll_start: -13, roll_ticks: 123, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached: 1895.0 ms, touch tick 229, dodge +30.1° (stick -31.7°), landing 15.5° after 137 ticks airborne
+    ±2 ticks ±5°: loss mean 3.0 ms, median 2.6, p90 6.4, worst 20.8; clean 42%
+    ±1 tick ±5°: loss mean 2.0 ms, median 1.7, p90 4.3, worst 17.6; clean 34%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..4 (-0.1/+0.3); jump hold -4..3 (+0.4/+2.2); jump->dodge -4..3 (+0.0/+1.9); pre-aim -4..4 (+0.0/+1.1); dodge->cancel -2..2 (-0.5/+2.2); cancel hold -4..3 (-0.5/+2.0); air roll press -4..4 (+0.0/+0.0); air roll length -4..4 (+0.0/+0.0); dodge stick angle -6..6 (+2.8/+2.9); cancel stick angle -9..10 (+2.2/-1.0)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 63, jump_hold: 12, jump_yaw: 0.30, preaim: 0, dodge_delay: 13, dodge_angle_deg: -32.5, cancel_delay: 3, cancel_pitch: 0.80, cancel_hold: 66, cancel_release: 33, cancel_x: -0.20, roll_dir: 1, roll_start: -12, roll_ticks: 145, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+diag_left left: fastest 1886.6 ms (142 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 56, jump_hold: 10, jump_yaw: -0.30, preaim: 0, dodge_delay: 12, dodge_angle_deg: -25.0, cancel_delay: 1, cancel_pitch: 0.90, cancel_hold: 74, cancel_release: 5, cancel_x: -0.50, roll_dir: 1, roll_start: -10, roll_ticks: 120, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached 1895.2 ms mean under error (368 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 63, jump_hold: 11, jump_yaw: -0.40, preaim: 0, dodge_delay: 12, dodge_angle_deg: -12.5, cancel_delay: 3, cancel_pitch: 0.90, cancel_hold: 63, cancel_release: 34, cancel_x: -0.30, roll_dir: 1, roll_start: -16, roll_ticks: 140, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  fastest: 1886.6 ms, touch tick 228, dodge -34.0° (stick +23.7°), landing 18.1° after 126 ticks airborne
+    ±2 ticks ±5°: loss mean 1127.9 ms, median 1564.2, p90 2113.4, worst 2113.4; clean 20%
+    ±1 tick ±5°: loss mean 783.9 ms, median 49.5, p90 1646.2, worst 2113.4; clean 35%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..4 (+0.2/+0.1); jump hold -4..3 (-0.2/+2.0); jump->dodge -4..2 (-1.1/+4.0); pre-aim -4..4 (+0.0/+0.5); dodge->cancel 0..0 (+1587.4/+2113.4); cancel hold 0..0 (+2113.4/+2113.4); air roll press -4..4 (+0.0/+0.1); air roll length -4..4 (+0.0/+0.1); dodge stick angle -10..10 (+0.6/+1.0); cancel stick angle -4..10 (+7.9/-1.7)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 56, jump_hold: 10, jump_yaw: -0.30, preaim: 0, dodge_delay: 12, dodge_angle_deg: -25.0, cancel_delay: 1, cancel_pitch: 0.90, cancel_hold: 74, cancel_release: 5, cancel_x: -0.50, roll_dir: 1, roll_start: -10, roll_ticks: 120, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached: 1891.1 ms, touch tick 229, dodge -40.3° (stick +10.1°), landing 13.5° after 130 ticks airborne
+    ±2 ticks ±5°: loss mean 4.5 ms, median 3.1, p90 10.0, worst 33.2; clean 56%
+    ±1 tick ±5°: loss mean 2.1 ms, median 1.9, p90 4.4, worst 16.1; clean 60%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..4 (-0.2/+0.5); jump hold -4..3 (+0.6/+1.5); jump->dodge -4..3 (+0.0/+1.7); pre-aim -4..4 (+0.0/+0.3); dodge->cancel -2..2 (+1.4/+2.3); cancel hold -3..2 (+1.4/+2.2); air roll press -4..4 (+0.0/+0.0); air roll length -4..4 (+0.0/+0.0); dodge stick angle -10..6 (-1.4/+2.9); cancel stick angle -8..10 (+1.7/-0.5)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 63, jump_hold: 11, jump_yaw: -0.40, preaim: 0, dodge_delay: 12, dodge_angle_deg: -12.5, cancel_delay: 3, cancel_pitch: 0.90, cancel_hold: 63, cancel_release: 34, cancel_x: -0.30, roll_dir: 1, roll_start: -16, roll_ticks: 140, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+offcenter_right left: fastest 2155.0 ms (66 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 72, jump_hold: 10, jump_yaw: -0.40, preaim: 0, dodge_delay: 12, dodge_angle_deg: -10.0, cancel_delay: 1, cancel_pitch: 0.65, cancel_hold: 127, cancel_release: 10, cancel_x: 0.20, roll_dir: 1, roll_start: -15, roll_ticks: 104, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached 2147.9 ms mean under error (213 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 63, jump_hold: 12, jump_yaw: -0.50, preaim: 0, dodge_delay: 13, dodge_angle_deg: -5.0, cancel_delay: 3, cancel_pitch: 0.85, cancel_hold: 116, cancel_release: 0, cancel_x: 0.30, roll_dir: 1, roll_start: -16, roll_ticks: 104, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  fastest: 2155.0 ms, touch tick 260, dodge -41.3° (stick +7.7°), landing 19.7° after 131 ticks airborne
+    ±2 ticks ±5°: loss mean 390.5 ms, median 102.8, p90 948.8, worst 989.5; clean 36%
+    ±1 tick ±5°: loss mean 370.5 ms, median 98.4, p90 946.3, worst 984.3; clean 36%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..1 (+0.3/+107.4); jump hold -2..1 (+1.9/+106.4); jump->dodge -4..0 (-0.0/+102.6); pre-aim -4..4 (+0.0/+0.5); dodge->cancel 0..4 (+932.0/+0.1); cancel hold -4..4 (+0.0/+0.0); air roll press -4..4 (+0.0/+0.1); air roll length -4..4 (+0.0/+0.1); dodge stick angle -2..10 (+96.3/+3.2); cancel stick angle -10..9 (-0.8/+2.3)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 72, jump_hold: 10, jump_yaw: -0.40, preaim: 0, dodge_delay: 12, dodge_angle_deg: -10.0, cancel_delay: 1, cancel_pitch: 0.65, cancel_hold: 127, cancel_release: 10, cancel_x: 0.20, roll_dir: 1, roll_start: -15, roll_ticks: 104, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached: 2147.6 ms, touch tick 260, dodge -44.1° (stick +2.3°), landing 19.8° after 135 ticks airborne
+    ±2 ticks ±5°: loss mean 0.7 ms, median 0.7, p90 3.1, worst 100.0; clean 58%
+    ±1 tick ±5°: loss mean 0.2 ms, median 0.4, p90 2.5, worst 4.4; clean 54%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..4 (-0.1/+0.5); jump hold -4..4 (-0.1/-0.1); jump->dodge -4..4 (+0.0/-0.4); pre-aim -4..4 (+0.0/+0.4); dodge->cancel -2..4 (-0.0/+0.0); cancel hold -4..4 (-0.0/+0.0); air roll press -4..4 (+0.1/-0.1); air roll length -4..4 (+0.1/-0.1); dodge stick angle -10..10 (-4.2/+1.9); cancel stick angle -8..10 (+1.3/+1.9)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 63, jump_hold: 12, jump_yaw: -0.50, preaim: 0, dodge_delay: 13, dodge_angle_deg: -5.0, cancel_delay: 3, cancel_pitch: 0.85, cancel_hold: 116, cancel_release: 0, cancel_x: 0.30, roll_dir: 1, roll_start: -16, roll_ticks: 104, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+offcenter_right right: fastest 2247.0 ms (18 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 61, jump_hold: 10, jump_yaw: -1.00, preaim: 0, dodge_delay: 20, dodge_angle_deg: -45.0, cancel_delay: 1, cancel_pitch: 0.75, cancel_hold: 64, cancel_release: 27, cancel_x: -0.50, roll_dir: 1, roll_start: -20, roll_ticks: 112, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached 2261.9 ms mean under error (105 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 74, jump_hold: 9, jump_yaw: -1.00, preaim: 0, dodge_delay: 20, dodge_angle_deg: -45.0, cancel_delay: 3, cancel_pitch: 0.75, cancel_hold: 63, cancel_release: 26, cancel_x: -0.30, roll_dir: 1, roll_start: -20, roll_ticks: 112, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  fastest: 2247.0 ms, touch tick 271, dodge +23.7° (stick -45.1°), landing 18.1° after 146 ticks airborne
+    ±2 ticks ±5°: loss mean 662.7 ms, median 40.3, p90 1657.2, worst 1697.6; clean 34%
+    ±1 tick ±5°: loss mean 641.2 ms, median 37.0, p90 1651.3, worst 1676.6; clean 40%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -2..0 (+4.9/+29.5); jump hold -4..4 (+0.4/+0.7); jump->dodge 0..4 (+40.7/-4.5); pre-aim -4..4 (+0.0/+0.6); dodge->cancel 0..3 (+1636.7/+2.5); cancel hold -1..3 (+35.4/+2.3); air roll press -3..4 (+0.5/+0.6); air roll length -3..4 (+0.5/+0.6); dodge stick angle -10..0 (-1.2/+37.2); cancel stick angle -4..2 (+5.9/+28.7)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 61, jump_hold: 10, jump_yaw: -1.00, preaim: 0, dodge_delay: 20, dodge_angle_deg: -45.0, cancel_delay: 1, cancel_pitch: 0.75, cancel_hold: 64, cancel_release: 27, cancel_x: -0.50, roll_dir: 1, roll_start: -20, roll_ticks: 112, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached: 2259.2 ms, touch tick 273, dodge +23.7° (stick -45.1°), landing 19.9° after 144 ticks airborne
+    ±2 ticks ±5°: loss mean 2.6 ms, median 1.9, p90 10.9, worst 17.4; clean 53%
+    ±1 tick ±5°: loss mean 1.9 ms, median 1.8, p90 8.1, worst 13.6; clean 56%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..4 (+0.8/+0.6); jump hold -4..4 (-0.6/+0.7); jump->dodge -1..4 (+6.1/-4.9); pre-aim -4..4 (+0.0/+0.3); dodge->cancel -2..2 (+0.1/+1.9); cancel hold -4..3 (+0.1/+1.8); air roll press -4..4 (+0.1/+0.5); air roll length -4..4 (+0.1/+0.5); dodge stick angle -10..2 (-3.8/+7.5); cancel stick angle -10..10 (+1.9/-1.1)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 74, jump_hold: 9, jump_yaw: -1.00, preaim: 0, dodge_delay: 20, dodge_angle_deg: -45.0, cancel_delay: 3, cancel_pitch: 0.75, cancel_hold: 63, cancel_release: 26, cancel_x: -0.30, roll_dir: 1, roll_start: -20, roll_ticks: 112, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+offcenter_left left: fastest 2250.9 ms (16 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 62, jump_hold: 9, jump_yaw: -1.00, preaim: 1, dodge_delay: 20, dodge_angle_deg: -45.0, cancel_delay: 1, cancel_pitch: 0.70, cancel_hold: 63, cancel_release: 28, cancel_x: -0.40, roll_dir: 1, roll_start: -18, roll_ticks: 111, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached 2273.0 ms mean under error (101 s)
+  SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 75, jump_hold: 9, jump_yaw: -1.00, preaim: 0, dodge_delay: 19, dodge_angle_deg: -45.0, cancel_delay: 3, cancel_pitch: 0.60, cancel_hold: 60, cancel_release: 23, cancel_x: 0.00, roll_dir: 1, roll_start: -20, roll_ticks: 110, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  fastest: 2250.9 ms, touch tick 272, dodge -23.9° (stick +45.0°), landing 15.0° after 145 ticks airborne
+    ±2 ticks ±5°: loss mean 616.6 ms, median 40.9, p90 1545.3, worst 1633.9; clean 44%
+    ±1 tick ±5°: loss mean 594.2 ms, median 37.8, p90 1527.4, worst 1580.2; clean 56%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -2..0 (+4.3/+29.0); jump hold -4..2 (+0.4/+0.9); jump->dodge 0..4 (+41.2/-5.4); pre-aim -4..4 (+0.8/+0.9); dodge->cancel 0..4 (+1512.3/+0.9); cancel hold -1..4 (+34.8/+1.7); air roll press -2..4 (+1.6/+0.7); air roll length -2..4 (+1.6/+0.7); dodge stick angle -10..0 (-1.8/+37.1); cancel stick angle -5..3 (+4.6/+31.5)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 62, jump_hold: 9, jump_yaw: -1.00, preaim: 1, dodge_delay: 20, dodge_angle_deg: -45.0, cancel_delay: 1, cancel_pitch: 0.70, cancel_hold: 63, cancel_release: 28, cancel_x: -0.40, roll_dir: 1, roll_start: -18, roll_ticks: 111, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
+  coached: 2270.9 ms, touch tick 274, dodge -23.9° (stick +45.0°), landing 18.8° after 142 ticks airborne
+    ±2 ticks ±5°: loss mean 1.9 ms, median 1.5, p90 11.1, worst 17.3; clean 28%
+    ±1 tick ±5°: loss mean 1.3 ms, median 1.0, p90 8.0, worst 12.7; clean 40%
+    5 ms windows (loss at -2/+2 ticks, ±5°): go->jump -4..4 (+0.9/+0.6); jump hold -3..4 (-1.3/+1.0); jump->dodge -1..4 (+7.0/-6.3); pre-aim -4..4 (+0.0/+0.2); dodge->cancel -2..3 (-0.0/+0.7); cancel hold -4..4 (+0.2/+0.5); air roll press -4..4 (+0.0/+0.6); air roll length -4..4 (+0.0/+0.6); dodge stick angle -10..3 (-5.8/+8.0); cancel stick angle -10..10 (-0.0/-0.0)
+    SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 75, jump_hold: 9, jump_yaw: -1.00, preaim: 0, dodge_delay: 19, dodge_angle_deg: -45.0, cancel_delay: 3, cancel_pitch: 0.60, cancel_hold: 60, cancel_release: 23, cancel_x: 0.00, roll_dir: 1, roll_start: -20, roll_ticks: 110, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 }
