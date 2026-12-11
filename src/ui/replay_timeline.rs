@@ -1,6 +1,7 @@
 //! Replay UI: transport bar and scrubbable timeline with event markers,
 //! the tick readout (time, speed, inputs, markers), the attempts list and
-//! the controls help.
+//! the controls help; with a ghost loaded, the ghost's markers in a second
+//! row and the "you vs ghost" comparison panel.
 
 use std::path::PathBuf;
 
@@ -13,7 +14,7 @@ use rl_trainer::record::{
 
 use super::hud::FrameStats;
 use crate::{
-    replay::{OpenReplay, Playback, SPEEDS, Source},
+    replay::{OpenReplay, PendingGhost, Playback, ReplayCam, SPEEDS, Source},
     sim::{TICK_RATE, attempts::Attempts},
     view::AppMode,
 };
@@ -32,8 +33,12 @@ impl Plugin for ReplayUiPlugin {
 #[derive(Resource, Default)]
 pub(super) struct FileList(Vec<PathBuf>);
 
+/// Where `speedflip_user --rlrec-out` puts the simulated kickoffs to compare.
+const COMPARE_DIR: &str = "data/recordings/compare";
+
 fn refresh_files(mut files: ResMut<FileList>) {
-    files.0 = record::list(std::path::Path::new(record::RECORDINGS_DIR));
+    files.0 = record::list(std::path::Path::new(COMPARE_DIR));
+    files.0.extend(record::list(std::path::Path::new(record::RECORDINGS_DIR)));
 }
 
 fn marker_color(e: &Event) -> egui::Color32 {
@@ -75,6 +80,11 @@ const HELP: &[(&str, &str, &str)] = &[
     ("rewind / forward", "", "L2 / R2"),
     ("start / end", "Home / End", ""),
     ("free orbit / player cam", "C", "Square"),
+    ("side / top / player cam", "V", ""),
+    ("ghost on / off", "G", ""),
+    ("hide the panels", "H", ""),
+    ("screenshot (data/screenshots)", "F12", ""),
+    ("ghost 1 tick earlier / later", "[ / ]", ""),
     ("ball cam", "B", "Triangle"),
     ("orbit car / ball", "F", "R3"),
     ("orbit, zoom", "drag, wheel", "right stick, left stick"),
@@ -89,6 +99,7 @@ pub(super) fn replay_ui(
     files: Res<FileList>,
     stats: Res<FrameStats>,
     mut open: MessageWriter<OpenReplay>,
+    mut pending_ghost: ResMut<PendingGhost>,
     mut next: ResMut<NextState<AppMode>>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
@@ -134,9 +145,21 @@ pub(super) fn replay_ui(
             }
             ui.add(egui::Slider::new(&mut pb.speed, 0.1..=1.0).fixed_decimals(2).suffix("x"));
             ui.separator();
-            let cam = if pb.free_cam { "camera: free orbit" } else { "camera: player" };
-            if ui.button(cam).on_hover_text("C / Square").clicked() {
-                pb.free_cam = !pb.free_cam;
+            ui.label("camera");
+            for c in [ReplayCam::Player, ReplayCam::Free, ReplayCam::Side, ReplayCam::Top] {
+                let tip = match c {
+                    ReplayCam::Free => "C / Square",
+                    _ => "V",
+                };
+                if ui.selectable_label(pb.cam == c, c.name()).on_hover_text(tip).clicked() {
+                    pb.cam = c;
+                }
+            }
+            if pb.cam == ReplayCam::Side {
+                let label = if pb.side_left { "from the left" } else { "from the right" };
+                if ui.button(label).clicked() {
+                    pb.side_left = !pb.side_left;
+                }
             }
             ui.separator();
             if ui.button("Back to live").on_hover_text("R / Esc / Options").clicked() {
@@ -147,6 +170,11 @@ pub(super) fn replay_ui(
         timeline(ui, &mut pb, &frames);
         ui.add_space(4.0);
     });
+
+    if pb.hide_panels {
+        caption(ctx, &pb);
+        return Ok(());
+    }
 
     egui::Window::new("Replay").default_pos([10.0, 10.0]).resizable(false).show(ctx, |ui| {
         let car = &f.car;
@@ -233,14 +261,22 @@ pub(super) fn replay_ui(
             }
             ui.separator();
             ui.label(format!("{} (newest first)", record::RECORDINGS_DIR));
+            ui.small(format!("(and {COMPARE_DIR}) \"ghost\": play it beside this one"));
             for path in &files.0 {
                 let name = path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-                if ui.selectable_label(name == pb.name, &name).clicked() {
-                    open.write(OpenReplay(Source::File(path.clone())));
-                }
+                ui.horizontal(|ui| {
+                    if ui.small_button("ghost").on_hover_text("play this beside the replay, aligned at go").clicked() {
+                        pending_ghost.0 = Some(path.clone());
+                    }
+                    if ui.selectable_label(name == pb.name, &name).clicked() {
+                        open.write(OpenReplay(Source::File(path.clone())));
+                    }
+                });
             }
         });
     });
+
+    compare_panel(ctx, &mut pb);
 
     egui::Window::new("Replay controls").default_pos([10.0, 640.0]).default_open(false).show(ctx, |ui| {
         egui::Grid::new("help").striped(true).show(ui, |ui| {
@@ -262,11 +298,17 @@ pub(super) fn replay_ui(
 
 /// The scrubbable timeline: one-second ticks, markers, playhead.
 fn timeline(ui: &mut egui::Ui, pb: &mut Playback, frames: &[Frame]) {
-    let last = frames.len().saturating_sub(1).max(1) as f32;
+    let last = pb.last_tick().max(1.0) as f32;
     let width = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 54.0), egui::Sense::click_and_drag());
+    // With a ghost: your markers above the bar's middle, the ghost's below,
+    // labelled under the bar.
+    let ghost = pb.ghost.as_ref();
+    let height = if ghost.is_some() { 76.0 } else { 54.0 };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click_and_drag());
     let painter = ui.painter_at(rect);
-    let bar = egui::Rect::from_min_max(rect.min + egui::vec2(0.0, 18.0), rect.max - egui::vec2(0.0, 6.0));
+    let bottom_pad = if ghost.is_some() { 22.0 } else { 6.0 };
+    let bar = egui::Rect::from_min_max(rect.min + egui::vec2(0.0, 18.0), rect.max - egui::vec2(0.0, bottom_pad));
+    let (top_half, low_half) = if ghost.is_some() { (bar.center().y, bar.center().y) } else { (bar.bottom(), bar.top()) };
     painter.rect_filled(bar, 3.0, egui::Color32::from_gray(40));
     let x_of = |tick: f32| bar.left() + bar.width() * (tick / last);
 
@@ -291,7 +333,7 @@ fn timeline(ui: &mut egui::Ui, pb: &mut Playback, frames: &[Frame]) {
     for m in &pb.markers {
         let x = x_of(m.frame as f32);
         let color = marker_color(&m.event);
-        painter.line_segment([egui::pos2(x, bar.top()), egui::pos2(x, bar.bottom())], (2.0, color));
+        painter.line_segment([egui::pos2(x, bar.top()), egui::pos2(x, top_half)], (2.0, color));
         let row = if x - last_label_x[0] > 18.0 { 0 } else { 1 };
         last_label_x[row] = x;
         painter.text(
@@ -305,6 +347,37 @@ fn timeline(ui: &mut egui::Ui, pb: &mut Playback, frames: &[Frame]) {
             && (p.x - x).abs() < 4.0
         {
             hovered = Some(marker_detail(m, frames));
+        }
+    }
+
+    if let Some(g) = ghost {
+        painter.line_segment([egui::pos2(bar.left(), low_half), egui::pos2(bar.right(), low_half)], (1.0, egui::Color32::from_gray(90)));
+        painter.text(egui::pos2(bar.left() + 2.0, bar.top() + 1.0), egui::Align2::LEFT_TOP, "you", egui::FontId::monospace(9.0), egui::Color32::from_gray(170));
+        painter.text(egui::pos2(bar.left() + 2.0, bar.bottom() - 1.0), egui::Align2::LEFT_BOTTOM, "ghost", egui::FontId::monospace(9.0), GHOST_TEXT);
+        let mut last_x = [f32::NEG_INFINITY; 2];
+        for m in &g.markers {
+            let f = g.align.main_frame(m.frame);
+            if f < 0 || f as f32 > last {
+                continue;
+            }
+            let x = x_of(f as f32);
+            let color = marker_color(&m.event).gamma_multiply(0.75);
+            painter.line_segment([egui::pos2(x, low_half), egui::pos2(x, bar.bottom())], (2.0, color));
+            let row = if x - last_x[0] > 18.0 { 0 } else { 1 };
+            last_x[row] = x;
+            painter.text(
+                egui::pos2(x, bar.bottom() + 2.0 + row as f32 * 9.0),
+                egui::Align2::CENTER_TOP,
+                m.event.short(),
+                egui::FontId::monospace(10.0),
+                color,
+            );
+            if let Some(p) = resp.hover_pos()
+                && (p.x - x).abs() < 4.0
+                && p.y > low_half
+            {
+                hovered = Some(format!("ghost {}", marker_detail(m, &g.rec.frames)));
+            }
         }
     }
 
@@ -322,4 +395,101 @@ fn timeline(ui: &mut egui::Ui, pb: &mut Playback, frames: &[Frame]) {
     if let Some(text) = hovered {
         resp.on_hover_text(text);
     }
+}
+
+const GHOST_TEXT: egui::Color32 = egui::Color32::from_rgb(170, 235, 255);
+
+/// "You vs ghost": the verdict, where the time goes, the gap right now, and
+/// each phase side by side (`labs::speedflip::compare`).
+fn compare_panel(ctx: &egui::Context, pb: &mut Playback) {
+    let pos = pb.pos;
+    let Some(g) = pb.ghost.as_mut() else { return };
+    let c = &g.compare;
+    let mut nudge = 0;
+    let mut clear = false;
+    egui::Window::new("You vs ghost").anchor(egui::Align2::RIGHT_TOP, [-10.0, 10.0]).resizable(false).show(ctx, |ui| {
+        ui.horizontal(|ui| {
+            ui.monospace(format!("you: {}", c.you.name));
+            ui.colored_label(GHOST_TEXT, format!("ghost: {}", c.ghost.name));
+        });
+        ui.label(egui::RichText::new(&c.verdict).strong());
+        ui.label(&c.biggest);
+        ui.separator();
+        // Right now.
+        let gap = c.gap(pos);
+        if c.before_touch(pos) {
+            let ahead = if gap.along_uu >= 0.0 { "ahead" } else { "behind" };
+            let time = gap.behind_ms.map_or(String::new(), |ms| format!(", {:.0} ms {}", ms.abs(), if ms >= 0.0 { "ahead" } else { "behind" }));
+            ui.monospace(format!("now: the ghost is {:.0} uu {ahead} along the path{time}", gap.along_uu.abs()));
+        } else {
+            ui.monospace("now: past the first touch");
+        }
+        ui.monospace(format!("speed: you {:4.0} uu/s   ghost {:4.0} uu/s   ({:+.0})", gap.you_speed, gap.ghost_speed, gap.you_speed - gap.ghost_speed));
+        ui.separator();
+        egui::CollapsingHeader::new("phase by phase").default_open(true).show(ui, |ui| egui::Grid::new("compare_rows").striped(true).show(ui, |ui| {
+            ui.strong("");
+            ui.strong("you");
+            ui.colored_label(GHOST_TEXT, egui::RichText::new("ghost").strong());
+            ui.strong("difference");
+            ui.end_row();
+            for r in &c.rows {
+                ui.label(r.phase);
+                ui.monospace(&r.you);
+                ui.colored_label(GHOST_TEXT, egui::RichText::new(&r.ghost).monospace());
+                ui.label(&r.diff);
+                ui.end_row();
+            }
+        }));
+        ui.separator();
+        ui.label("time behind the ghost, by stretch of your attempt:");
+        for s in &c.stretches {
+            ui.monospace(format!("  {:38} {:+6.1} ms", s.name, s.lost_ms));
+        }
+        ui.small("Times to ball: from go to 200 uu from the ball's centre (sub-tick). H hides the panels.");
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut g.visible, "show the ghost (G)");
+            ui.label(format!("offset {:+} ticks", -g.align.offset));
+            if ui.small_button("-1").on_hover_text("ghost a tick earlier ([)").clicked() {
+                nudge = -1;
+            }
+            if ui.small_button("+1").on_hover_text("ghost a tick later (])").clicked() {
+                nudge = 1;
+            }
+            if ui.small_button("clear ghost").clicked() {
+                clear = true;
+            }
+        });
+    });
+    if nudge != 0 {
+        pb.nudge_ghost(nudge);
+    }
+    if clear {
+        pb.ghost = None;
+    }
+}
+
+/// With the panels hidden (H): one line at the top, the gap right now.
+fn caption(ctx: &egui::Context, pb: &Playback) {
+    let Some(g) = &pb.ghost else { return };
+    let c = &g.compare;
+    let gap = c.gap(pb.pos);
+    let text = if c.before_touch(pb.pos) {
+        let time = gap.behind_ms.map_or(String::new(), |ms| format!(" ({:.0} ms)", ms.abs()));
+        format!(
+            "ghost ({}) {:.0} uu {}{time}   you {:.0} uu/s, ghost {:.0} uu/s",
+            c.ghost.name,
+            gap.along_uu.abs(),
+            if gap.along_uu >= 0.0 { "ahead" } else { "behind" },
+            gap.you_speed,
+            gap.ghost_speed
+        )
+    } else {
+        c.verdict.clone()
+    };
+    egui::Area::new("ghost_caption".into()).anchor(egui::Align2::CENTER_TOP, [0.0, 12.0]).show(ctx, |ui| {
+        egui::Frame::new().fill(egui::Color32::from_black_alpha(160)).inner_margin(8.0).corner_radius(4.0).show(ui, |ui| {
+            ui.add(egui::Label::new(egui::RichText::new(text).monospace().size(16.0).color(GHOST_TEXT)).extend());
+        });
+    });
 }

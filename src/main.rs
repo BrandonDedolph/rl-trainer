@@ -1,12 +1,17 @@
 //! RL Mechanics Trainer (M1b): RocketSim in-process, rendered with Bevy.
 //!
 //! Run from the repo root (needs ./collision_meshes and ./config/controls.toml):
-//!   cargo run --release [-- [--fullscreen] [--replay data/recordings/<file>.rlrec]]
+//!   cargo run --release [-- [--fullscreen] [--replay data/recordings/<file>.rlrec [--ghost <file>.rlrec]]]
+//!
+//! `--ghost` plays a second recording beside the replayed one, aligned at
+//! the kickoff's go, with a comparison panel (e.g. the user's speedflip
+//! against the coached one: `speedflip_user --rlrec-out` writes both).
 
 mod pacing;
 mod pad;
 mod render;
 mod replay;
+mod shots;
 mod sim;
 mod ui;
 mod view;
@@ -71,12 +76,14 @@ fn main() {
     };
     let mut args = std::env::args().skip(1);
     let mut startup_replay = None;
+    let mut startup_ghost = None;
     let mut fullscreen = cfg.display.fullscreen;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--replay" => startup_replay = Some(args.next().expect("--replay <file>").into()),
+            "--ghost" => startup_ghost = Some(std::path::PathBuf::from(args.next().expect("--ghost <file>"))),
             "--fullscreen" => fullscreen = true,
-            other => panic!("unknown argument {other:?} (usage: rl-trainer [--fullscreen] [--replay <file>])"),
+            other => panic!("unknown argument {other:?} (usage: rl-trainer [--fullscreen] [--replay <file> [--ghost <file>]])"),
         }
     }
 
@@ -105,10 +112,12 @@ fn main() {
     .add_plugins(EguiPlugin::default())
     .insert_resource(settings)
     .add_plugins((view::ViewPlugin, pacing::PacingPlugin, pad::PadPlugin, sim::SimPlugin, render::RenderPlugin))
-    .add_plugins((replay::ReplayPlugin, ui::HudPlugin, ui::ReplayUiPlugin, ui::SpeedoPlugin, ui::UiScalePlugin));
+    .add_plugins((replay::ReplayPlugin, ui::HudPlugin, ui::ReplayUiPlugin, ui::SpeedoPlugin, ui::UiScalePlugin, shots::ShotsPlugin));
     if let Some(path) = startup_replay {
         app.insert_resource(StartupReplay(path)).add_systems(Startup, open_startup_replay);
     }
+    assert!(startup_ghost.is_none() || app.world().contains_resource::<StartupReplay>(), "--ghost needs --replay");
+    app.insert_resource(replay::PendingGhost(startup_ghost));
     app.run();
 }
 

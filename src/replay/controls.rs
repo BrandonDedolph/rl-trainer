@@ -13,6 +13,10 @@
 //! | free orbit / player camera | C | Square |
 //! | ball cam (player camera) | B | Triangle (the `ball_cam` binding) |
 //! | orbit the car / the ball | F | R3 |
+//! | side / top / player camera (car and ghost) | V | |
+//! | ghost on / off | G | |
+//! | hide the panels | H | |
+//! | ghost a tick earlier / later | [ / ] | |
 //! | orbit, zoom | drag, wheel | right stick, left stick |
 
 use bevy::{
@@ -22,7 +26,7 @@ use bevy::{
 use bevy_egui::EguiContexts;
 use rl_trainer::input::deadzone;
 
-use super::{OpenReplay, Playback, open_last_attempt};
+use super::{OpenReplay, Playback, ReplayCam, open_last_attempt};
 use crate::{
     Settings,
     pad::{self, BevyPad},
@@ -128,7 +132,24 @@ pub fn replay_controls(
         pb.seek(end);
     }
     if keys.just_pressed(KeyCode::KeyC) || btn(GamepadButton::West) {
-        pb.free_cam = !pb.free_cam;
+        pb.cam = if pb.free_cam() { ReplayCam::Player } else { ReplayCam::Free };
+    }
+    if keys.just_pressed(KeyCode::KeyV) {
+        pb.cam = pb.cam.next_compare();
+    }
+    if keys.just_pressed(KeyCode::KeyG)
+        && let Some(g) = pb.ghost.as_mut()
+    {
+        g.visible = !g.visible;
+    }
+    if keys.just_pressed(KeyCode::KeyH) {
+        pb.hide_panels = !pb.hide_panels;
+    }
+    if keys.just_pressed(KeyCode::BracketLeft) {
+        pb.nudge_ghost(-1);
+    }
+    if keys.just_pressed(KeyCode::BracketRight) {
+        pb.nudge_ghost(1);
     }
     if keys.just_pressed(KeyCode::KeyF) || btn(GamepadButton::RightThumb) {
         pb.orbit.ball = !pb.orbit.ball;

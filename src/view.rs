@@ -35,6 +35,21 @@ pub struct ViewState {
     /// with `prev`), for the camera to re-run at the tick rate so it arrives
     /// already settled. Empty: start fresh.
     pub warmup: Vec<Snapshot>,
+    /// A ghost car to draw beside the car (replay with a ghost loaded), cut
+    /// along with the main view.
+    pub ghost: Option<GhostView>,
+}
+
+/// The ghost's two ticks to draw between (its own alpha: a nudged
+/// alignment can put it between ticks differently from the car).
+#[derive(Clone, Copy, Default)]
+pub struct GhostView {
+    pub prev: Snapshot,
+    pub curr: Snapshot,
+    pub alpha: f32,
+    /// The ghost's ball is somewhere else than the real one (after either
+    /// car touched it): draw it too.
+    pub show_ball: bool,
 }
 
 impl ViewState {
