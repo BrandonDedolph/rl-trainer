@@ -1047,13 +1047,6 @@ void btSequentialImpulseConstraintSolver::convertContact(btPersistentManifold* m
 
 			// ROCKETSIM CHANGE: Set btSpecialResolveInfo of bodies
 			if (cp.m_isSpecial) {
-				{
-					static int rsExp = getenv("RS_EXP") ? atoi(getenv("RS_EXP")) : 0;
-					if (rsExp & 2)
-						fprintf(stderr, "MP man %p n %.4f %.4f %.4f d %.3f pB %.1f %.1f %.1f idx %d life %d\n", (void*)manifold,
-							cp.m_normalWorldOnB.x(), cp.m_normalWorldOnB.y(), cp.m_normalWorldOnB.z(), cp.getDistance() * 50,
-							cp.getPositionWorldOnB().x() * 50, cp.getPositionWorldOnB().y() * 50, cp.getPositionWorldOnB().z() * 50, cp.m_index1, cp.m_lifeTime);
-				}
 				for (int i = 0; i < 2; i++) {
 					btCollisionObject* colObj = i ? colObj1 : colObj0;
 					if (colObj && !colObj->isStaticObject()) {
@@ -1176,15 +1169,13 @@ void btSequentialImpulseConstraintSolver::convertContactSpecial(btCollisionObjec
 	// Calculate average distance and normal
 	float distance = obj.m_specialResolveInfo.m_totalDist / obj.m_specialResolveInfo.m_numSpecialCollisions;
 	btVector3 normal = obj.m_specialResolveInfo.m_totalNormal / obj.m_specialResolveInfo.m_numSpecialCollisions;
-	// RL-TRAINER PATCH #60: the averaged normal is a direction; Bullet's contact
-	// and friction setup assume unit length (see vendor/PATCHES.md #60)
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #59): the mean of the
+	// contact normals is a direction. When the ball touches faces at an angle
+	// (goal post, crossbar, ramp facets) it is shorter than 1, and the contact
+	// and friction setup below, which assume a unit normal, then give the
+	// friction a part along the normal and spin of the wrong sign.
 	if (normal.length2() > SIMD_EPSILON)
 		normal.normalize();
-	{
-		static int rsExp = getenv("RS_EXP") ? atoi(getenv("RS_EXP")) : 0;
-		if (rsExp & 2)
-			fprintf(stderr, "SPECIAL n %d avg %.4f %.4f %.4f dist %.3f\n", specialResolveInfo.m_numSpecialCollisions, normal.x(), normal.y(), normal.z(), distance * 50);
-	}
 
 	// Create a temporary manifold for this collision
 	btManifoldPoint specialTempManifold = {};

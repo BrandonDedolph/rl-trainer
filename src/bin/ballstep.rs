@@ -25,8 +25,11 @@ fn main() {
         if v.len() < 9 {
             continue;
         }
-        // A fresh arena per state, so no contact persists from the last one.
-        arena = Arena::default_standard();
+        // A fresh arena per state, so no contact persists from the last one
+        // (BALLSTEP_KEEP=1: keep the arena, as physcmp's one-step does).
+        if std::env::var_os("BALLSTEP_KEEP").is_none() {
+            arena = Arena::default_standard();
+        }
         let mut b = arena.pin_mut().get_ball();
         b.pos = Vec3::new(v[0], v[1], v[2]);
         b.vel = Vec3::new(v[3], v[4], v[5]);

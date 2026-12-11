@@ -1,4 +1,3 @@
-#include <cstdlib>
 /*
 Bullet Continuous Collision Detection and Physics Library
 Copyright (c) 2003-2006 Erwin Coumans  https://bulletphysics.org
@@ -202,9 +201,7 @@ int btPersistentManifold::getCacheEntry(const btManifoldPoint& newPoint) const
 	// User indices: 1 = car, 2 = ball (RocketSim's BT_USERINFO_TYPE_*).
 	int user0 = m_body0->getUserIndex(), user1 = m_body1->getUserIndex();
 	bool carWorld = (user0 == 1) != (user1 == 1) && user0 != 2 && user1 != 2;
-	static int rsExp = getenv("RS_EXP") ? atoi(getenv("RS_EXP")) : 0;
-	bool ballWorld = (user0 == 2) != (user1 == 2) && user0 != 1 && user1 != 1;
-	if (!carWorld && !((rsExp & 4) && ballWorld))
+	if (!carWorld)
 		return -1;
 
 	btScalar shortestDist = getContactBreakingThreshold() * getContactBreakingThreshold();
