@@ -621,15 +621,17 @@ void Car::_UpdateBoost(float tickTime, const MutatorConfig& mutatorConfig, float
 
 void Car::_UpdateJump(float tickTime, const MutatorConfig& mutatorConfig, bool jumpPressed) {
 	using namespace RLConst;
-	if (_internalState.isOnGround && !_internalState.isJumping) {
-		if (_internalState.hasJumped && _internalState.jumpTime < JUMP_MIN_TIME + JUMP_RESET_TIME_PAD) {
-			// Don't reset the jump just yet, we might still be leaving the ground
-			// This fixes the bug where jump is reset before we actually leave the ground after a minimum-time jump
-			// TODO: RL does something similar to this time-pad, but not exactly the same
-		} else {
-			_internalState.hasJumped = false;
-			_internalState.jumpTime = 0;
-		}
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #46): Rocket League decides
+	// a jump press (ground jump, or a dodge/double jump in the air) on the
+	// previous tick's wheel contact, and clears the jump only when the car lands
+	// (3+ wheels this tick, fewer last tick): a car still on the ground (or the
+	// wall) after a jump can't jump again until it has left and landed. Was:
+	// this tick's contact, and the jump cleared on the ground 0.05 s after it
+	// started (JUMP_RESET_TIME_PAD).
+	bool groundPrev = _prevNumWheelsInContact >= 3;
+	if (_internalState.isOnGround && !groundPrev && !_internalState.isJumping) {
+		_internalState.hasJumped = false;
+		_internalState.jumpTime = 0;
 	}
 
 	if (_internalState.isJumping) {
@@ -640,7 +642,7 @@ void Car::_UpdateJump(float tickTime, const MutatorConfig& mutatorConfig, bool j
 			// We can't keep jumping any longer
 			_internalState.isJumping = false;
 		}
-	} else if (_internalState.isOnGround && jumpPressed) {
+	} else if (groundPrev && jumpPressed && !_internalState.hasJumped) { // RLCAL PATCH (#46)
 		// Start jumping
 		_internalState.isJumping = true;
 		_internalState.jumpTime = 0;
@@ -776,29 +778,28 @@ void Car::_UpdateDoubleJumpOrFlip(float tickTime, const MutatorConfig& mutatorCo
 
 	float tickTimeScale = tickTime / (1 / 120.f);
 
-	if (_internalState.isOnGround) {
-		_internalState.hasDoubleJumped = false;
-		_internalState.hasFlipped = false;
-		_internalState.airTime = 0;
-		_internalState.airTimeSinceJump = 0;
-		_internalState.flipTime = 0;
-	} else {
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #45): the flip window is
+	// checked against the time since the jump as of the start of this tick, as
+	// in Rocket League (a dodge 174 ticks after a full jump's press, or 153
+	// after a minimum jump's, still flips). Was: after this tick's increment,
+	// one tick shorter. A car still jumping last tick has 0 either way.
+	bool inFlipWindow = !(_internalState.hasJumped && !_internalState.isJumping) ||
+		_internalState.airTimeSinceJump < DOUBLEJUMP_MAX_DELAY;
+
+	if (!_internalState.isOnGround) {
 		_internalState.airTime += tickTime;
-
-		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #45): the flip window is
-		// checked against the time since the jump as of the start of this tick, as
-		// in Rocket League (a dodge 174 ticks after a full jump's press, or 153
-		// after a minimum jump's, still flips). Was: after this tick's increment,
-		// one tick shorter. A car still jumping last tick has 0 either way.
-		bool inFlipWindow = !(_internalState.hasJumped && !_internalState.isJumping) ||
-			_internalState.airTimeSinceJump < DOUBLEJUMP_MAX_DELAY;
-
 		if (_internalState.hasJumped && !_internalState.isJumping) {
 			_internalState.airTimeSinceJump += tickTime;
 		} else {
 			_internalState.airTimeSinceJump = 0;
 		}
+	}
 
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #46): a press is a dodge or
+	// double jump if the car was off the ground last tick (Rocket League's
+	// decision; this tick's contact still drives the timers above and the
+	// landing reset below, which now runs after the press). Was: this tick's.
+	if (_prevNumWheelsInContact < 3) {
 		if (jumpPressed && inFlipWindow) {
 			float inputMagnitude = abs(controls.yaw) + abs(controls.pitch) + abs(controls.roll);
 			bool isFlipInput = inputMagnitude >= config.dodgeDeadzone;
@@ -877,6 +878,14 @@ void Car::_UpdateDoubleJumpOrFlip(float tickTime, const MutatorConfig& mutatorCo
 				}
 			}
 		}
+	}
+
+	if (_internalState.isOnGround) {
+		_internalState.hasDoubleJumped = false;
+		_internalState.hasFlipped = false;
+		_internalState.airTime = 0;
+		_internalState.airTimeSinceJump = 0;
+		_internalState.flipTime = 0;
 	}
 
 	// RLCAL PATCH (#3): flip time and Z damping moved to _UpdateFlipTime.

@@ -727,3 +727,47 @@ fn flip_window_edge() {
     assert!(dodges(1, 153));
     assert!(!dodges(1, 154));
 }
+
+/// #46: a jump press is decided on last tick's wheel contact, and a jump is
+/// only cleared by landing. Jump off the side wall (nose up, 2 ticks), then
+/// press jump with the stick forward `wait` ticks later (recorded:
+/// walldodge_noseup_direct, wait 4, the wheels still on the wall; walldash_up_x3,
+/// wait 6, the wheels off the wall this tick but not last tick). The game
+/// does nothing on either press; RocketSim jumped again (wait 4: vx -591
+/// instead of -287) or dodged (wait 6).
+#[test]
+fn no_jump_or_dodge_just_after_wall_jump() {
+    if !meshes() {
+        return;
+    }
+    let press_after = |wait: u32| {
+        let mut arena = Arena::default_standard();
+        let id = on_floor(&mut arena);
+        let mut st = arena.pin_mut().get_car(id);
+        st.pos = Vec3::new(4079.0, 0.0, 600.0);
+        st.rot_mat = RotMat { forward: Vec3::new(0.0, 0.0, 1.0), right: Vec3::new(0.0, 1.0, 0.0), up: Vec3::new(-1.0, 0.0, 0.0) };
+        st.vel = Vec3::new(0.0, 0.0, 500.0);
+        st.ang_vel = Vec3::new(0.0, 0.0, 0.0);
+        arena.pin_mut().set_car(id, st).unwrap();
+        let throttle = CarControls { throttle: 1.0, ..Default::default() };
+        arena.pin_mut().set_car_controls(id, throttle).unwrap();
+        arena.pin_mut().step(10);
+        assert!(arena.pin_mut().get_car(id).is_on_ground);
+        arena.pin_mut().set_car_controls(id, CarControls { jump: true, ..throttle }).unwrap();
+        arena.pin_mut().step(2);
+        arena.pin_mut().set_car_controls(id, throttle).unwrap();
+        arena.pin_mut().step(wait - 2);
+        let before = arena.pin_mut().get_car(id);
+        arena.pin_mut().set_car_controls(id, CarControls { jump: true, pitch: -1.0, ..throttle }).unwrap();
+        arena.pin_mut().step(1);
+        (before, arena.pin_mut().get_car(id))
+    };
+    let (before, after) = press_after(4);
+    assert!(before.is_on_ground && after.wheels_with_contact.iter().all(|w| *w));
+    assert!(!after.has_flipped && !after.has_double_jumped);
+    assert!((after.vel.x + 295.0).abs() < 15.0, "{:?}", after.vel); // game -295.35
+    let (before, after) = press_after(6);
+    assert!(before.is_on_ground && !after.is_on_ground);
+    assert!(!after.has_flipped && !after.has_double_jumped);
+    assert!((after.vel.x + 279.0).abs() < 15.0, "{:?}", after.vel); // game -279.6 -> -271.5
+}

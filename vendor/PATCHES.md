@@ -1274,3 +1274,50 @@ is the car's landing after the flip. No other group changes on any run.
 
 `tests/rocketsim_patches.rs`: `flip_window_edge` (174/175 after a full jump,
 153/154 after a one-tick jump off the ceiling).
+
+## #46 Jump presses read last tick's wheel contact; a jump clears on landing
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateJump`,
+`_UpdateDoubleJumpOrFlip`).
+
+**Change:**
+
+- A jump press starts a ground jump only if the car had 3+ wheels in contact
+  before the tick (`_prevNumWheelsInContact`) and hasn't jumped since it last
+  landed. It is a dodge or double jump only if it had fewer than 3 then. Was:
+  this tick's contact (`isOnGround`), which the suspension updates before
+  the jump.
+- `hasJumped` (and `jumpTime`) clear only on landing: 3+ wheels this tick,
+  fewer last tick. Was: whenever on the ground and 0.05 s past the jump's
+  minimum time (`JUMP_RESET_TIME_PAD`, which the original code marked as
+  approximate).
+- The air timers still follow this tick's contact. The on-ground reset of
+  `hasDoubleJumped`, `hasFlipped`, `airTime`, `airTimeSinceJump`, `flipTime`
+  is the same, but now runs after the press decision, not before it.
+
+**Why (the wall-jump investigation):** this was not physcmp. Its per-tick
+contact reset (#8 gates) only seeds RocketSim's own previous-tick contact,
+which one step carries from RocketSim's state. With that state the
+recordings still disagree, in two ways:
+
+- `walldash_up_x3`, tick 208, the second press 6 ticks after the wall jump:
+  the game's row 208 has 4 wheels on the wall (the contact before the tick)
+  and the press does nothing. RocketSim's suspension saw 0 wheels that tick,
+  so it dodged; then it re-jumped from the wall twice more. Same in
+  `walldash_horizontal_x3`.
+- `walldodge_noseup_direct`, tick 196, 4 ticks after the jump with all
+  wheels still on the wall: RocketSim's pad had expired, so it jumped again
+  (vx −591 instead of the game's −295). `chaindash_x3`: the game keeps
+  `jumped` from 299 to 380 while the car is on the ground the whole time
+  (RocketSim cleared it at 305).
+- The landing reset reads this tick's contact: `flipwindow_hold_175` lands at
+  384 in both.
+
+**Before → after** (run 20261210-172410, after #45 → with this): group
+`walldash` one-step dv rms 50.96 → 0.011 uu/s, end position mean 521 → 0.6
+uu; `walldodge` 4.79 → 0.235, 30.4 → 2.5 uu. Whole run dv 28.82 → 25.43, end
+mean 37.6 → 26.9 uu; mismatched flag transitions 48 → 43 (every `walldash_*`
+flag now matches). `chaindash_x3`'s `jumped` now clears at 363 (game 380,
+was 305). No group worse on any run; the other runs don't change.
+
+`tests/rocketsim_patches.rs`: `no_jump_or_dodge_just_after_wall_jump`.
