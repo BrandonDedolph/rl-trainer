@@ -61,7 +61,7 @@ same tick). Touch tick = ticks from go to the first ball touch:
 
 | test | cancel after D | RocketSim on main | **real game** | RocketSim with #44 |
 |---|---|---|---|---|
-| `speedflip_user_median` (centre) | 8 ticks | 306 | **305** (2.55 s to the touch) | 305 |
+| `speedflip_user_median` (centre) | 8 ticks | 306 | **305** (2.54 s to the touch) | 305 |
 | `speedflip_opt_center_left` | 1 tick | 296 | **310** | 309 |
 | `speedflip_opt_diag_left_left` | 1 tick | 227 | **236** | 235 |
 | `speedflip_opt_diag_right_right` | 1 tick | 227 | **236** | 236 |
