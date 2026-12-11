@@ -1252,13 +1252,12 @@ and early anyway); on the #44–#46 branch (worktree-agent-a6260fd781d89a43f)
 position 190.0 → 11.0 uu (`_left_right`) and 177.7 → 36.2 (`_right_left`);
 the other four kickoff tests unchanged.
 
-Whole suite: physscore's line is unchanged on every run (car suite
-20261209-204625 and all 2026-12-10 runs); only the boostpad and speedflip
-tests' output changes. physscore --compare on main flags one test worse:
-`speedflip_opt_offcenter_right_left` (run 172247) end position 330.9 →
-331.0 uu, open loop that is already 330 uu off without #44; its one-step
-pickups go from none to 474 / 574 (game 475 / 574). On the #44 branch that
-test improves (177.7 → 36.2).
+Whole suite, against main a42aae0 (with #50–#56): physscore's line is
+unchanged on every run (car suite 20261209-204625 and all thirteen 2026-12-10
+runs), and physscore --compare finds 0 tests worse on every run; only the
+boostpad and speedflip tests' boost lines change. (On the older main 21c7cc0
+it flagged `speedflip_opt_offcenter_right_left` 330.9 → 331.0 uu end
+position: open-loop noise in a run already 330 uu off without #44.)
 
 `tests/rocketsim_patches.rs`: `small_pad_pickup_radius` (`dx160`, taken on
 the game's tick; stock never), `pad_pickup_height_mid_tick` (`height_168`),
