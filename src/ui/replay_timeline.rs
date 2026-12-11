@@ -146,7 +146,7 @@ pub(super) fn replay_ui(
             ui.add(egui::Slider::new(&mut pb.speed, 0.1..=1.0).fixed_decimals(2).suffix("x"));
             ui.separator();
             ui.label("camera");
-            for c in [ReplayCam::Player, ReplayCam::Free, ReplayCam::Side, ReplayCam::Top] {
+            for c in [ReplayCam::Player, ReplayCam::Free, ReplayCam::Side, ReplayCam::Top, ReplayCam::SideBall] {
                 let tip = match c {
                     ReplayCam::Free => "C / Square",
                     _ => "V",
@@ -155,7 +155,7 @@ pub(super) fn replay_ui(
                     pb.cam = c;
                 }
             }
-            if pb.cam == ReplayCam::Side {
+            if matches!(pb.cam, ReplayCam::Side | ReplayCam::SideBall) {
                 let label = if pb.side_left { "from the left" } else { "from the right" };
                 if ui.button(label).clicked() {
                     pb.side_left = !pb.side_left;

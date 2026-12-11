@@ -151,6 +151,10 @@ pub enum ReplayCam {
     Side,
     /// From above, travel pointing up the screen.
     Top,
+    /// Side-on like `Side`, but framing the car and the ball (for air
+    /// dribbles and shots), looking across the line from the car's start to
+    /// where the ball ends up.
+    SideBall,
 }
 
 impl ReplayCam {
@@ -160,6 +164,7 @@ impl ReplayCam {
             Self::Free => "free orbit",
             Self::Side => "side",
             Self::Top => "top",
+            Self::SideBall => "side + ball",
         }
     }
 
@@ -170,7 +175,8 @@ impl ReplayCam {
             "free" => Self::Free,
             "side" => Self::Side,
             "top" => Self::Top,
-            other => return Err(format!("unknown camera {other:?} (player, free, side or top)")),
+            "sideball" => Self::SideBall,
+            other => return Err(format!("unknown camera {other:?} (player, free, side, top or sideball)")),
         })
     }
 
@@ -179,7 +185,8 @@ impl ReplayCam {
         match self {
             Self::Player | Self::Free => Self::Side,
             Self::Side => Self::Top,
-            Self::Top => Self::Player,
+            Self::Top => Self::SideBall,
+            Self::SideBall => Self::Player,
         }
     }
 }
@@ -528,45 +535,61 @@ fn free_orbit(
 const COMPARE_FOV_DEG: f32 = 30.0;
 /// Room around the two cars in the side and top views (uu each way).
 const COMPARE_MARGIN: f32 = 260.0;
+/// The side + ball camera's room: wider, so the goal shows as the ball goes in.
+const SIDE_BALL_MARGIN: f32 = 420.0;
+/// How far the side + ball camera swings behind square (radians).
+const SIDE_BALL_BEHIND: f32 = 0.9;
 
-/// The side and top cameras: frame the car and its ghost (or just the car).
+/// The side and top cameras: frame the car and its ghost (or just the car);
+/// the side + ball camera frames the car and the ball.
 ///
 /// The path direction is fixed per recording (from the car's start toward
-/// the ball's), so the camera doesn't swing with the car: it slides along
-/// beside both, and backs off as they separate.
+/// the ball's, or toward the ball's end for side + ball), so the camera
+/// doesn't swing with the car: it slides along beside both, and backs off
+/// as they separate.
 #[allow(clippy::type_complexity)]
 fn compare_cam(
     pb: Res<Playback>,
     car: Query<&Transform, (With<CarVisual>, Without<Camera3d>, Without<GhostCarVisual>)>,
     ghost: Query<(&Transform, &Visibility), (With<GhostCarVisual>, Without<Camera3d>, Without<CarVisual>)>,
+    ball: Query<&Transform, (With<BallVisual>, Without<Camera3d>, Without<CarVisual>, Without<GhostCarVisual>)>,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut cam: Query<(&mut Transform, &mut Projection), With<Camera3d>>,
 ) {
-    if !matches!(pb.cam, ReplayCam::Side | ReplayCam::Top) {
+    if !matches!(pb.cam, ReplayCam::Side | ReplayCam::Top | ReplayCam::SideBall) {
         return;
     }
     let (Ok(car), Ok((mut tf, mut proj))) = (car.single(), cam.single_mut()) else {
         return;
     };
-    let other = ghost.single().ok().filter(|(_, v)| **v != Visibility::Hidden).map(|(t, _)| t.translation);
+    let other = if pb.cam == ReplayCam::SideBall {
+        ball.single().ok().map(|t| t.translation)
+    } else {
+        ghost.single().ok().filter(|(_, v)| **v != Visibility::Hidden).map(|(t, _)| t.translation)
+    };
     let a = car.translation;
     let b = other.unwrap_or(a);
     let mid = (a + b) / 2.0;
-    let path = path_dir(&pb.rec);
+    let path = if pb.cam == ReplayCam::SideBall { ball_path_dir(&pb.rec) } else { path_dir(&pb.rec) };
     let aspect = window.single().map(|w| w.width() / w.height().max(1.0)).unwrap_or(16.0 / 9.0);
     let vfov = COMPARE_FOV_DEG.to_radians();
     let hfov = 2.0 * ((vfov / 2.0).tan() * aspect).atan();
     // Half the extent to fit, along the path and across it.
+    let margin = if pb.cam == ReplayCam::SideBall { SIDE_BALL_MARGIN } else { COMPARE_MARGIN };
     let d = b - a;
-    let along = d.dot(path).abs() / 2.0 + COMPARE_MARGIN;
+    let along = d.dot(path).abs() / 2.0 + margin;
     let side = Vec3::Y.cross(path).normalize_or(Vec3::X);
-    let across = d.dot(side).abs() / 2.0 + COMPARE_MARGIN;
+    let across = d.dot(side).abs() / 2.0 + margin;
     let (eye, up) = match pb.cam {
-        ReplayCam::Side => {
+        ReplayCam::Side | ReplayCam::SideBall => {
             // Fit the path's extent across the screen and some height up it.
-            let dist = (along / (hfov / 2.0).tan()).max(COMPARE_MARGIN / (vfov / 2.0).tan());
+            let dist = (along / (hfov / 2.0).tan()).max(margin / (vfov / 2.0).tan());
             let s = if pb.side_left { side } else { -side };
-            (mid + s * dist + Vec3::Y * dist * 0.18, Vec3::Y)
+            // Side + ball: from behind the side a little, so the goal mouth
+            // the ball heads for is in view.
+            let back = if pb.cam == ReplayCam::SideBall { SIDE_BALL_BEHIND } else { 0.0 };
+            let dir = (s * back.cos() - path * back.sin()).normalize_or(s);
+            (mid + dir * dist + Vec3::Y * dist * 0.18, Vec3::Y)
         }
         _ => {
             // Travel up the screen: the path's extent fits the height.
@@ -593,6 +616,15 @@ pub fn path_dir(rec: &Recording) -> Vec3 {
     })
 }
 
+/// The horizontal direction (Bevy frame) from the car's first position to
+/// the ball's last: across the field toward where the ball ends up (the
+/// goal, for a shot), for the side + ball camera.
+pub fn ball_path_dir(rec: &Recording) -> Vec3 {
+    let (Some(f), Some(l)) = (rec.frames.first(), rec.frames.last()) else { return Vec3::Z };
+    let (c, b) = (f.car.pos, l.ball.pos);
+    Vec3::new(b[0] - c[0], 0.0, b[1] - c[1]).try_normalize().unwrap_or_else(|| path_dir(rec))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -609,7 +641,24 @@ mod tests {
     fn camera_names() {
         assert_eq!(ReplayCam::parse("top"), Ok(ReplayCam::Top));
         assert_eq!(ReplayCam::parse("side"), Ok(ReplayCam::Side));
+        assert_eq!(ReplayCam::parse("sideball"), Ok(ReplayCam::SideBall));
         assert!(ReplayCam::parse("drone").is_err());
+    }
+
+    #[test]
+    fn side_ball_looks_across_the_line_to_the_ball_at_the_end() {
+        let mut pb = playback(3);
+        let rec = Arc::make_mut(&mut pb.rec);
+        rec.frames[0].car.pos = [0.0, -4000.0, 17.0];
+        rec.frames[0].ball.pos = [0.0, -3800.0, 93.0];
+        rec.frames[2].ball.pos = [800.0, 1999.0, 400.0];
+        let d = ball_path_dir(rec);
+        // RL (x, y) is Bevy (x, z); ends 800 across and 5999 up the field.
+        let want = Vec3::new(800.0, 0.0, 5999.0).normalize();
+        assert!((d - want).length() < 1e-5, "{d}");
+        // No travel: falls back to the kickoff path (car start -> ball start).
+        rec.frames[2].ball.pos = [0.0, -4000.0, 93.0];
+        assert!((ball_path_dir(rec) - Vec3::Z).length() < 1e-5);
     }
 
     #[test]

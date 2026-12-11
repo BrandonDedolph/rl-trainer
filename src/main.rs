@@ -4,7 +4,7 @@
 //!   cargo run --release [-- [--fullscreen] [--replay data/recordings/<file>.rlrec [--ghost <file>.rlrec]]]
 //!
 //! For filming a replay without the keyboard, with `--replay`:
-//! `--camera player|free|side|top`, `--hide-panels` (as H), `--replay-speed
+//! `--camera player|free|side|top|sideball`, `--hide-panels` (as H), `--replay-speed
 //! <0.1-1>`, `--replay-start <tick>` and `--replay-end <tick>` (play from
 //! the start tick to the end tick on a loop).
 //!
@@ -100,7 +100,7 @@ fn main() {
             "--ghost" => startup_ghost = Some(std::path::PathBuf::from(args.next().expect("--ghost <file>"))),
             "--fullscreen" => fullscreen = true,
             other => panic!(
-                "unknown argument {other:?} (usage: rl-trainer [--fullscreen] [--replay <file> [--ghost <file>] [--camera player|free|side|top] [--hide-panels] [--replay-speed <x>] [--replay-start <tick>] [--replay-end <tick>]])"
+                "unknown argument {other:?} (usage: rl-trainer [--fullscreen] [--replay <file> [--ghost <file>] [--camera player|free|side|top|sideball] [--hide-panels] [--replay-speed <x>] [--replay-start <tick>] [--replay-end <tick>]])"
             ),
         }
     }
