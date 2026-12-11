@@ -250,6 +250,7 @@ fn publish_view(
     }
     view.prev = sim.prev;
     view.curr = sim.curr;
+    view.ghost = None;
     // How far we are between the last two ticks; or the newest tick as is
     // ([display] interpolate = false).
     view.alpha = if settings.display.interpolate { fixed.overstep_fraction() } else { 1.0 };

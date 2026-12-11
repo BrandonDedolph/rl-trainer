@@ -13,7 +13,7 @@ use std::{fs, io, path::Path};
 use bevy::{
     asset::RenderAssetUsages,
     color::palettes::css,
-    light::NotShadowCaster,
+    light::{NotShadowCaster, NotShadowReceiver},
     mesh::PrimitiveTopology,
     prelude::*,
 };
@@ -45,6 +45,8 @@ impl Plugin for RenderPlugin {
                     spawn_arena.run_if(not(resource_exists::<RealArena>)),
                     spawn_car.run_if(not(resource_exists::<RealCar>)),
                     spawn_ball.run_if(not(resource_exists::<RealBall>)),
+                    spawn_ghost_car.run_if(not(resource_exists::<RealCar>)),
+                    spawn_ghost_ball.run_if(not(resource_exists::<RealBall>)),
                 ),
             )
             .add_systems(
@@ -60,6 +62,29 @@ pub struct CarVisual;
 #[derive(Component)]
 pub struct BallVisual;
 
+/// The ghost car (a second recording beside the replayed one, brief §1):
+/// see-through, no shadows, hidden unless [`ViewState::ghost`] is set.
+#[derive(Component)]
+pub struct GhostCarVisual;
+
+/// The ghost's ball, shown once it's somewhere else than the real one.
+#[derive(Component)]
+pub struct GhostBallVisual;
+
+/// The ghost's look: pale cyan at about a third opacity, glowing a little
+/// so it reads in the shade too.
+pub fn ghost_material(rgb: (f32, f32, f32), alpha: f32) -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::srgba(rgb.0, rgb.1, rgb.2, alpha),
+        emissive: LinearRgba::rgb(rgb.0, rgb.1, rgb.2) * 0.4,
+        perceptual_roughness: 0.5,
+        alpha_mode: AlphaMode::Blend,
+        ..default()
+    }
+}
+pub const GHOST_BODY: (f32, f32, f32) = (0.6, 0.92, 1.0);
+pub const GHOST_ALPHA: f32 = 0.35;
+
 // --- RocketSim (Z up, Unreal units) -> Bevy (Y up). Same mapping as RLViser. ---
 
 pub fn to_bevy(v: rocketsim_rs::math::Vec3) -> Vec3 {
@@ -72,11 +97,36 @@ pub fn rot_to_bevy(m: RotMat) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(to_bevy(m.forward), to_bevy(m.up), to_bevy(m.right))).normalize()
 }
 
+type Ghosts<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Transform, &'static mut Visibility, Has<GhostCarVisual>),
+    (Or<(With<GhostCarVisual>, With<GhostBallVisual>)>, Without<CarVisual>, Without<BallVisual>),
+>;
+
 fn interpolate(
     view: Res<ViewState>,
     mut car: Query<&mut Transform, (With<CarVisual>, Without<BallVisual>)>,
     mut ball: Query<&mut Transform, (With<BallVisual>, Without<CarVisual>)>,
+    mut ghosts: Ghosts,
 ) {
+    for (mut t, mut vis, is_car) in &mut ghosts {
+        let want = match &view.ghost {
+            Some(g) if is_car || g.show_ball => {
+                let (s0, s1) = (g.prev, g.curr);
+                let (p0, p1, r0, r1) = if is_car {
+                    (s0.car.pos, s1.car.pos, s0.car.rot_mat, s1.car.rot_mat)
+                } else {
+                    (s0.ball.pos, s1.ball.pos, s0.ball.rot_mat, s1.ball.rot_mat)
+                };
+                t.translation = to_bevy(p0).lerp(to_bevy(p1), g.alpha);
+                t.rotation = rot_to_bevy(r0).slerp(rot_to_bevy(r1), g.alpha);
+                Visibility::Inherited
+            }
+            _ => Visibility::Hidden,
+        };
+        vis.set_if_neq(want);
+    }
     let a = view.alpha;
     let Snapshot { car: c0, ball: b0 } = view.prev;
     let Snapshot { car: c1, ball: b1 } = view.curr;
@@ -371,4 +421,32 @@ fn spawn_ball(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mate
                 ));
             }
         });
+}
+
+fn spawn_ghost_car(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let cfg = CarConfig::octane();
+    let size = Vec3::new(cfg.hitbox_size.x, cfg.hitbox_size.z, cfg.hitbox_size.y);
+    let offset = Vec3::new(cfg.hitbox_pos_offset.x, cfg.hitbox_pos_offset.z, cfg.hitbox_pos_offset.y);
+    let mat = materials.add(ghost_material(GHOST_BODY, GHOST_ALPHA));
+    commands.spawn((GhostCarVisual, Transform::default(), Visibility::Hidden)).with_children(|car| {
+        car.spawn((
+            Mesh3d(meshes.add(Cuboid::from_size(size))),
+            MeshMaterial3d(mat),
+            Transform::from_translation(offset),
+            NotShadowCaster,
+            NotShadowReceiver,
+        ));
+    });
+}
+
+fn spawn_ghost_ball(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    commands.spawn((
+        GhostBallVisual,
+        Mesh3d(meshes.add(Sphere::new(BALL_RADIUS).mesh().uv(48, 24))),
+        MeshMaterial3d(materials.add(ghost_material(GHOST_BODY, GHOST_ALPHA * 0.7))),
+        Transform::default(),
+        Visibility::Hidden,
+        NotShadowCaster,
+        NotShadowReceiver,
+    ));
 }

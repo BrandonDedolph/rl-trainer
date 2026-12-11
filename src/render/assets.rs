@@ -29,14 +29,16 @@ use std::{
 
 use bevy::{
     asset::RenderAssetUsages,
-    light::NotShadowCaster,
+    light::{NotShadowCaster, NotShadowReceiver},
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
 use rocketsim_rs::sim::{CarConfig, CarState};
 use serde::Deserialize;
 
-use super::{BallVisual, CarVisual, rot_to_bevy, to_bevy};
+use super::{
+    BallVisual, CarVisual, GHOST_ALPHA, GHOST_BODY, GhostBallVisual, GhostCarVisual, ghost_material, rot_to_bevy, to_bevy,
+};
 use crate::{Settings, view::ViewState};
 
 pub struct GameAssetsPlugin;
@@ -69,11 +71,11 @@ impl Plugin for GameAssetsPlugin {
         }
         if let Some(car) = car {
             app.insert_resource(car)
-                .add_systems(Startup, spawn_car)
+                .add_systems(Startup, (spawn_car, spawn_ghost_car))
                 .add_systems(Update, update_wheels.after(super::interpolate).before(super::camera::CameraSet));
         }
         if let Some((_, mesh)) = ball {
-            app.insert_resource(RealBall(mesh)).add_systems(Startup, spawn_ball);
+            app.insert_resource(RealBall(mesh)).add_systems(Startup, (spawn_ball, spawn_ghost_ball));
         }
     }
 }
@@ -333,6 +335,8 @@ fn hub(w: &WheelSetup, length: f32) -> Vec3 {
 #[derive(Component)]
 struct WheelVisual {
     index: usize,
+    /// A wheel of the ghost car (follows [`ViewState::ghost`]).
+    ghost: bool,
     /// Rolling angle (radians) about the axle.
     spin: f32,
     /// Last rolling rate, kept while airborne.
@@ -383,13 +387,60 @@ fn spawn_car(
             let wheel = meshes.add(car.wheel.clone());
             for (index, w) in car.wheels.iter().enumerate() {
                 parent.spawn((
-                    WheelVisual { index, spin: 0.0, rate: 0.0 },
+                    WheelVisual { index, ghost: false, spin: 0.0, rate: 0.0 },
                     Mesh3d(wheel.clone()),
                     MeshMaterial3d(tyre.clone()),
                     Transform::from_translation(hub(w, settled_length(w))).with_scale(w.scale),
                 ));
             }
         });
+}
+
+/// The ghost: the same Octane and wheels, see-through, casting no shadow.
+fn spawn_ghost_car(
+    mut commands: Commands,
+    car: Res<RealCar>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let body = materials.add(ghost_material(GHOST_BODY, GHOST_ALPHA));
+    let dark = materials.add(ghost_material((0.35, 0.5, 0.55), GHOST_ALPHA));
+    let ghost = || (NotShadowCaster, NotShadowReceiver);
+    commands
+        .spawn((GhostCarVisual, Transform::default(), Visibility::Hidden))
+        .with_children(|parent| {
+            for (name, mesh) in &car.parts {
+                let mat = if name == "chassis" { dark.clone() } else { body.clone() };
+                parent.spawn((Mesh3d(meshes.add(mesh.clone())), MeshMaterial3d(mat), ghost()));
+            }
+            let wheel = meshes.add(car.wheel.clone());
+            for (index, w) in car.wheels.iter().enumerate() {
+                parent.spawn((
+                    WheelVisual { index, ghost: true, spin: 0.0, rate: 0.0 },
+                    Mesh3d(wheel.clone()),
+                    MeshMaterial3d(dark.clone()),
+                    Transform::from_translation(hub(w, settled_length(w))).with_scale(w.scale),
+                    ghost(),
+                ));
+            }
+        });
+}
+
+fn spawn_ghost_ball(
+    mut commands: Commands,
+    ball: Res<RealBall>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.spawn((
+        GhostBallVisual,
+        Mesh3d(meshes.add(ball.0.clone())),
+        MeshMaterial3d(materials.add(ghost_material(GHOST_BODY, GHOST_ALPHA * 0.7))),
+        Transform::default(),
+        Visibility::Hidden,
+        NotShadowCaster,
+        NotShadowReceiver,
+    ));
 }
 
 fn spawn_ball(
@@ -481,12 +532,19 @@ fn update_wheels(
     time: Res<Time>,
     mut wheels: Query<(&mut Transform, &mut WheelVisual)>,
 ) {
-    let state = &view.curr.car;
-    let steer = steer_angle(state);
-    let forward_speed = dot(state.vel, state.rot_mat.forward);
-    let (pos, rot) = (to_bevy(state.pos), rot_to_bevy(state.rot_mat));
     let dt = time.delta_secs();
     for (mut tf, mut wv) in &mut wheels {
+        let state = if wv.ghost {
+            match &view.ghost {
+                Some(g) => &g.curr.car,
+                None => continue,
+            }
+        } else {
+            &view.curr.car
+        };
+        let steer = steer_angle(state);
+        let forward_speed = dot(state.vel, state.rot_mat.forward);
+        let (pos, rot) = (to_bevy(state.pos), rot_to_bevy(state.rot_mat));
         let w = &car.wheels[wv.index];
         let contact = state.wheels_with_contact[wv.index];
         let length = suspension_length(w, pos, rot, contact);

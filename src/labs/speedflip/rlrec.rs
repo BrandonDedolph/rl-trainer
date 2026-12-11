@@ -9,14 +9,15 @@
 //! doesn't have it), then the user's own pad tick for tick from the first
 //! jump, then [`super::sim::run_script`]'s ball chase after landing.
 
-use rocketsim_rs::sim::Arena;
+use rocketsim_rs::sim::{Arena, CarControls};
 
 use super::metrics::{Frame, FrameCar, FrameInput};
 use super::script::{Side, SpeedflipParams};
-use super::sim::{TIMEOUT_TICKS, run_script};
+use super::sim::{TIMEOUT_TICKS, kickoff_arena, run_script, run_script_observed};
 use crate::config::Controls as InputControls;
 use crate::input::{InputMap, ScriptPad};
-use crate::record::{self, RawPad, events};
+use crate::kickoff::Spawn;
+use crate::record::{self, RawPad, events, resim};
 
 /// Ticks kept after the first jump (2 s: past every landing in the user's data).
 pub const HORIZON: usize = 240;
@@ -312,4 +313,113 @@ pub fn median_params(all: &[SpeedflipParams]) -> Option<SpeedflipParams> {
     roll.sort();
     out.roll_dir = roll[roll.len() / 2];
     Some(out)
+}
+
+/// Ticks a simulated kickoff recording runs on after the touch (1.5 s: the
+/// ball's flight off the hit).
+pub const AFTER_TOUCH: u32 = 180;
+
+/// The input settings a recording stores, for the scripted `controls`.
+pub fn input_settings(controls: &InputControls) -> record::InputSettings {
+    record::InputSettings {
+        steering_sensitivity: controls.steering_sensitivity,
+        aerial_sensitivity: controls.aerial_sensitivity,
+        controller_deadzone: controls.controller_deadzone,
+        dodge_deadzone: controls.dodge_deadzone,
+        trigger_deadzone: crate::input::TRIGGER_DEADZONE,
+        bindings: Vec::new(),
+    }
+}
+
+/// A kickoff run in RocketSim as an M2 recording (`.rlrec`), so the replay
+/// can show it (and a ghost of it) with the live app's markers.
+///
+/// The lab's kickoff ([`kickoff_arena`]: RL's spawn, the ball at rest on the
+/// centre spot, the 3 s countdown with the car held), then the live app's
+/// reset steps (`resim::snap`, the arena tick count restarted at 0) so
+/// frame 0 is a state the recording reproduces exactly. Frame 0 is "go":
+/// frame `k` holds tick `k - 1` of `script`, run through
+/// [`run_script_observed`] (the lab's input rules and its ball chase after
+/// landing) and captured as the live app captures a tick, until
+/// [`AFTER_TOUCH`] ticks past the touch.
+///
+/// Re-simulates bit for bit (`record::resim::resimulate`).
+pub fn kickoff_recording(spawn: Spawn, script: &[ScriptPad], map: &InputMap) -> record::Recording {
+    let controls = map.controls().clone();
+    let (mut arena, car) = kickoff_arena(spawn, &controls);
+    resim::snap(arena.pin_mut(), car);
+    arena.pin_mut().reset_tick_count();
+    let cfg = arena.get_car_config(car);
+    let header = record::Header {
+        start: record::Start::Kickoff,
+        end: record::End::Open,
+        pads: resim::pads(&arena),
+        ..record::Header::new(record::Kind::Scripted, record::CarInfo::new("Octane", &cfg), input_settings(&controls))
+    };
+    let first = resim::capture(arena.pin_mut(), car, CarControls::default(), Default::default(), Default::default());
+    let mut frames = vec![first];
+    run_script_observed(&mut arena, car, script, map, TIMEOUT_TICKS, AFTER_TOUCH, |a, pad, input, c| {
+        let mut f = resim::capture(a, car, c, input.into(), map.raw(pad));
+        f.tick = frames.len() as u32;
+        frames.push(f);
+    });
+    record::Recording { header, frames }
+}
+
+/// [`kickoff_recording`] of a scripted flip.
+pub fn params_recording(spawn: Spawn, p: &SpeedflipParams, map: &InputMap) -> record::Recording {
+    kickoff_recording(spawn, &p.script(TIMEOUT_TICKS), map)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::labs::speedflip::{
+        ideal::{coached, ideal},
+        metrics::{MetricsConfig, analyze},
+        sim::{attempt, init_rocketsim, user_controls},
+    };
+    use crate::record::events::Event;
+
+    /// Simulated kickoff recordings: they re-simulate bit for bit, survive a
+    /// save and load, carry the live app's markers where the lab's metrics
+    /// put the events, and are the lab's own attempt tick for tick.
+    #[test]
+    fn simulated_kickoffs_resimulate_exactly() {
+        if !init_rocketsim() {
+            eprintln!("skipping: no collision meshes");
+            return;
+        }
+        let map = InputMap::scripted(user_controls());
+        let cfg = MetricsConfig { dodge_deadzone: 0.40, ..Default::default() };
+        let user_style = SpeedflipParams { jump_tick: 60, dodge_angle_deg: -17.0, cancel_delay: 8, ..coached(Spawn::Center, Side::Left) };
+        for (name, p) in [("coached", coached(Spawn::Center, Side::Left)), ("fastest", ideal(Spawn::Center, Side::Left)), ("user-like", user_style)] {
+            let rec = params_recording(Spawn::Center, &p, &map);
+            assert_eq!(record::resim::first_divergence(&rec.frames, &record::resim::resimulate(&rec)), None, "{name}");
+            let back = record::Recording::from_bytes(&rec.to_bytes().unwrap()).unwrap();
+            assert_eq!(back, rec, "{name}");
+
+            // The lab's attempt: the same states from go to the touch.
+            let (arena, car) = kickoff_arena(Spawn::Center, &user_controls());
+            let lab = attempt(&arena, car, &p, &map);
+            let ours = frames(&rec, 1, rec.frames.len());
+            assert!(ours.len() >= lab.len() + AFTER_TOUCH as usize, "{name}: runs on past the touch");
+            for (i, (a, b)) in lab.iter().zip(&ours).enumerate() {
+                let d = (0..3).map(|k| (a.car.pos[k] - b.car.pos[k]).abs()).fold(0.0, f32::max);
+                assert!(d < 0.01, "{name}: tick {i} off by {d} uu");
+            }
+            let (m, ml) = (analyze(&ours, &cfg), analyze(&lab, &cfg));
+            assert_eq!(m.contact.map(|c| c.tick), ml.contact.map(|c| c.tick), "{name}");
+
+            // Markers: jump, dodge, cancel, touch, on the frames the metrics say.
+            let markers = events::detect(&rec.frames);
+            let at = |e: fn(&Event) -> bool| markers.iter().find(|x| e(&x.event)).map(|x| x.frame);
+            assert_eq!(at(|e| *e == Event::Jump), m.first_jump.map(|t| t as usize + 1), "{name}");
+            assert_eq!(at(|e| matches!(e, Event::Dodge { .. })), m.dodge.map(|d| d.tick as usize + 1), "{name}");
+            assert_eq!(at(|e| matches!(e, Event::Cancel { .. })), m.cancel.map(|c| c.tick as usize + 1), "{name}");
+            assert_eq!(at(|e| *e == Event::Touch), m.contact.map(|c| c.tick as usize + 1), "{name}");
+            assert_eq!(rec.header.start, record::Start::Kickoff);
+            assert_eq!(rec.frames[0].arena_tick, 0);
+        }
+    }
 }
