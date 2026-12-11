@@ -226,6 +226,10 @@ fn raw_controls(rec: &Recording, r: &HashMap<String, f32>) -> CarControls {
     }
 }
 
+fn add(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z)
+}
+
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
     Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z)
 }
@@ -256,7 +260,10 @@ impl Sim {
         let mut cfg = *CarConfig::octane();
         cfg.dodge_deadzone = rec.dodge_deadzone; // as the trainer does from its config
         let car = arena.pin_mut().add_car(Team::Blue, &cfg);
-        let car2 = rec.car2.map(|team| arena.pin_mut().add_car(team, CarConfig::octane()));
+        let mut c2cfg = match std::env::var("C2_PRESET").as_deref() { Ok("hybrid") => *CarConfig::hybrid(), Ok("dominus") => *CarConfig::dominus(), Ok("breakout") => *CarConfig::breakout(), Ok("plank") => *CarConfig::plank(), Ok("merc") => *CarConfig::merc(), _ => *CarConfig::octane() };
+        let grow: f32 = std::env::var("C2_GROW").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        c2cfg.hitbox_size.x += 2.0 * grow;
+        let car2 = rec.car2.map(|team| arena.pin_mut().add_car(team, &c2cfg));
         let mut s = Self { arena, car, prev_jump: false, boost_tracked: rec.boost_tracked, car2 };
         s.set_ball(first);
         // The wheel rays run before Bullet's step, against the broadphase
@@ -304,6 +311,8 @@ impl Sim {
         }
         let mut st = self.arena.pin_mut().get_car(id);
         st.pos = v3(r, "c2_x", "c2_y", "c2_z");
+        let lead: f32 = std::env::var("C2_LEAD").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        st.pos = add(st.pos, Vec3::new(r["c2_vx"] * lead / 120.0, r["c2_vy"] * lead / 120.0, r["c2_vz"] * lead / 120.0));
         st.rot_mat = rot_from_quat(r["c2_qx"], r["c2_qy"], r["c2_qz"], r["c2_qw"]);
         st.vel = v3(r, "c2_vx", "c2_vy", "c2_vz");
         st.ang_vel = v3(r, "c2_avx", "c2_avy", "c2_avz");
@@ -353,10 +362,27 @@ impl Sim {
         b.ang_vel = v3(r, "bavx", "bavy", "bavz");
         self.arena.pin_mut().set_ball(b);
     }
-    /// The car's last ball hit tick, if any.
-    fn hit_tick(&mut self) -> Option<u64> {
-        let h = self.state().ball_hit_info;
-        h.is_valid.then_some(h.tick_count_when_hit)
+    /// Each car's last ball hit tick (ours, then the second car's), if any.
+    fn hit_ticks(&mut self) -> [Option<u64>; 2] {
+        let tick = |s: &CarState| s.ball_hit_info.is_valid.then_some(s.ball_hit_info.tick_count_when_hit);
+        let ours = tick(&self.state());
+        [ours, self.car2_state().and_then(|s| tick(&s))]
+    }
+    /// Which cars hit the ball since `before` (from `hit_ticks`), and the
+    /// sum of their extra hit impulses this tick.
+    fn new_hits(&mut self, before: [Option<u64>; 2]) -> ([bool; 2], Vec3) {
+        let now = self.hit_ticks();
+        let hit = [now[0] != before[0], now[1] != before[1]];
+        let mut v = Vec3::new(0.0, 0.0, 0.0);
+        if hit[0] {
+            v = add(v, self.state().ball_hit_info.extra_hit_vel);
+        }
+        if hit[1]
+            && let Some(s) = self.car2_state()
+        {
+            v = add(v, s.ball_hit_info.extra_hit_vel);
+        }
+        (hit, v)
     }
     fn step(&mut self, rec: &Recording, row: &HashMap<String, f32>) {
         let c = controls(rec, row, self.prev_jump, &self.state());
@@ -519,9 +545,39 @@ fn fmt_v(v: Vec3) -> String {
     format!("({:.1} {:.1} {:.1})", v.x, v.y, v.z)
 }
 
+/// Which cars touched the ball in game during the tick before this row: bit
+/// 0 ours, bit 1 the second car (OnCarTouch's car, `touch_car`, and either
+/// car's OnHitBall).
+fn touch_mask(r: &HashMap<String, f32>) -> i32 {
+    let mut m = r.get("touch_car").map_or(0, |v| *v as i32);
+    if r.get("hit_n").is_some_and(|v| *v > 0.0) {
+        m |= 1;
+    }
+    if r.get("c2_hit_n").is_some_and(|v| *v > 0.0) {
+        m |= 2;
+    }
+    m
+}
+
+/// For the per-tick lines: "0" no touch, "1" a touch by a car the recorder
+/// didn't name, "o" / "2" / "b" ours, the second car's, both.
+fn touch_who(r: &HashMap<String, f32>) -> &'static str {
+    if !touched(r) {
+        return "0";
+    }
+    match touch_mask(r) {
+        1 if r.contains_key("touch_car") => "o",
+        2 => "2",
+        3 => "b",
+        _ => "1",
+    }
+}
+
 /// Rows whose state follows a touch in the game.
 fn touched(r: &HashMap<String, f32>) -> bool {
-    r.get("hit_n").is_some_and(|v| *v > 0.0) || r.get("touch_n").is_some_and(|v| *v > 0.0)
+    r.get("hit_n").is_some_and(|v| *v > 0.0)
+        || r.get("touch_n").is_some_and(|v| *v > 0.0)
+        || r.get("c2_hit_n").is_some_and(|v| *v > 0.0)
 }
 
 /// The game adds the car-ball "extra hit" impulse when it handles the hit
@@ -555,6 +611,7 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
     let mut ball_open = BallAcc::default();
     let mut ball_end = (0.0, 0.0, 0.0);
     let mut open_hits: Vec<f32> = Vec::new();
+    let mut open_hits2: Vec<f32> = Vec::new();
     let mut boost_open = ScalarAcc::default();
     let mut boost_end = (0.0, 0.0);
     let mut open_pickups: Vec<f32> = Vec::new();
@@ -563,7 +620,7 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
     let mut car2_end = (0.0, 0.0);
     let mut car2_bumps: Vec<f32> = Vec::new();
     for i in 0..rows.len() - 1 {
-        let hit_before = sim.hit_tick();
+        let hit_before = sim.hit_ticks();
         let boost_before = sim.state().boost;
         let bump_before = sim.car2.map(|_| sim.state().car_contact.cooldown_timer);
         sim.step(rec, &rows[i]);
@@ -600,13 +657,17 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
             }
         }
         if ball_moves {
-            let sim_hit = sim.hit_tick() != hit_before;
-            if sim_hit {
+            let (hit, extra) = sim.new_hits(hit_before);
+            let sim_hit = hit[0] || hit[1];
+            if hit[0] {
                 open_hits.push(real["tick"]);
+            }
+            if hit[1] {
+                open_hits2.push(real["tick"]);
             }
             let mut b = sim.ball();
             if sim_hit && hit_impulse_pending(rows, i + 1) {
-                b.vel = sub(b.vel, s.ball_hit_info.extra_hit_vel);
+                b.vel = sub(b.vel, extra);
             }
             let e = ball_errs(&b, real);
             ball_open.add(e.0, e.1, e.2, real["tick"], b.vel, v3(real, "bvx", "bvy", "bvz"));
@@ -647,6 +708,7 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
     let mut ball_one = BallAcc::default();
     let mut ball_touch = BallAcc::default();
     let mut one_hits: Vec<f32> = Vec::new();
+    let mut one_hits2: Vec<f32> = Vec::new();
     let mut boost_one = ScalarAcc::default();
     let mut one_pickups: Vec<f32> = Vec::new();
     let mut car2_one = Acc::default();
@@ -667,18 +729,22 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
             sim.arena.pin_mut().set_ball(b);
         }
         pending = Vec3::new(0.0, 0.0, 0.0);
-        let hit_before = sim.hit_tick();
+        let hit_before = sim.hit_ticks();
         sim.step(rec, &rows[i]);
         let s = sim.state();
         let real = &rows[i + 1];
         if ball_moves {
-            let sim_hit = sim.hit_tick() != hit_before;
-            if sim_hit {
+            let (hit, extra) = sim.new_hits(hit_before);
+            let sim_hit = hit[0] || hit[1];
+            if hit[0] {
                 one_hits.push(real["tick"]);
+            }
+            if hit[1] {
+                one_hits2.push(real["tick"]);
             }
             let mut b = sim.ball();
             if sim_hit && hit_impulse_pending(rows, i + 1) {
-                pending = s.ball_hit_info.extra_hit_vel;
+                pending = extra;
                 b.vel = sub(b.vel, pending);
             }
             let e = ball_errs(&b, real);
@@ -690,10 +756,10 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
             if per_tick {
                 let _ = writeln!(
                     out,
-                    "  ball one  {:5} dv {:7.2} dw {:6.3} touch real {} sim {} | sim v {} w {} | real v {} w {}{}",
-                    real["tick"], e.1, e.2, u8::from(touched(real)), u8::from(sim_hit), fmt_v(b.vel),
+                    "  ball one  {:5} dv {:7.2} dw {:6.3} touch real {} sim {}{} | sim v {} w {} | real v {} w {}{}",
+                    real["tick"], e.1, e.2, touch_who(real), u8::from(hit[0]), u8::from(hit[1]), fmt_v(b.vel),
                     fmt_v(b.ang_vel), fmt_v(rv), fmt_v(v3(real, "bavx", "bavy", "bavz")),
-                    if sim_hit { format!(" | sim hit impulse {}", fmt_v(s.ball_hit_info.extra_hit_vel)) } else { String::new() }
+                    if sim_hit { format!(" | sim hit impulse {}", fmt_v(extra)) } else { String::new() }
                 );
             }
         }
@@ -770,6 +836,25 @@ fn compare(rec: &Recording, per_tick: bool, balls: &mut Vec<BallResult>) -> Stri
             ticks(&open_hits),
             ticks(&one_hits)
         );
+        if rec.car2.is_some() {
+            // Who touched in game, when the recorder says (`touch_car`, `c2_hit_n`).
+            let game_by = |bit: i32| -> String {
+                if !rows[0].contains_key("touch_car") {
+                    return "n/a".into();
+                }
+                let t: Vec<f32> = rows[1..].iter().filter(|r| touch_mask(r) & bit != 0).map(|r| r["tick"]).collect();
+                ticks(&t)
+            };
+            let _ = writeln!(
+                out,
+                "  ball touches by car: ours game {} RocketSim one step {} | car2 game {} RocketSim open loop {} one step {}",
+                game_by(1),
+                ticks(&one_hits),
+                game_by(2),
+                ticks(&open_hits2),
+                ticks(&one_hits2)
+            );
+        }
         balls.push(BallResult { name: rec.name.clone(), one_dv: v1, touch_dv: tv, open_pos: p, end_pos: ball_end.0 });
     }
     if rec.boost_tracked {
