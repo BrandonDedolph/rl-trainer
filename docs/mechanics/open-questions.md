@@ -50,7 +50,7 @@ RocketSim already matches the game for that group.
 
 | question | settles it |
 |---|---|
-| Ball on the goal frame and the back-wall ramp: one-step errors up to 325 uu/s on the bounce tick (`ball_backwall_ramp_*`; 10–60 on the posts and crossbar) | the goal's collision mesh vs the game's; a finer `post_*` sweep |
+| Ball on the goal frame and the back-wall ramp: after PATCHES #59 most post bounces match exactly; crossbar, corner and rolling-ramp ticks still 100–2000 uu/s off (`frame_bar_m80_*`, `frame_bar_p0_*`, `ramp_roll_x1100_*`) | which contact points the game averages: Bullet 2.x's manifold point handling (PATCHES.md "Still open" under #59) |
 
 ## Ball and touches
 
