@@ -29,6 +29,38 @@ ball on the same tick. Any physcmp error above that is the model's.
 | 20261210-174647 | batch 5: `dribble_*`, `shotpower_*`, `spin_*`, `post_*` (47) | |
 | 20261210-174846 | batch 5: `fifty_*` (7) | |
 
+## Next batch: zap dash (`zapdash2_*`, 17 tests)
+
+The zap dash as the community defines it (docs/mechanics/zap-chain-dash.md):
+nose-down landing on the front wheels, a stick-centred jump while only they
+touch, then a forward flip as the front pops up. The scripts are open loop
+and start from flat ground, so no one needs to be at the controls.
+
+```sh
+calibration/rcon.py --wait "rlcal_run $(names zapdash2_)"
+calibration/physsuite.sh zapdash2 <run id>
+```
+
+Game time: about 60 s (16 tests of 1.5 s settle + 220 ticks, and
+`zapdash2_chain_x3` at 1.5 s + 570 ticks), about 2 minutes with the
+plugin's teleports. What to check, per test, is in its comment: the ticks of
+each press (double jump, flip, or a ground jump in `jumped`), the 3+-wheel
+ticks, and the end speed (RocketSim: 1670 for `zapdash2_opt`, 1580 for
+`zapdash2_wavedash_ref`). The questions the run settles:
+
+1. Is a stick-centred press with only the front wheels down a double jump in
+   the game, and does the landing a few ticks later clear it (so the flip
+   works)? `zapdash2_opt`, `_press_m1`.
+2. A press on the landing tick (`zapdash2_press_p1`, tick 111): RocketSim
+   applies the press and then clears the flags on the same tick, so it
+   reports "nothing" while the car still gets the impulse. Same as the
+   game?
+3. The front pop-up: the front wheels leave on 122 and the flip window is
+   126-130 in RocketSim (`_flip_m2` … `_flip_p2`).
+4. Too early: `zapdash2_flip_early_6`/`_10` must be ground jumps (`jumped`
+   +116 / +120), not dodges.
+5. The chain's three hops identical (on_ground +114/+314/+514).
+
 ## Still pending
 
 - `speedflip_manual_*` (5 × 20 kickoffs) and `gamepad_*`: they need the user
