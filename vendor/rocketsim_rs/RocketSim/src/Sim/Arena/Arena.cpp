@@ -305,10 +305,14 @@ bool Arena::_BulletContactAddedCallback(
 			contactPoint.m_isSpecial = true;
 	}
 	
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #61): for the ball's
+	// world contacts, a contact at a vertex takes the later of the two tied
+	// edges (cars keep stock Bullet's earlier edge).
 	btAdjustInternalEdgeContacts(
 		contactPoint, 
 		(shouldSwap ? objA : objB), (shouldSwap ? objB : objA),
-		(shouldSwap ? partID_A : partID_B), (shouldSwap ? indexA : indexB)
+		(shouldSwap ? partID_A : partID_B), (shouldSwap ? indexA : indexB),
+		contactPoint.m_isSpecial ? BT_TRIANGLE_RLCAL_LAST_NEAREST_EDGE : 0
 	);
 	return true;
 }

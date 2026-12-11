@@ -1097,3 +1097,34 @@ fn ball_frame_contact_normal_is_unit() {
         assert!(dist(b.ang_vel, game_w) < 0.01, "spin {:?}, game {game_w:?}", b.ang_vel);
     }
 }
+
+/// #61: a ball hitting the crossbar's chamfer keeps one contact per point
+/// (stock Bullet's manifold merge) and a vertex contact takes the later of
+/// its two edges. At the seam between the goal's two mesh halves (x = 0)
+/// the game's normal is the front face and the chamfer 1:1 (22.5 degrees);
+/// at x = 500 it is the chamfer alone, the same as at x = 0. Game values
+/// from frame_bar_m30_1500 tick 93, post_bar_2000 tick 221 and
+/// frame_bar_x500_m60_2500 tick 89 (run 20261210-191529 / -174647).
+#[test]
+fn ball_crossbar_contacts_merge_per_point() {
+    if !meshes() {
+        return;
+    }
+    let cases = [
+        ([0.0, 5035.92, 611.61], [0.0, 1488.221, -85.761], [0.0, -565.131, -739.391]),
+        ([0.0, 5030.17, 646.26], [0.0, 1980.621, -89.021], [0.0, -764.231, -969.831]),
+        ([500.0, 5060.49, 581.17], [0.0, 2482.771, -77.401], [-0.011, 194.611, -1637.471]),
+    ];
+    for (pos, vel, game_v) in cases {
+        let mut arena = Arena::default_standard();
+        let ball = BallState {
+            pos: Vec3::new(pos[0], pos[1], pos[2]),
+            vel: Vec3::new(vel[0], vel[1], vel[2]),
+            ..Default::default()
+        };
+        arena.pin_mut().set_ball(ball);
+        arena.pin_mut().step(1);
+        let b = arena.pin_mut().get_ball();
+        assert!(dist(b.vel, game_v) < 0.5, "pos {pos:?}: vel {:?}, game {game_v:?}", b.vel);
+    }
+}

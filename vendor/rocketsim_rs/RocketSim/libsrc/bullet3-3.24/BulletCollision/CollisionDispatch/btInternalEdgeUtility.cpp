@@ -476,6 +476,11 @@ void btAdjustInternalEdgeContacts(btManifoldPoint& cp, const btCollisionObjectWr
 	// Get closest edge
 	int bestedge = -1;
 	btScalar disttobestedge = BT_LARGE_FLOAT;
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #61): on a tie (a contact
+	// at a vertex is at distance 0 from both edges that meet there) the later
+	// edge wins with BT_TRIANGLE_RLCAL_LAST_NEAREST_EDGE, the earlier one
+	// otherwise (stock).
+	const bool lastNearest = (normalAdjustFlags & BT_TRIANGLE_RLCAL_LAST_NEAREST_EDGE) != 0;
 	//
 	// Edge 0 -> 1
 	if (btFabs(info->m_edgeV0V1Angle) < triangleInfoMapPtr->m_maxEdgeAngleThreshold)
@@ -484,7 +489,7 @@ void btAdjustInternalEdgeContacts(btManifoldPoint& cp, const btCollisionObjectWr
 		btNearestPointInLineSegment(cp.m_localPointB, v0, v1, nearest);
 		btScalar len = (contact - nearest).length();
 		//
-		if (len < disttobestedge)
+		if (len < disttobestedge || (lastNearest && len == disttobestedge))
 		{
 			bestedge = 0;
 			disttobestedge = len;
@@ -497,7 +502,7 @@ void btAdjustInternalEdgeContacts(btManifoldPoint& cp, const btCollisionObjectWr
 		btNearestPointInLineSegment(cp.m_localPointB, v1, v2, nearest);
 		btScalar len = (contact - nearest).length();
 		//
-		if (len < disttobestedge)
+		if (len < disttobestedge || (lastNearest && len == disttobestedge))
 		{
 			bestedge = 1;
 			disttobestedge = len;
@@ -510,7 +515,7 @@ void btAdjustInternalEdgeContacts(btManifoldPoint& cp, const btCollisionObjectWr
 		btNearestPointInLineSegment(cp.m_localPointB, v2, v0, nearest);
 		btScalar len = (contact - nearest).length();
 		//
-		if (len < disttobestedge)
+		if (len < disttobestedge || (lastNearest && len == disttobestedge))
 		{
 			bestedge = 2;
 			disttobestedge = len;
