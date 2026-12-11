@@ -643,3 +643,131 @@ fn set_car_resets_previous_tick_contact() {
     let (_, reset) = one_tick(true, None, true);
     assert_eq!((fresh.pos, fresh.vel, fresh.ang_vel), (reset.pos, reset.vel, reset.ang_vel));
 }
+
+/// The car's pitch rate (about its right axis), rad/s.
+fn pitch_rate(arena: &mut rocketsim_rs::cxx::UniquePtr<Arena>, id: u32) -> f32 {
+    let c = arena.pin_mut().get_car(id);
+    let (av, r) = (c.ang_vel, c.rot_mat.right);
+    av.x * r.x + av.y * r.y + av.z * r.z
+}
+
+/// #44: a flip cancel only acts from the 5th tick after the dodge press.
+/// Forward dodge, stick pulled back from the tick after the press (recorded:
+/// flipcancel_front_1, run 20261210-172410): the pitch rate still grows 1.82
+/// and 1.78 rad/s on the next two ticks and reaches the 5.5 cap; the first
+/// cancelled tick, 5 after the press, only damps it (5.5 -> 5.368).
+/// RocketSim cancelled from the first tick after the press.
+#[test]
+fn flip_cancel_waits_five_ticks() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = airborne(&mut arena);
+    arena.pin_mut().set_car_controls(id, CarControls { jump: true, pitch: -1.0, ..Default::default() }).unwrap();
+    arena.pin_mut().step(1);
+    let mut rates = vec![pitch_rate(&mut arena, id)];
+    arena.pin_mut().set_car_controls(id, CarControls { pitch: 1.0, ..Default::default() }).unwrap();
+    for _ in 0..5 {
+        arena.pin_mut().step(1);
+        rates.push(pitch_rate(&mut arena, id));
+    }
+    // Game: 1.899 3.720 5.497 5.500 5.500 5.368 (from 0.033 before the press).
+    for (got, want) in rates.iter().zip([1.87, 3.69, 5.47, 5.5, 5.5, 5.368]) {
+        assert!((got - want).abs() < 0.05, "{rates:?}");
+    }
+}
+
+/// A car settled on the floor at (0, -3000), facing +y; the ball parked away.
+fn on_floor(arena: &mut rocketsim_rs::cxx::UniquePtr<Arena>) -> u32 {
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let mut st = arena.pin_mut().get_car(id);
+    st.pos = Vec3::new(0.0, -3000.0, 17.0);
+    st.rot_mat = RotMat { forward: Vec3::new(0.0, 1.0, 0.0), right: Vec3::new(-1.0, 0.0, 0.0), up: Vec3::new(0.0, 0.0, 1.0) };
+    arena.pin_mut().set_car(id, st).unwrap();
+    arena.pin_mut().set_ball(BallState { pos: Vec3::new(3000.0, 3000.0, 93.15), ..Default::default() });
+    arena.pin_mut().step(120);
+    id
+}
+
+/// #45: a full jump (held 24 ticks) still dodges 174 ticks after its press,
+/// not 175 (recorded: flipwindow_hold_174 / _175, run 20261210-172410); a
+/// one-tick jump 153 after, not 154 (flipwindow_ceiltap_153 / _154). RocketSim
+/// stopped one tick earlier (173 and 152).
+#[test]
+fn flip_window_edge() {
+    if !meshes() {
+        return;
+    }
+    let dodges = |held: u32, after: u32| {
+        let mut arena = Arena::default_standard();
+        let id = on_floor(&mut arena);
+        if held == 1 {
+            // A long fall: on the ceiling, upside down (as flipwindow_ceiltap_*).
+            let mut st = arena.pin_mut().get_car(id);
+            st.pos = Vec3::new(0.0, 0.0, 2026.0);
+            st.rot_mat = RotMat { forward: Vec3::new(0.0, 1.0, 0.0), right: Vec3::new(1.0, 0.0, 0.0), up: Vec3::new(0.0, 0.0, -1.0) };
+            st.vel = Vec3::new(0.0, 500.0, 0.0);
+            arena.pin_mut().set_car(id, st).unwrap();
+            arena.pin_mut().set_car_controls(id, CarControls { throttle: 1.0, ..Default::default() }).unwrap();
+            arena.pin_mut().step(4);
+            assert!(arena.pin_mut().get_car(id).is_on_ground);
+        }
+        arena.pin_mut().set_car_controls(id, CarControls { jump: true, ..Default::default() }).unwrap();
+        arena.pin_mut().step(held);
+        arena.pin_mut().set_car_controls(id, CarControls::default()).unwrap();
+        arena.pin_mut().step(after - held);
+        assert!(!arena.pin_mut().get_car(id).is_on_ground);
+        arena.pin_mut().set_car_controls(id, CarControls { jump: true, pitch: -1.0, ..Default::default() }).unwrap();
+        arena.pin_mut().step(1);
+        arena.pin_mut().get_car(id).has_flipped
+    };
+    assert!(dodges(24, 174));
+    assert!(!dodges(24, 175));
+    assert!(dodges(1, 153));
+    assert!(!dodges(1, 154));
+}
+
+/// #46: a jump press is decided on last tick's wheel contact, and a jump is
+/// only cleared by landing. Jump off the side wall (nose up, 2 ticks), then
+/// press jump with the stick forward `wait` ticks later (recorded:
+/// walldodge_noseup_direct, wait 4, the wheels still on the wall; walldash_up_x3,
+/// wait 6, the wheels off the wall this tick but not last tick). The game
+/// does nothing on either press; RocketSim jumped again (wait 4: vx -591
+/// instead of -287) or dodged (wait 6).
+#[test]
+fn no_jump_or_dodge_just_after_wall_jump() {
+    if !meshes() {
+        return;
+    }
+    let press_after = |wait: u32| {
+        let mut arena = Arena::default_standard();
+        let id = on_floor(&mut arena);
+        let mut st = arena.pin_mut().get_car(id);
+        st.pos = Vec3::new(4079.0, 0.0, 600.0);
+        st.rot_mat = RotMat { forward: Vec3::new(0.0, 0.0, 1.0), right: Vec3::new(0.0, 1.0, 0.0), up: Vec3::new(-1.0, 0.0, 0.0) };
+        st.vel = Vec3::new(0.0, 0.0, 500.0);
+        st.ang_vel = Vec3::new(0.0, 0.0, 0.0);
+        arena.pin_mut().set_car(id, st).unwrap();
+        let throttle = CarControls { throttle: 1.0, ..Default::default() };
+        arena.pin_mut().set_car_controls(id, throttle).unwrap();
+        arena.pin_mut().step(10);
+        assert!(arena.pin_mut().get_car(id).is_on_ground);
+        arena.pin_mut().set_car_controls(id, CarControls { jump: true, ..throttle }).unwrap();
+        arena.pin_mut().step(2);
+        arena.pin_mut().set_car_controls(id, throttle).unwrap();
+        arena.pin_mut().step(wait - 2);
+        let before = arena.pin_mut().get_car(id);
+        arena.pin_mut().set_car_controls(id, CarControls { jump: true, pitch: -1.0, ..throttle }).unwrap();
+        arena.pin_mut().step(1);
+        (before, arena.pin_mut().get_car(id))
+    };
+    let (before, after) = press_after(4);
+    assert!(before.is_on_ground && after.wheels_with_contact.iter().all(|w| *w));
+    assert!(!after.has_flipped && !after.has_double_jumped);
+    assert!((after.vel.x + 295.0).abs() < 15.0, "{:?}", after.vel); // game -295.35
+    let (before, after) = press_after(6);
+    assert!(before.is_on_ground && !after.is_on_ground);
+    assert!(!after.has_flipped && !after.has_double_jumped);
+    assert!((after.vel.x + 279.0).abs() < 15.0, "{:?}", after.vel); // game -279.6 -> -271.5
+}

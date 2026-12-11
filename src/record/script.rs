@@ -80,7 +80,8 @@ pub fn kickoff_attempt(
         pad.clear();
         script(t, &last, &mut pad);
         let input = map.read(&pad);
-        let controls = rl_dodge_controls(&input, last.controls.jump, last.car.is_on_ground, dodge_deadzone);
+        let controls =
+            rl_dodge_controls(&input, last.controls.jump, last.car.is_on_ground, last.car.is_flipping, dodge_deadzone);
         arena.pin_mut().set_car_controls(id, controls).unwrap();
         arena.pin_mut().step(1);
         last = resim::capture(arena.pin_mut(), id, controls, (&input).into(), map.raw(&pad));
