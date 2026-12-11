@@ -7,6 +7,8 @@
 //! - [`ideal`]: the searched parameters per spawn and side.
 //! - [`robust`]: time lost to human timing and stick error, and the
 //!   parallel search that optimizes for it.
+//! - [`compare`]: two kickoff recordings side by side (you against the
+//!   ghost): per-phase differences, the gap on every tick, the verdict.
 //! - [`recorded`]: attempts recorded in game (RLCal) as metric frames, and
 //!   script parameters read off them to fit the ghost to the player.
 

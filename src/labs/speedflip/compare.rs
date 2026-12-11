@@ -33,6 +33,11 @@ pub struct Run {
     /// Per recording frame: progress toward the ball (uu) and speed (uu/s).
     pub progress: Vec<f32>,
     pub speed: Vec<f32>,
+    /// Per recording frame: how far the car is off the straight line from
+    /// its go position to the ball's (uu, + = left of it, horizontal).
+    pub off_line: Vec<f32>,
+    /// Boost pads picked up between go and the touch (boost going up).
+    pub pads: u32,
 }
 
 impl Run {
@@ -47,7 +52,14 @@ impl Run {
         let d0 = dist(rec.frames[go].car.pos);
         let progress = rec.frames.iter().map(|f| d0 - dist(f.car.pos)).collect();
         let speed = rec.frames.iter().map(|f| f.car.speed()).collect();
-        Self { name: name.to_owned(), go, metrics, approach_ms, progress, speed }
+        let start = rec.frames[go].car.pos;
+        let (dx, dy) = (target[0] - start[0], target[1] - start[1]);
+        let len = dx.hypot(dy).max(1e-3);
+        // RL's frame is left-handed: facing +y, left is +x. Left of the line is +.
+        let off_line = rec.frames.iter().map(|f| ((f.car.pos[0] - start[0]) * dy - (f.car.pos[1] - start[1]) * dx) / len).collect();
+        let end = metrics.contact.map_or(rec.frames.len(), |c| go + 1 + c.tick as usize).min(rec.frames.len());
+        let pads = (go + 1..end).filter(|&k| rec.frames[k].car.boost > rec.frames[k - 1].car.boost + 0.5).count() as u32;
+        Self { name: name.to_owned(), go, metrics, approach_ms, progress, speed, off_line, pads }
     }
 
     /// Recording frame of metric tick `i`.
@@ -140,9 +152,13 @@ fn opt<T>(v: Option<T>, f: impl Fn(T) -> String) -> String {
     v.map_or_else(|| "-".into(), f)
 }
 
-/// The ghost's frame shown with your frame `k`.
-fn self_ghost_frame(c: &Comparison, k: usize) -> usize {
-    c.align.ghost_frame(k, c.ghost.speed.len())
+/// "you 2 fewer" / "same".
+fn tick_diff_n(you: i64, ghost: i64) -> String {
+    match you - ghost {
+        0 => "same".into(),
+        d if d > 0 => format!("you {d} more"),
+        d => format!("you {} fewer", -d),
+    }
 }
 
 impl Comparison {
@@ -184,16 +200,8 @@ impl Comparison {
                 let share = if total.abs() >= 1.0 { format!(" of the {total:.0}") } else { String::new() };
                 if s.lost_ms > 0.0 {
                     let mut t = format!("Most of it goes {}: you lose {:.0} ms{share} there.", s.name, s.lost_ms);
-                    // After landing nobody flips: time lost there is speed lost in the flip.
                     if s.name.starts_with("after landing") {
-                        let at = |r: &Run, f: usize| r.speed.get(f).copied().unwrap_or(0.0);
-                        let g = self_ghost_frame(&c, s.from);
-                        let (you, ghost) = (at(&c.you, s.from), at(&c.ghost, g));
-                        if ghost > you {
-                            t += &format!(
-                                " You come out of the flip slower ({you:.0} against the ghost's {ghost:.0} uu/s at the same moment), so the gap keeps growing all the way to the ball."
-                            );
-                        }
+                        t += &c.after_landing_why();
                     }
                     t
                 } else {
@@ -203,6 +211,33 @@ impl Comparison {
             _ => "Neither car gains much anywhere.".into(),
         };
         c
+    }
+
+    /// Why time goes after the landing, where nobody flips: the line the
+    /// flip left the car on (a turn back to the ball), the speed it carries
+    /// to the ball, and the boost pads on the way.
+    fn after_landing_why(&self) -> String {
+        let (a, b) = (&self.you, &self.ghost);
+        let land_off = |r: &Run| r.metrics.landing.as_ref().and_then(|l| r.off_line.get(r.frame_of(l.tick)).copied()).unwrap_or(0.0);
+        let mut why = Vec::new();
+        let (oa, ob) = (land_off(a), land_off(b));
+        if oa.abs() > ob.abs() + 50.0 {
+            why.push(format!("your flip lands you {:.0} uu off the straight line to the ball (the ghost {:.0}), so you turn back to it", oa.abs(), ob.abs()));
+        }
+        if let (Some(x), Some(y)) = (a.metrics.contact, b.metrics.contact)
+            && y.speed > x.speed + 10.0
+        {
+            why.push(format!("you reach it at {:.0} uu/s against {:.0}", x.speed, y.speed));
+        }
+        if b.pads > a.pads {
+            why.push(format!("the ghost picks up {} boost {} on the way, you {}", b.pads, if b.pads == 1 { "pad" } else { "pads" }, a.pads));
+        }
+        if why.is_empty() {
+            return String::new();
+        }
+        let mut t = why.join("; ");
+        t[..1].make_ascii_uppercase();
+        format!(" {t}.")
     }
 
     fn phase_rows(&self) -> Vec<Row> {
@@ -220,7 +255,7 @@ impl Comparison {
         });
         let (da, db) = (a.dodge, b.dodge);
         rows.push(Row {
-            phase: "jump → dodge",
+            phase: "jump -> dodge",
             you: opt(da, |d| ticks(d.delay)),
             ghost: opt(db, |d| ticks(d.delay)),
             diff: match (da, db) {
@@ -313,6 +348,27 @@ impl Comparison {
                 (Some(x), Some(y)) => format!("{:+.0} uu/s", x - y),
                 _ => "-".into(),
             },
+        });
+        let line = |r: &Run| {
+            r.metrics.landing.as_ref().and_then(|l| r.off_line.get(r.frame_of(l.tick)).copied())
+        };
+        let (oa, ob) = (line(&self.you), line(&self.ghost));
+        let off = |v: f32| if v.abs() < 1.0 { "on it".to_string() } else { format!("{:.0} uu {}", v.abs(), if v > 0.0 { "left" } else { "right" }) };
+        rows.push(Row {
+            phase: "off the line to the ball (landing)",
+            you: opt(oa, off),
+            ghost: opt(ob, off),
+            diff: match (oa, ob) {
+                (Some(x), Some(y)) if (x.abs() - y.abs()).abs() < 10.0 => "same".into(),
+                (Some(x), Some(y)) => format!("you {:.0} uu {} off it", (x.abs() - y.abs()).abs(), if x.abs() > y.abs() { "further" } else { "less far" }),
+                _ => "-".into(),
+            },
+        });
+        rows.push(Row {
+            phase: "boost pads picked up",
+            you: self.you.pads.to_string(),
+            ghost: self.ghost.pads.to_string(),
+            diff: tick_diff_n(self.you.pads.into(), self.ghost.pads.into()),
         });
         let (ka, kb) = (a.contact, b.contact);
         rows.push(Row {
@@ -485,5 +541,8 @@ mod tests {
         // Ahead of you on the way in.
         let mid = c.you.frame_of(c.you.metrics.landing.as_ref().unwrap().tick) as f64;
         assert!(c.gap(mid).along_uu > 0.0 && c.before_touch(mid));
+        // A left flip from the centre spawn (blue's left is +x) drifts left.
+        let k = mid as usize;
+        assert!(c.you.off_line[k] > 0.0 && a.frames[k].car.pos[0] > 0.0, "{}", c.you.off_line[k]);
     }
 }
