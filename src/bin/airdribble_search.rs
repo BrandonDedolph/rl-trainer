@@ -32,6 +32,17 @@ const BALL_R: f32 = 91.25;
 const GOAL_HALF_W: f32 = 892.755;
 const GOAL_H: f32 = 642.775;
 const GOAL_Y: f32 = 5120.0;
+/// A dribble touch or a reset counts with the ball above this (uu).
+const AIR_Z: f32 = 300.0;
+/// The pop: the ball this high after the first touch; from then on it must
+/// not touch the world.
+const POP_Z: f32 = 200.0;
+/// A reset counts with the ball above this (a real air dribble, not a
+/// skim over the floor).
+const RESET_Z: f32 = 450.0;
+/// The same from the ground (the dribble from a pop is lower).
+const AIR_Z_GROUND: f32 = 250.0;
+const RESET_Z_GROUND: f32 = 350.0;
 
 // ------------------------------------------------------------------ simulation
 
@@ -284,14 +295,14 @@ impl Variant {
             // From a pop on the ground: dribble, reset, dodge, goal.
             "airdribble_reset_ground_goal" => {
                 v.ground = true;
-                v.touches = 3;
+                v.touches = 2;
                 v.reset = ResetGoal::Wheels(3);
                 v.goal = true;
                 v.max_ticks = 540;
             }
             "airdribble_reset_ground_4w" => {
                 v.ground = true;
-                v.touches = 3;
+                v.touches = 2;
                 v.reset = ResetGoal::Wheels(4);
                 v.goal = false;
             }
@@ -372,7 +383,8 @@ fn evaluate(v: &Variant, c: &Cand, run: &Run) -> Outcome {
     }
     let first_touch = o.touches.first().copied();
     let resets = reset_ticks(run);
-    o.reset = resets.iter().copied().find(|r| *r < use_tick);
+    // A reset in the air: the ball well off the floor.
+    o.reset = resets.iter().copied().find(|r| *r < use_tick && ticks[*r].ball0.pos.z > if v.ground { RESET_Z_GROUND } else { RESET_Z });
     o.max_wheels = ticks.iter().take(use_tick).map(|t| t.wheels_on_ball()).max().unwrap_or(0);
     let reset_end = o.reset.unwrap_or(use_tick);
     o.max_wheels_before_reset = ticks.iter().take(reset_end + 1).map(|t| t.wheels_on_ball()).max().unwrap_or(0);
@@ -388,15 +400,20 @@ fn evaluate(v: &Variant, c: &Cand, run: &Run) -> Outcome {
     // World contact after the first touch (only matters for the goal).
     // From the pop: the first tick after the first touch with the ball off
     // the floor (a ball rolled up the nose touches both for a while).
+    // No pop (the ball never gets 200 uu up) counts as contact at the touch.
     if let Some(f) = first_touch {
-        let pop = (f..ticks.len()).find(|&i| ticks[i].ball1.pos.z > BALL_R + 15.0).unwrap_or(f);
-        o.world_contact = ticks.iter().enumerate().skip(pop).find(|(_, t)| t.ball_world()).map(|(i, _)| i);
+        match (f..ticks.len()).find(|&i| ticks[i].ball1.pos.z > POP_Z) {
+            Some(pop) => {
+                o.world_contact = ticks.iter().enumerate().skip(pop).find(|(_, t)| t.ball_world()).map(|(i, _)| i)
+            }
+            None => o.world_contact = Some(f),
+        }
     }
     // The car must stay off the world after leaving the ground, too: a
     // ground touch would reset the flip without the ball.
     let end = use_tick.min(ticks.len());
     let takeoff = (first_touch.unwrap_or(0)..end).find(|&i| !ticks[i].car1.wheels_have_world_contact && !ticks[i].car1.is_on_ground);
-    let car_landed = takeoff.and_then(|k| (k + 1..end).find(|&i| ticks[i].car1.wheels_have_world_contact));
+    let car_landed = takeoff.and_then(|k| (k + 1..end).find(|&i| ticks[i].car1.wheels_have_world_contact || ticks[i].car1.world_contact.has_contact));
     if use_tick < ticks.len() {
         let t = &ticks[use_tick];
         o.use_flip = t.car1.has_flipped && !t.car0.has_flipped;
@@ -421,8 +438,19 @@ fn evaluate(v: &Variant, c: &Cand, run: &Run) -> Outcome {
 
     // ---- score
     let mut s = 0.0;
-    let n_t = o.touches.iter().filter(|t| **t < reset_end).count();
+    // Dribble touches: in the air (ball above AIR_Z, car off the world).
+    let n_t = o
+        .touches
+        .iter()
+        .filter(|t| **t < reset_end && ticks[**t].ball0.pos.z > if v.ground { AIR_Z_GROUND } else { AIR_Z } && !ticks[**t].car0.wheels_have_world_contact)
+        .count();
     s += 100.0 * n_t.min(v.touches + 1) as f32;
+    // A goal before the reset flip's touch (the dribble carried it in) is
+    // a miss: in game the ball explodes there.
+    if o.goal.is_some_and(|g| o.use_hit.is_none_or(|h| g <= h)) {
+        s -= 1500.0;
+        o.goal = None;
+    }
     o.ok_touches = n_t >= v.touches;
     // Keep the ball near the car through the dribble: ticks before the reset
     // (or the use) with the ball within 260 uu.
@@ -433,12 +461,14 @@ fn evaluate(v: &Variant, c: &Cand, run: &Run) -> Outcome {
         .filter(|t| norm(sub(arr(t.ball1.pos), arr(t.car1.pos))) < 260.0)
         .count();
     s += 0.5 * near.min(240) as f32;
-    if car_landed.is_some() && v.ground {
+    if car_landed.is_some() {
         s -= 300.0;
+        o.ok_touches = false;
     }
-    // The ball off the floor from the pop to the reset (ground variants).
-    if v.ground && o.world_contact.is_some_and(|w| w < reset_end) {
+    // The ball off the world from the pop (or the start) to the use.
+    if o.world_contact.is_some_and(|w| w < use_tick) {
         s -= 300.0;
+        o.ok_touches = false;
     }
     if !o.ok_touches {
         o.score = s;
@@ -496,6 +526,12 @@ fn evaluate(v: &Variant, c: &Cand, run: &Run) -> Outcome {
             }
             // Quick: the reset on the first or second tick of wheel contact.
             s -= 40.0 * o.reset_lead.saturating_sub(1) as f32;
+            // Short wheel contact: in game the wheels push the ball (about
+            // 1.4 uu/s per wheel per tick, RocketSim 0), so a long contact
+            // after the reset plays differently there.
+            let r0 = o.reset.unwrap();
+            let held = (r0..use_tick.min(ticks.len())).filter(|&i| ticks[i].wheels_on_ball() > 0).count();
+            s -= 3.0 * held.saturating_sub(8) as f32;
             // Out of the dribble: the reset within 0.75 s of the last touch.
             let r = o.reset.unwrap();
             let gap = o.touches.iter().filter(|t| **t < r).max().map_or(r, |t| r - t);
@@ -514,7 +550,9 @@ fn evaluate(v: &Variant, c: &Cand, run: &Run) -> Outcome {
         UseKind::DoubleJump => o.use_dj,
         UseKind::None => true,
     };
-    if !used {
+    // The flip must be the ball's: no landing between the reset and the use.
+    let landed = (r + 1..use_tick.min(ticks.len())).any(|i| ticks[i].car1.wheels_have_world_contact);
+    if !used || landed {
         o.score = s;
         return o;
     }
@@ -574,10 +612,11 @@ fn evaluate(v: &Variant, c: &Cand, run: &Run) -> Outcome {
 
 /// The fixed start for the mid-air variants: the car pitched 50° up, flying
 /// toward +y at 500 uu/s along its nose, the ball on its nose (as
-/// dribble_air_nose), no flip left.
+/// dribble_air_nose but 400 uu higher, so a reset above RESET_Z fits), no
+/// flip left.
 fn air_start(c: &mut Cand) {
-    c.car = ScriptBody { pos: [0.0, -1500.0, 500.0], rot: [50.0, 90.0, 0.0], vel: [0.0, 321.39, 383.02], angvel: [0.0; 3] };
-    c.ball = ScriptBody { pos: [0.0, -1409.27, 640.41], rot: [0.0; 3], vel: [0.0, 321.39, 383.02], angvel: [0.0; 3] };
+    c.car = ScriptBody { pos: [0.0, -1500.0, 900.0], rot: [50.0, 90.0, 0.0], vel: [0.0, 321.39, 383.02], angvel: [0.0; 3] };
+    c.ball = ScriptBody { pos: [0.0, -1409.27, 1040.41], rot: [0.0; 3], vel: [0.0, 321.39, 383.02], angvel: [0.0; 3] };
     c.flags_jumped = true;
 }
 
@@ -1091,6 +1130,14 @@ fn report(v: &Variant, c: &Cand, n_start: usize) {
     if !same {
         println!("note: the reused-arena run differs from the exact one");
     }
+    // The written script must play the same run.
+    let parsed = parse_script(&script_text(v, c)).unwrap();
+    let back = play(&prepare(&parsed[0], Settings::default()), &parsed[0], &Perturb::default());
+    if back.ticks.len() != run.ticks.len()
+        || back.ticks.iter().zip(&run.ticks).any(|(a, b)| arr(a.car1.pos) != arr(b.car1.pos) || arr(a.ball1.pos) != arr(b.ball1.pos))
+    {
+        println!("WARNING: the script as written plays a different run");
+    }
     println!("{}", script_text(v, c));
     println!("nominal: {}", describe(v, c, &o, &run));
     let rb = robustness(v, c, &mut sim, n_start, 12345);
@@ -1122,6 +1169,58 @@ fn report(v: &Variant, c: &Cand, n_start: usize) {
         sens.push(phase);
     }
     println!("timing perturbations in order (boundary k -1, +1, ...): {}", sens.join(" "));
+    // The start, one quantity at a time: the furthest phase each run
+    // reaches (t touches, r reset, u use, g goal / all).
+    let mut r = Rng(99);
+    for (name, k) in [("car pos", 0), ("car vel", 1), ("ball pos", 2), ("ball vel", 3)] {
+        let mut marks = String::new();
+        for _ in 0..12 {
+            let mut p = Perturb::default();
+            let d = [0, 1, 2].map(|_| r.range(-1.0, 1.0));
+            match k {
+                0 => p.car_pos = d,
+                1 => p.car_vel = d,
+                2 => p.ball_pos = d,
+                _ => p.ball_vel = d,
+            }
+            let o = evaluate(v, c, &sim.run(v, c, &p));
+            marks.push(if !o.ok_touches {
+                '-'
+            } else if !o.ok_reset {
+                't'
+            } else if !o.ok_use {
+                'r'
+            } else if v.goal && !o.ok_goal {
+                'u'
+            } else {
+                'g'
+            });
+        }
+        println!("start {name} ±1 only (12 runs; furthest phase - none, t touches, r reset, u use, g all): {marks}");
+    }
+    // The same at 0.1 uu, 0.1 uu/s.
+    let mut marks = String::new();
+    for _ in 0..12 {
+        let mut p = Perturb::default();
+        let d = |r: &mut Rng| [0, 1, 2].map(|_| r.range(-0.1, 0.1));
+        p.car_pos = d(&mut r);
+        p.car_vel = d(&mut r);
+        p.ball_pos = d(&mut r);
+        p.ball_vel = d(&mut r);
+        let o = evaluate(v, c, &sim.run(v, c, &p));
+        marks.push(if !o.ok_touches {
+            '-'
+        } else if !o.ok_reset {
+            't'
+        } else if !o.ok_use {
+            'r'
+        } else if v.goal && !o.ok_goal {
+            'u'
+        } else {
+            'g'
+        });
+    }
+    println!("start all ±0.1 (12 runs): {marks}");
     let _ = dot;
 }
 
@@ -1138,7 +1237,7 @@ fn par(x: &[f32], i: usize) -> f32 {
         (250.0, 1200.0), // 0 ball ahead of the car (ground)
         (-700.0, 0.0),   // 1 ball rolling toward the car (uu/s)
         (-2500.0, 1500.0), // 2 car y
-        (0.0, 1.0),      // 3 boost while driving (> 0.5)
+        (0.0, 1.0),      // 3 drive: throttle 0.3..1 below 0.8, throttle 1 and boost above
         (150.0, 700.0),  // 4 jump when the ball is this close
         (2.0, 24.0),     // 5 jump held (ticks)
         (-0.5, 1.0),     // 6 pitch during the jump
@@ -1309,18 +1408,18 @@ fn controller_cand(v: &Variant, x: &[f32], g: Gains, sim: &mut Sim) -> Option<Ca
         let decide = i % period == 1 || period == 1;
         match phase {
             Phase::Drive => {
-                seg.throttle = 1.0;
-                seg.boost = par(x, 3) > 0.5;
+                seg.throttle = (((0.3 + par(x, 3)) * 20.0).round() / 20.0).min(1.0);
+                seg.boost = par(x, 3) > 0.8;
                 if dist < par(x, 4) {
                     phase = Phase::Jump(0);
                 }
                 return Some(seg);
             }
             Phase::Jump(n) => {
-                seg.throttle = 1.0;
+                seg.throttle = (((0.3 + par(x, 3)) * 20.0).round() / 20.0).min(1.0);
                 seg.jump = (n as f32) < par(x, 5).round();
                 seg.pitch = (par(x, 6) * 10.0).round() / 10.0;
-                seg.boost = par(x, 3) > 0.5;
+                seg.boost = par(x, 3) > 0.8;
                 let total = par(x, 5).round() as u32 + par(x, 7).round() as u32;
                 phase = if n + 1 >= total { Phase::Air } else { Phase::Jump(n + 1) };
                 if !seg.jump && n + 1 < total {

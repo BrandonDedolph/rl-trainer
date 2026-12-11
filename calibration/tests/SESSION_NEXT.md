@@ -31,7 +31,7 @@ priority order.
 ## Batch 0: check the new plugin features (about 1 min)
 
 ```sh
-calibration/rcon.py --wait "rlcal_run boost_min_time_tap boostpad_small_dx0 flipreset_control flipwindow_hold_173 ceiling_rest_throttle reset_4w_1000 carcar_bump_1000"
+calibration/rcon.py --wait "rlcal_run boost_min_time_tap boostpad_small_dx0 flipreset_control flipwindow_hold_173 ceiling_rest_throttle reset_4w_1000 post_inside120_2000 post_edge_2000 carcar_bump_1000"
 ```
 
 Then check in the run folder (and physcmp's output for it):
@@ -44,6 +44,8 @@ Then check in the run folder (and physcmp's output for it):
 | `flipwindow_hold_173` | `seg Nt` | `jump` is 1 on exactly 24 rows, then the dodge press is on the row 173 after the first jump row. `has_flip`, `jump_active`, `jump_t`, `jump_idle_t`, `dodge_active`, `dodge_t` hold plausible values (not all nan or 0); note what `jump_idle_t` counts. |
 | `ceiling_rest_throttle` | ceiling placement | the car starts with `wheels` 4 (ceiling contact) and falls off later. |
 | `reset_4w_1000` | `wball_n`, `wball_mask`, `wworld_mask` (wheel contact with the ball) | the ball passes across the upside-down car's wheels around tick 21-43 after go: `wball_n` goes 2, (4), 2 there, with `w<i>_contact` 1 on the same wheels and `wworld_mask` 0 (nothing touches the world). Which bits light first says the game's wheel order (back pair first; PATCHES.md expects 0 FL, 1 FR, 2 BL, 3 BR). If `wball_n` stays 0 while `w<i>_contact` is 1, the contact's `Actor` isn't the ball's address (maybe its collision component): the w*_contact columns still tell, since the car is in the air. |
+| `post_inside120_2000` | `goal_n` (`Ball_TA.OnHitGoal`) | the ball goes in off nothing (RocketSim: in the goal on tick 49): `goal_n` is 1 on one row around row 50 after go and 0 everywhere else. If it stays 0 the hook name is wrong; the goal still shows in the ball's y (past 5124 + 91), which batch 6 can use instead. |
+| `post_edge_2000` | `bworld_n`, `bworld_nx/ny/nz` (`Ball_TA.EventHitWorld`) | the ball hits the post (RocketSim: tick 38): `bworld_n` > 0 on that row with a normal pointing out of the post (mostly −y, some −x), and on no row before it. If it never fires, the hook name is wrong: batch 6 then reads ball-world contact from the ball's velocity jumps (as rlcal_sim does). |
 | `carcar_bump_1000` | `car2` | a bot spawns (once, takes a few seconds), sits still at (0, −1000) during the settle, `c2_valid` is 1, `bump_n` > 0 around the hit, and the bot is gone after the run. The phys.csv header's `# car2 ... team=` says which team it joined (`carcar_demo` only demolishes across teams). If the bot drives on its own while running, its `SetVehicleInput` override isn't taking: the c2_* input columns then don't describe what it did. If `SpawnBot` fails the run stops with `error: no second car`; skip batch 3. |
 
 Fix whatever fails before batch 2 (only the affected group needs to wait).
