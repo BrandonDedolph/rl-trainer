@@ -21,8 +21,10 @@ of the dodge is kept; only the spin is stopped.
 
 Evidence: `flipcancel_front_1/_2/_4/_8`, `flipcancel_back_4`,
 `diagcancel_fr_2/_6`, `diagcancel_fl_roll`, `speedflip_opt_center_left`
-(runs 20261210-172410, -173425); patch #44 on the unmerged branch (see
-[physics.md, Flip cancel](physics.md#flip-cancel)).
+(runs 20261210-172410, -173425); in RocketSim since
+[PATCHES #44](../../vendor/PATCHES.md#44-flip-cancel-none-for-the-dodges-first-5-ticks-by-the-unscaled-stick)
+(see [physics.md, Flip cancel](physics.md#flip-cancel)). Evidence log:
+[findings/dodge-timing.md](findings/dodge-timing.md#flip-cancel).
 
 ## What the recordings show
 
@@ -54,10 +56,24 @@ once the pitch lock ends (0.95 s after the press), or the ground.
 | Stick back D+1…D+4 | ignored | 8–33 ms | ✅ |
 | Cancel lasts | until you release, up to the end of the flip (0.65 s) | | ✅ `flipcancel_front_80` vs `_16`, `_32` |
 
-Forgiving vs optimal: anything from D+1 to D+5 produces the same flip in
-the game. That makes the cancel far more forgiving than RocketSim had
-suggested. The user cancels 8 ticks after D (p10–p90 6–10) in their
-speedflips ([speedflip.md](speedflip.md)).
+Forgiving vs optimal: for the pitch, a stick back anywhere from D+1 to D+5
+gives the same cancel, acting on D+5. ✅ That makes the cancel far more
+forgiving than stock RocketSim suggested. Two things still depend on the
+exact tick:
+
+- **Not on D.** The press tick's stick is the dodge direction; stick back
+  there makes a back dodge. ✅
+- **The sideways part of the stick** acts as yaw air control during the
+  lag, so in a diagonal dodge (speedflip) *when* you pull back still moves
+  the result slightly. 🧪 For the coached speedflips, pulling back on
+  D+1…D+3 costs about 1 ms or less; some "fastest" flips are tuned to D+1
+  and lose 28 ms or fail one tick later
+  ([findings/speedflip-optimum.md](findings/speedflip-optimum.md#what-the-cancel-lag-changes)).
+
+So aim at about D+3: an early or late slip of 2 ticks stays inside D+1…D+5.
+Every tick past D+5 lets the flip pitch on for one more tick. The user
+cancels 8 ticks after D (p10–p90 6–10) in free play and 8–9 ticks on real
+kickoffs, 3–4 ticks later than needed ([speedflip.md](speedflip.md)).
 
 ## Common mistakes
 
@@ -72,14 +88,17 @@ speedflips ([speedflip.md](speedflip.md)).
 
 - ✅ The lag, the pitch-only rule, the per-tick (not latched) reading and
   the raw-stick strength.
-- Open: whether the lag counts ticks or time (it was only measured at
-  120 Hz, which is all the game runs at). Patch #44 has to be merged and
-  the speedflip search re-run ([open-questions.md](open-questions.md#speedflip)).
+- 🧪 The cost per tick of a late cancel on a speedflip, and how the
+  sideways stick during the lag matters (RocketSim sweeps only).
+- Not open: whether the lag counts ticks or time. The game's physics only
+  runs at 120 Hz, and the lag is 5/120 s on the flip timer, so the two are
+  the same thing.
 
 ## Tests
 
 `flipcancel_front_1/2/4/8/16/32/80`, `flipcancel_front_half`,
 `flipcancel_back_4`, `flipcancel_side_pitch`, `diagcancel_fr_2/6/12`,
 `diagcancel_fl_roll` in [`tests.rlcal`](../../calibration/tests/tests.rlcal);
-regression tests `flip_cancel_waits_five_ticks`,
-`flip_cancel_reads_unscaled_stick` (on the #44 branch).
+regression tests `flip_cancel_waits_five_ticks`
+([`tests/rocketsim_patches.rs`](../../tests/rocketsim_patches.rs)),
+`flip_cancel_reads_unscaled_stick` (`src/input/mod.rs`).
