@@ -6,6 +6,10 @@
 
 RS_NS_START
 
+// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #44): a flip cancel acts from
+// the 5th tick after the dodge press (measured at 120 Hz).
+constexpr float RLCAL_FLIP_CANCEL_DELAY = 5 / 120.f;
+
 // Update our internal state from bullet and return it
 CarState Car::GetState() {
 	_internalState.pos = _rigidBody.getWorldTransform().m_origin * BT_TO_UU;
@@ -128,11 +132,13 @@ void Car::_PreTickUpdate(GameMode gameMode, float tickTime, const MutatorConfig&
 	// Update wheelsWithContact
 	int numWheelsInContact = 0;
 	int numWheelsOnBall = 0; // RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #53, #55)
+	_newWheelOnBall = false; // RLCAL PATCH (#58)
 	for (int i = 0; i < _bulletVehicle.m_wheelInfo.size(); i++) {
 		bool inContact = _bulletVehicle.m_wheelInfo[i].m_raycastInfo.m_isInContact;
 		_internalState.wheelsWithContact[i] = inContact;
 		numWheelsInContact += inContact;
 		bool onBall = inContact && btVehicleRL::isBallContact(_bulletVehicle.m_wheelInfo[i]);
+		_newWheelOnBall |= onBall && !_internalState.wheelsOnBall[i]; // RLCAL PATCH (#58)
 		_internalState.wheelsOnBall[i] = onBall;
 		numWheelsOnBall += onBall;
 	}
@@ -564,7 +570,10 @@ void Car::_UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int 
 	bool stickyGate = _prevWheelsHaveWorldContact;
 	_prevWheelsHaveWorldContact = wheelsHaveWorldContact;
 	if (stickyGate) {
-		btVector3 upwardsDir = _bulletVehicle.getUpwardsDirFromWheelContacts();
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #57): the sticky force's
+		// normal comes from the wheels on the world; a wheel on the ball adds
+		// nothing (was: every touching wheel).
+		btVector3 upwardsDir = _bulletVehicle.getUpwardsDirFromWheelContacts(true);
 
 		bool fullStick = (realThrottle != 0) || (absForwardSpeed_UU > STOPPING_FORWARD_VEL);
 
@@ -627,15 +636,17 @@ void Car::_UpdateBoost(float tickTime, const MutatorConfig& mutatorConfig, float
 
 void Car::_UpdateJump(float tickTime, const MutatorConfig& mutatorConfig, bool jumpPressed) {
 	using namespace RLConst;
-	if (_internalState.isOnGround && !_internalState.isJumping) {
-		if (_internalState.hasJumped && _internalState.jumpTime < JUMP_MIN_TIME + JUMP_RESET_TIME_PAD) {
-			// Don't reset the jump just yet, we might still be leaving the ground
-			// This fixes the bug where jump is reset before we actually leave the ground after a minimum-time jump
-			// TODO: RL does something similar to this time-pad, but not exactly the same
-		} else {
-			_internalState.hasJumped = false;
-			_internalState.jumpTime = 0;
-		}
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #46): Rocket League decides
+	// a jump press (ground jump, or a dodge/double jump in the air) on the
+	// previous tick's wheel contact, and clears the jump only when the car lands
+	// (3+ wheels this tick, fewer last tick): a car still on the ground (or the
+	// wall) after a jump can't jump again until it has left and landed. Was:
+	// this tick's contact, and the jump cleared on the ground 0.05 s after it
+	// started (JUMP_RESET_TIME_PAD).
+	bool groundPrev = _prevNumWheelsInContact >= 3;
+	if (_internalState.isOnGround && !groundPrev && !_internalState.isJumping) {
+		_internalState.hasJumped = false;
+		_internalState.jumpTime = 0;
 	}
 
 	if (_internalState.isJumping) {
@@ -646,7 +657,7 @@ void Car::_UpdateJump(float tickTime, const MutatorConfig& mutatorConfig, bool j
 			// We can't keep jumping any longer
 			_internalState.isJumping = false;
 		}
-	} else if (_internalState.isOnGround && jumpPressed) {
+	} else if (groundPrev && jumpPressed && !_internalState.hasJumped) { // RLCAL PATCH (#46)
 		// Start jumping
 		_internalState.isJumping = true;
 		_internalState.jumpTime = 0;
@@ -690,8 +701,15 @@ void Car::_UpdateAirTorque(float tickTime, const MutatorConfig& mutatorConfig, b
 
 		if (!_internalState.flipRelTorque.IsZero()) {
 			// Flip cancel check
+			// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #44): Rocket League
+			// ignores a cancel for the dodge's first 5 ticks (the press tick and
+			// the 4 after it get the full pitch torque whatever the stick says),
+			// then reads the stick each tick. Only the pitch part is cancelled.
+			// Was: from the press tick. flipTime is the time before this tick (0
+			// on the press tick); half a tick of margin for the float sum.
+			bool cancelAllowed = _internalState.flipTime + tickTime * 0.5f >= RLCAL_FLIP_CANCEL_DELAY;
 			float pitchScale = 1;
-			if (relDodgeTorque.y() != 0 && controls.pitch != 0) {
+			if (relDodgeTorque.y() != 0 && controls.pitch != 0 && cancelAllowed) {
 				if (RS_SGN(relDodgeTorque.y()) == RS_SGN(controls.pitch)) {
 
 #ifndef RS_MAX_SPEED
@@ -777,22 +795,29 @@ void Car::_UpdateDoubleJumpOrFlip(float tickTime, const MutatorConfig& mutatorCo
 
 	float tickTimeScale = tickTime / (1 / 120.f);
 
-	if (_internalState.isOnGround) {
-		_internalState.hasDoubleJumped = false;
-		_internalState.hasFlipped = false;
-		_internalState.airTime = 0;
-		_internalState.airTimeSinceJump = 0;
-		_internalState.flipTime = 0;
-	} else {
-		_internalState.airTime += tickTime;
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #45): the flip window is
+	// checked against the time since the jump as of the start of this tick, as
+	// in Rocket League (a dodge 174 ticks after a full jump's press, or 153
+	// after a minimum jump's, still flips). Was: after this tick's increment,
+	// one tick shorter. A car still jumping last tick has 0 either way.
+	bool inFlipWindow = !(_internalState.hasJumped && !_internalState.isJumping) ||
+		_internalState.airTimeSinceJump < DOUBLEJUMP_MAX_DELAY;
 
+	if (!_internalState.isOnGround) {
+		_internalState.airTime += tickTime;
 		if (_internalState.hasJumped && !_internalState.isJumping) {
 			_internalState.airTimeSinceJump += tickTime;
 		} else {
 			_internalState.airTimeSinceJump = 0;
 		}
+	}
 
-		if (jumpPressed && _internalState.airTimeSinceJump < DOUBLEJUMP_MAX_DELAY) {
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #46): a press is a dodge or
+	// double jump if the car was off the ground last tick (Rocket League's
+	// decision; this tick's contact still drives the timers above and the
+	// landing reset below, which now runs after the press). Was: this tick's.
+	if (_prevNumWheelsInContact < 3) {
+		if (jumpPressed && inFlipWindow) {
 			float inputMagnitude = abs(controls.yaw) + abs(controls.pitch) + abs(controls.roll);
 			bool isFlipInput = inputMagnitude >= config.dodgeDeadzone;
 
@@ -872,6 +897,14 @@ void Car::_UpdateDoubleJumpOrFlip(float tickTime, const MutatorConfig& mutatorCo
 		}
 	}
 
+	if (_internalState.isOnGround) {
+		_internalState.hasDoubleJumped = false;
+		_internalState.hasFlipped = false;
+		_internalState.airTime = 0;
+		_internalState.airTimeSinceJump = 0;
+		_internalState.flipTime = 0;
+	}
+
 	// RLCAL PATCH (#3): flip time and Z damping moved to _UpdateFlipTime.
 }
 
@@ -939,7 +972,9 @@ void Car::_UpdateAutoRoll(float tickTime, const MutatorConfig& mutatorConfig, in
 
 	btVector3 groundUpDir;
 	if (numWheelsInContact > 0) {
-		groundUpDir = _bulletVehicle.getUpwardsDirFromWheelContacts();
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #57): the normal from the
+		// wheels on the world only (numWheelsInContact counts those, #53).
+		groundUpDir = _bulletVehicle.getUpwardsDirFromWheelContacts(true);
 	} else {
 		groundUpDir = _internalState.worldContact.contactNormal;
 	}

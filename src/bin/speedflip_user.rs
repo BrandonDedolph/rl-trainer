@@ -66,6 +66,11 @@ struct CaseResult {
     fast_t: f32,
     classic: SpeedflipParams,
     classic_t: f32,
+    /// The pinned fastest and coached flips to the other side.
+    other_fast: SpeedflipParams,
+    other_fast_t: f32,
+    other_opt: SpeedflipParams,
+    other_opt_t: f32,
 }
 
 fn main() {
@@ -248,7 +253,10 @@ fn main() {
                     let classic_ok = |p: &SpeedflipParams| p.roll_start >= 1 && p.dodge_angle_deg >= 0.0;
                     let cstart = SpeedflipParams { jump_tick: pre.jump_tick, steer: pre.steer, steer_ticks: pre.steer_ticks, ..starting_point(c.side) };
                     let (classic, classic_t) = optimize(&arena, car, cstart, map, cfg, 6, &dims(), &classic_ok);
-                    CaseResult { pre, median_script, attempts, opt, opt_t, fast, fast_t, classic, classic_t }
+                    let (other_opt, other_fast) = (coached(c.spawn, c.side.other()), ideal(c.spawn, c.side.other()));
+                    let other_opt_t = evaluate(&arena, car, &other_opt, map, cfg);
+                    let other_fast_t = evaluate(&arena, car, &other_fast, map, cfg);
+                    CaseResult { pre, median_script, attempts, opt, opt_t, fast, fast_t, classic, classic_t, other_fast, other_fast_t, other_opt, other_opt_t }
                 })
             })
             .collect();
@@ -287,6 +295,9 @@ fn main() {
         println!("  fastest (pinned): {:.1}, {}", ms(r.fast_t), rob(&r.fast));
         println!("  coached (pinned): {:.1}, {}", ms(r.opt_t), rob(&r.opt));
         println!("  classic-style optimum (stick toward flip, roll after dodge): {:.1}  {}", ms(r.classic_t), r.classic.code());
+        let o = c.side.other().name();
+        println!("  fastest {o} flip (pinned): {:.1}, {}", ms(r.other_fast_t), rob(&r.other_fast));
+        println!("  coached {o} flip (pinned): {:.1}, {}", ms(r.other_opt_t), rob(&r.other_opt));
     }
 
     // ------------------------------------------------- per-part sensitivity

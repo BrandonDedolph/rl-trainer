@@ -1161,6 +1161,113 @@ ball, the sticky force and the auto-roll were on, and nothing counted as a
 touch. In the game the slow passes are thrown off at 2 wheels and never
 reset; stock RocketSim reset all of them.
 
+## #47 Boost pad pickup as measured in game
+
+**Files:** `RocketSim/src/RLConst.h` (`BoostPads`), `RocketSim/src/Sim/BoostPad/BoostPad.cpp`
+(`_CheckCollide`, `_PreTickUpdate`). Uses #30's `Car::_tickStartPos`.
+
+**Change:**
+
+- The pad is taken when the car's origin is inside a vertical cylinder
+  around the pad: radius **175.6** (small; was 144) / **207.8** (big; was
+  208) in 2D, and |dz| < **96.15** (was 95) from the pad's z.
+- The point tested is the car's position **halfway through the tick**,
+  `lerp(tick start, tick end, 0.5)` (`PICKUP_TICK_FRACTION`), not the end
+  of the tick.
+- The same cylinder for every car. Stock RocketSim tested an AABB box (pad
+  z to z + 64, ±120 / ±160) against the car's AABB when the car had touched
+  the pad on the previous tick; that box is above a car on the floor, so a
+  parked car's "touch" flickered every tick.
+- A pad's cooldown ends on the exact tick: under 1% of a tick left counts as
+  0 (1200 float subtractions of 1/120 left ~1e-5 s of a big pad's 10 s, and
+  it came back on tick 1201).
+- Pad positions from the game's `OnPickUp` locations: (±1788, ±2302), not
+  ±2300 (the −y pair recorded, +y by symmetry); big pads at z 72, not 73
+  ((3584, 0) recorded, the rest by symmetry).
+
+physcmp (not RocketSim): pads the game took before the first compared row
+start on cooldown in the sim (one taken during the go tick is on the next
+row's pad columns; one under the car when RLCal resets the pads at go shows
+as go-row boost above the test's start amount). Before, the sim took them a
+second time (`boostpad_big_respawn` at tick 303, `boostpad_height_158/163`).
+
+**Evidence** (RLCal, 2026-12-10; runs 20261210-172410 `boostpad_*`,
+-172223 `boostpad_small_dx0`, -172247 / -173316 / -173351 the kickoff tests;
+full write-up in `docs/mechanics/findings/boost-pads.md`):
+
+- The game tests the car actor's **Location**, which RL interpolates one
+  tick behind the rigid body for drawing: on a frame drawn during tick k the
+  frame log's `car_x/y/z` lies between phys.csv rows k and k+1. Fitting a
+  cylinder on those per-frame positions (every frame before a pickup
+  outside, a frame of the pickup tick inside, pads never taken never inside;
+  frames with a full tank skipped) fits all 90 small-pad and 12 big-pad
+  constraints: small radius 174.72–176.00, big 206.70–208.00, height
+  95.92–96.38.
+- No cylinder fits the rigid body at the end of the tick (stock's point):
+  `boostpad_height_168` is not taken at (157.4 uu past the pad, 96.36 above)
+  but taken at (174.07, 95.80) one tick later; nor at the start of the tick:
+  `boostpad_small_fast` is taken at 189.2 uu, `boostpad_small_dx0` isn't at
+  186.0. The origin, not the hitbox: head on the nose is 92–103 uu from the
+  pad at the pickup, side on (`dx160`) the hitbox's side is 118 uu away.
+- The frame clock moves the game's pickup by up to a tick: the same
+  kickoff (`speedflip_opt_offcenter_right_left`) took (0, −2816) 113, 111 and
+  112 ticks after go in three runs. With no frames, RocketSim tests a fixed
+  point of the tick. Over the 44 pickups (one step, sizes inside the ranges
+  above): fraction 0.0 (start): 3 missed/extra; 0.4: 1; **0.5: 0 missed,
+  29 on the tick, 15 one off**; 0.6 and later: 15+ one tick early; 1.0
+  (end): 28 early. 175.6 / 207.8 are the radii inside the ranges that miss
+  nothing at 0.5 (207.4 misses `boostpad_big_dx195`).
+- Respawn ✅ 4 s / 10 s ±1 tick (the game's timer lands on a frame): small
+  480 ticks (`boostpad_small_respawn`), big 1199 (`boostpad_big_respawn`).
+
+**Results.** physcmp one step, pickup ticks against the game over every
+boost-tracked recording (44 pickups):
+
+| | on the game's tick | 1 tick off | 2–6 off | missed or extra |
+|---|---|---|---|---|
+| main | 3 | 6 | 19 | 20 |
+| #47 | 28 | 16 | 0 | 0 |
+
+| test (run 172410) | game | main | #47 |
+|---|---|---|---|
+| `boostpad_small_dx0` / `_dx100` | 266 / 269 | 268 / 272 | 266 / 269 |
+| `boostpad_small_dx130` / `_dx140` | 272 / 274 | 276 / 280 | 271 / 273 |
+| `boostpad_small_dx148` / `_dx160` | 275 / 276 | missed | 275 / 276 |
+| `boostpad_small_fast` | 234 | 236 | 235 |
+| `boostpad_big_dx150` / `_dx205` | 252 / 263 | 251 / 262 | 252 / 263 |
+| `boostpad_big_dx0` / `_dx195` / `_fast`, `_dx215` / `_dx230` (none) | 245 / 259 / 266 | same | same |
+| `boostpad_height_158` / `_163` (taken in the go tick) | before row 1 | again at 184 / 183 | not again |
+| `boostpad_height_168` | 202 | missed | 202 |
+| `boostpad_height_175` | none | none | none |
+| `boostpad_full_skip` | 393 | 398 | 393 |
+| `boostpad_small_respawn` (open loop) | 663 | 184, 664 | 662 |
+| `boostpad_big_respawn` (open loop) | 1381 | 303 | 1381 |
+| `speedflip_user_median` (×3 runs) | 412 / 414 / 412 | +4 | 0 |
+| `speedflip_opt_offcenter_*` (×3 runs, 2 pads) | | both pads missed | 0 or ±1 |
+
+`rlcal_kickoff` touch ticks (steps from go; game 260 for both off-centre
+tests): on main 257 → 257 (main lacks #44's cancel lag, so its car is fast
+and early anyway); on the #44–#46 branch (worktree-agent-a6260fd781d89a43f)
+**274 → 260**, approach 271.9 → 258.5 (game 258.6), and open-loop end
+position 190.0 → 11.0 uu (`_left_right`) and 177.7 → 36.2 (`_right_left`);
+the other four kickoff tests unchanged.
+
+Whole suite, against main a42aae0 (with #50–#56): physscore's line is
+unchanged on every run (car suite 20261209-204625 and all thirteen 2026-12-10
+runs), and physscore --compare finds 0 tests worse on every run; only the
+boostpad and speedflip tests' boost lines change. (On the older main 21c7cc0
+it flagged `speedflip_opt_offcenter_right_left` 330.9 → 331.0 uu end
+position: open-loop noise in a run already 330 uu off without #44.)
+
+`tests/rocketsim_patches.rs`: `small_pad_pickup_radius` (`dx160`, taken on
+the game's tick; stock never), `pad_pickup_height_mid_tick` (`height_168`),
+`big_pad_pickup_edge` (`dx205` on the game's tick, stock a tick early;
+`dx215` never), `pad_respawn_under_parked_car` (480 / 1200 ticks; stock 1202
+for the big pad). All four fail on stock.
+
+**Not done:** the game's frame clock (pickups ±1 tick in game, see above);
+the big-pad height and other car rotations aren't recorded.
+
 ## #50 Each wheel on the ball pushes it with a fixed impulse
 
 **Files:** `btVehicleRL.cpp` (`updateSuspension`, `isBallContact`),
@@ -1244,9 +1351,8 @@ impulse and its 2-tick cadence are untouched.
 never Car_TA.OnHitBall; the first wheel tick's ball dv is the plain #50 push
 (no extra impulse); and a body hit right after wheel contact gets the extra
 impulse on its first tick, so wheel ticks don't use up the cadence
-(`push_drop_wheels_200` hit 33, `_400` hit 24, as recorded). OnCarTouch
-re-fires only on some later wheel ticks (after 25–33 ticks with a new wheel
-joining, not after 10); RocketSim counts every tick (open question).
+(`push_drop_wheels_200` hit 33, `_400` hit 24, as recorded). Which wheel
+ticks are touches: #58.
 
 ## #56 Exact ray hit on the ball
 
@@ -1313,6 +1419,344 @@ back pair only, `reset_3w_long_x` 34-45 FL, 46-58 FL+BL, 59-63 FR+FL+BL,
 (#51, `push_pass_upright` row 23), `throttle_on_the_ball` (#52–#54,
 `push_pass_throttle` row 37).
 
-Open questions: when the game's OnCarTouch re-fires during long wheel
-contact; the auto-roll with wheels on both the ball and the world at once
-(not recorded).
+Open questions after #56: when the game's OnCarTouch re-fires during long
+wheel contact; the auto-roll with wheels on both the ball and the world at
+once. Both open questions are answered by the 2026-12-10b recordings: #57 and #58
+below.
+
+## #57 Auto-roll and sticky force: the surface normal from the world wheels only
+
+**Files:** `btVehicleRL.cpp`, `btVehicleRL.h`
+(`getUpwardsDirFromWheelContacts(worldOnly)`), `Car.cpp` (`_UpdateWheels`,
+`_UpdateAutoRoll`).
+
+**Change:** the sticky force's direction and the auto-roll's "ground up"
+direction average the contact normals of the wheels on the world only. A
+wheel on the ball adds nothing. With no world wheel touching, the direction is
+the car's up vector, as before. #53 already counted only the world wheels
+to decide whether the auto-roll runs. Now it also takes its direction from
+them. Was: every touching wheel's normal, the ball's included.
+
+**Why** (`autoroll_ball_*`, run 20261210-191313, repeated in -192210):
+the car leans on a resting ball, pitched 62–70°, with the back pair on the
+floor and the front pair (or one front wheel) on the ball, and throttle 0,
+±0.5 or 1. On the ticks with wheels on both the ball and the floor, RocketSim
+missed the game by a fixed amount whenever throttle was non-zero: (game −
+RocketSim) ≈ (0, −4.2, 0) uu/s and −0.46 rad/s about x per tick (one wheel on
+the ball: −2.1 uu/s, −0.31 rad/s). Both parts are needed. One-step rms on the
+clean mixed ticks (session-2026-12-10b.md):
+
+| variant | `lean_05` dv / dav | `lean70` | `onewheel` | `off20` |
+|---|---|---|---|---|
+| #53 (before) | 4.32 / 0.555 | 4.82 / 0.593 | 2.07 / 0.421 | 2.97 / 0.508 |
+| auto-roll normal from world wheels only | 3.68 / 0.001 | 3.47 / 0.001 | 1.68 / 0.001 | 2.49 / 0.001 |
+| sticky normal from world wheels only | 0.73 / 0.555 | 2.47 / 0.593 | 0.44 / 0.421 | 0.55 / 0.508 |
+| **both (this patch)** | **0.02 / 0.001** | **0.02 / 0.000** | **0.03 / 0.001** | **0.03 / 0.001** |
+
+Turning the auto-roll off whenever a wheel is on the ball is worse (`lean_05`
+3.92 / 0.562).
+
+## #58 A wheel touch fires only on a new wheel, 18+ ticks after the last touch
+
+**Files:** `Arena.cpp` (`Step`, the #55 wheel touch), `Car.cpp`
+(`_PreTickUpdate`), `Car.h` (`Car::_newWheelOnBall`), `RLConst.h`
+(`WHEEL_BALL_TOUCH_MIN_TICKS` = 18).
+
+**Change:** #55's wheel touch (setting `ballHitInfo`) now happens only on a
+tick when a wheel starts touching the ball, meaning its `wheelsOnBall` bit
+was clear the tick before. It also needs at least 18 ticks since the car's
+last touch (`ballHitInfo.tickCountWhenHit`), or no valid touch yet. A join
+inside the wait never fires later. Wheels leaving and continuous contact
+never fire. Body hits are unchanged: they set `ballHitInfo` on every contact
+tick, as `Car_TA.OnHitBall` fires. Was (#55): every tick with a wheel on the
+ball.
+
+**Rule found** (`touchcad_*`, 41 tests in run 20261210-191313 and the
+repeats in -192210; then every wheel join in every run that records
+`wball_mask`, from 20261210-174502 on):
+
+- `Ball_TA.OnCarTouch` fires on a wheel join (a new bit in `wball_mask`) if
+  at least 18 ticks have passed since the car's last OnCarTouch. Joins 1–17
+  ticks after it never fired: `join13`–`join17`, `xjoin14`, `xjoin16`,
+  `seq_12_15`, `seq_13_17`, `gap15`, and the first joins of the `seq_`
+  tests. Joins 19 or more ticks after it always fired: `join19`–`join28`,
+  `xjoin20`/`24`/`31`, `gap19`–`gap30`, and every second join of `seq_`.
+- Exactly 18 ticks fired in 5 of 6 cases: `join18` ×2, `seq_17_23` ×2, and
+  `body_after` in the repeat but not in its first run. Over all 172 joins
+  after go, "fire at ≥ 18 ticks" matches 171. The one miss isn't a
+  game-time threshold. The frame time (`t_s`) across the 18-tick cases
+  overlaps: 0.149048 s fired (`body_after`, repeat) and 0.149597 s didn't
+  (`body_after`, first run). So the boundary is 18 ticks, and the miss is
+  probably float rounding at exactly 0.15 s in the game's timer, which isn't
+  recorded (`rb_time` is 0).
+- The wait counts from the last touch that fired, not the last join:
+  `seq_13_19` (13 no, then 19 yes), `seq_17_23` (18 yes, then 7 no),
+  `seq3_1_20_25`.
+- Continuous contact never re-fires: `cont_ontop` has 163 ticks of contact,
+  `cont_frontaxle` 70 ticks after its touch.
+- Body contact: `OnHitBall` (`hit_n`) fires on every tick of contact, but
+  `OnCarTouch` only on the episode's first tick (`touchcad_body_drop` rows
+  266–269: `hit_n` on all 4, `touch_n` on 266).
+
+**Open:** does a body hit restart the wheels' 18-tick wait? No recording has
+a wheel join less than 18 ticks after a body hit. The only join after a body
+hit is `dribble_air_nose`, run 20261210-174647, 54 ticks later; it fired.
+RocketSim can't set one up either, because the body hit throws the ball off
+the wheels. The patch lets a body hit restart the wait, since it sets
+`ballHitInfo`. If the game's timer only counts `OnCarTouch`, a body contact
+longer than one tick would start the wait from its first tick, not its last.
+
+**Measurement fix (physcmp only):** RocketSim's wheel rays run before the
+Bullet step, against the broadphase bounds of the last step. physcmp's first
+tick therefore missed a ball that was already under the wheels at go: the
+`autoroll_ball_*` tests had 2 wheels instead of 4 and no push. physcmp now
+runs one tick with the car parked far away to move the ball's bounds, then
+puts everything back. The car also starts with the recorded `wball_mask` as
+its wheels on the ball, so a contact that was there from the settle doesn't
+count as new. This changes only the first tick of tests with wheels on the
+ball at go. Every number below uses it on both sides.
+
+## #57–#58 results
+
+physsuite, main (8d3124c) → patched, both with the physcmp fix. Car one-step
+dv rms / dav rms, end position mean:
+
+| run | before | after |
+|---|---|---|
+| 20261210-191313 (`touchcad_*`, `autoroll_ball_*`) | 0.643 / 0.0653, 48.9 uu | **0.290 / 0.0062, 4.3 uu** |
+| 20261210-192210 (repeats) | 42.873 / 0.4338, 49.5 uu | 42.870 / 0.4300, 27.2 uu |
+| the other 16 runs (car suite 20261209-204625, ball runs 20261209-221613, -221849, 20261210-172247 to -192021) | | identical, every test |
+
+End position, before → after: `touchcad_cont_lean` 1097 → 12.9 uu,
+`autoroll_ball_lean_1` 403 → 17.3, `_onewheel_1` 240 → 21.0, `_lean_05` 134 →
+2.0, `_lean66` 133 → 6.6, `_lean70` 140 → 14.3, `_off20` 80 → 3.7,
+`_lean_rev05` 68 → 3.9. Worse: `autoroll_ball_lean_0` (no throttle, so no
+auto-roll) 0.5 → 0.9 uu, with one-step dv 1.30 → 1.04 and dav 0.035 → 0.038.
+
+Ball one-step: `autoroll_ball_*` 0.84–1.62 → 0.10–0.18 uu/s (dw 0.024 →
+0.002). No ball test is worse one-step except one tick of
+`autoroll_ball_onewheel` in -192210. That test starts with the body on the
+ball, and a body-hit tick there goes from dw 0.046 to 0.510 rad/s, while its
+dv improves from 6.08 to 5.66.
+
+Touch ticks: tests whose one-step RocketSim touch ticks equal the game's
+`hit_n`/`touch_n` ticks.
+
+| run | before | after |
+|---|---|---|
+| 20261210-191313 | 0 / 50 | 46 / 50 |
+| 20261210-192210 | 27 / 50 | 45 / 50 |
+| 20261210-174512 (`reset_*`, `push_*`) | 3 / 29 | 29 / 29 |
+| 20261210-172410 | 3 / 7 | 7 / 7 |
+| 20261209-221613, -174647, -174502, -191224 | 24/25, 46/47, 0/1, 1/2 | all |
+
+The touch ticks that still differ:
+
+- In `touchcad_body_after` (first run), RocketSim fires the 18-tick join the
+  game didn't.
+- In `touchcad_seq_14_19` and `_seq_17_23`, physcmp's one step sees the
+  first wheel contact a tick late. The ball is set to the recorded state
+  between ticks, and the stale broadphase bounds hide it from the rays; open
+  loop gets the tick right. In `_seq_17_23` the late first touch then shifts
+  the second.
+- The two-car `fifty*` runs and the body-on-ball start of
+  `autoroll_ball_onewheel*` also differ, but that isn't the wheel rule.
+
+`tests/rocketsim_patches.rs`: `auto_roll_and_sticky_normal_from_world_wheels`
+(#57, `autoroll_ball_lean_05` rows 2 → 3) and `wheel_touch_cadence` (#58: a
+first contact fires; a join 18 or 40 ticks after the last touch fires; 17 and
+1 don't; continuous contact doesn't). `step_on_ball` now clears the warm-up
+tick's wheels and touch, so its tick is a new contact.
+
+Still open 🧪: `autoroll_ball_lean_0` (no throttle). Ticks 184–190 match to
+0.01 uu/s, but on ticks 191–212 RocketSim is 2–3 uu/s off. It falls toward
+the ball faster (vz −7.0 against −4.9 at tick 191) and has a roll rate of
+about 0.09 rad/s about world y that the game doesn't. This starts on the tick
+the car's vertical velocity turns negative. These variants left it unchanged
+or made it worse:
+
+- no brake on the ball wheels: dv 1.04 → 1.51;
+- no side friction on the ball wheels: unchanged;
+- ball wheels sticky: 4.41;
+- floor wheels sticky with no throttle: unchanged.
+
+With the side friction ruled out, it is probably the suspension or the brake
+on the ball wheels as the car settles onto the ball.
+
+## Dodge timing (#44–)
+
+Fitted on the 2026-12-10 recordings (runs 20261210-172247 speedflips,
+-172410 batch 2, -173425 its repeat, -173802 re-recorded `stall_*` and
+`flipwindow_air_nojump*`); see calibration/tests/SESSION_NEXT.md.
+
+## #44 Flip cancel: none for the dodge's first 5 ticks, by the unscaled stick
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateAirTorque`); input path
+`src/input/mod.rs` (`rl_dodge_controls`, new `flipping` argument) and its
+callers.
+
+**Change:**
+
+- RocketSim: the cancel (pitch torque × (1 − |pitch|) when the stick opposes
+  the dodge) only acts once the flip time before the tick is 5 ticks
+  (`RLCAL_FLIP_CANCEL_DELAY`, 5/120 s): the press tick and the 4 after it get
+  the full flip torque whatever the stick says. Was: from the press tick.
+- Input path: while RocketSim's car is flipping (`is_flipping` after the last
+  tick), the trainer hands it pitch = the unscaled stick (−DodgeForward)
+  instead of the sensitivity-scaled pitch. During a flip RocketSim uses pitch
+  only for the cancel (pitch torque is locked, pitch damping is full), so
+  nothing else changes.
+
+**Rule found** (per physics tick; D is the dodge press tick, angular rates in
+the car's frame):
+
+- Lag: 5 ticks, D to D+4; the first cancelled tick is D+5, whether the stick
+  goes back on D+1 (`flipcancel_front_1`: +1.866, +1.821, +1.777, then the
+  5.5 rad/s cap through D+4; damping only, −0.132, from D+5), D+2
+  (`flipcancel_front_2`, `diagcancel_fr_2`) or D+4 (`flipcancel_front_4`,
+  `flipcancel_back_4`, `diagcancel_fl_roll`: still no cancel on D+4).
+- It is tied to the dodge (the flip time, `dodge_t`, which counts from the
+  press: 5/120 s before tick D+5); in the air the two are the same tick.
+- Not latched: after the lag the stick is read every tick
+  (`flipcancel_front_8` cancels on D+8, the tick the stick goes back).
+- Pitch only: the roll part of a diagonal dodge keeps its full torque through
+  and after the cancel (`diagcancel_fr_2`/`_6`: at D+5 pitch −0.654, roll
+  rate still growing), and yaw/roll air control is live during the lag
+  (`diagcancel_fr_2` releases yaw on D+2: yaw rate falls on D+2).
+- The cancel's strength is 1 − |DodgeForward|, the unscaled stick: the
+  `speedflip_opt_*` cancels hold pitch 0.6842 (aerial sensitivity 1.35, so
+  RocketSim's pitch was 0.924). From D+5, `speedflip_opt_center_left`'s
+  one-step pitch/roll rate errors are −0.19/+0.16 rad/s per tick with
+  1 − 0.924, 0.000/0.001 with 1 − 0.6875 (the DodgeForward byte, −88/128).
+
+**Before → after** (one-step dav rms of the segment after the dodge):
+`flipcancel_front_1` 0.279 → 0.000; `flipcancel_front_4`, `flipcancel_back_4`
+0.014 → 0.000; `diagcancel_fr_2` 0.254 → 0.022; `speedflip_opt_*` group 0.328
+→ 0.071 (end position mean 566 → 104 uu). Per group, every run (main →
+#44): `speedflip` (-172247) dav 0.3277 → 0.0705; `diagcancel` 0.0588 →
+0.0058, `flipcancel` 0.1342 → 0.1266, `zapdash` 0.2315 → 0.1225 (-172410 and
+-173425 alike). No group changes on any other run; dv rms unchanged
+everywhere. What's left in `flipcancel_*` is the landing segment (body on the
+floor, 0.435), not the flip.
+
+rlcal_kickoff, touch tick RocketSim / game (main → #44):
+`speedflip_user_median` 306 → 305 / 305, `speedflip_opt_center_left` 296 →
+309 / 310, `speedflip_opt_diag_*` 227 → 235 / 236. `speedflip_opt_offcenter_*`
+257 → 274 / 260 is boost, not the flip: the game picks up the small pad at
+(0, −2816) with the car's centre 171 uu from it (in the air, z 88), RocketSim
+(radius 144) passes 151 uu away and runs dry 10 ticks later; on main its
+other path took the pad. That's the boost-pad mismatch in SESSION_NEXT.md.
+
+`tests/rocketsim_patches.rs`: `flip_cancel_waits_five_ticks` (the
+`flipcancel_front_1` pitch rates). `src/input/mod.rs`:
+`flip_cancel_reads_unscaled_stick`.
+
+### #44 amendment (input path only): the dodge press keeps that tick's air control
+
+**Files:** `src/input/mod.rs` (`flip_press_controls`, used by
+`rl_dodge_controls`). No RocketSim change.
+
+**Change:** on a dodge press the trainer replaced pitch/yaw/roll with RL's
+unit direction (−f, r, 0) so RocketSim would dodge the game's way; that
+dropped the tick's yaw and roll air control (RocketSim applies air control on
+the press tick since #5). Now it keeps the player's yaw and roll and picks
+pitch so that RocketSim's (−pitch, yaw + roll) points along RL's direction
+(pitch torque is locked while flipping, so pitch only steers the dodge);
+where that would need |pitch| > 1, or RocketSim would zero or not flip it, it
+keeps roll alone (yaw = r − roll), and failing that the old unit direction.
+
+**Why:** `speedflip_opt_center_left` presses with roll −1 held: the game's
+roll rate grows 1.217 rad/s on the press tick, RocketSim's 0.901 (one-step
+error 0.32, the full air-roll torque; yaw 0.11). With the patch 0.002.
+
+Per group (after #44 → with this): run 20261209-204625 `dodgeroll` dav
+0.0446 → 0.0054, `dodgerollsens` 0.0406 → 0.0284, `dodge` 0.0028 → 0.0012,
+`dodgedz` 0.0024 → 0.0011, `flip` 0.0028 → 0.0023 (whole run 0.0168 →
+0.0108); -172247 `speedflip` 0.0705 → 0.0054; -172410/-173425 `diagcancel`
+0.0058 → 0.0015. Nothing worse; dv unchanged. Touch ticks (RocketSim /
+game): `speedflip_user_median` 305 / 305, `speedflip_opt_center_left` 309 /
+310, `speedflip_opt_diag_left_left` 235 / 236, `_diag_right_right` 236 / 236;
+landing ticks now all within 1 (center 231 / 231, was 189 on main). The
+remaining tick comes from the boost pads (RocketSim picks up the
+(0, −4240) pad 4 ticks late, 416 vs 412) and 1-wheel landing contact
+(0.56 uu/s per tick), not the dodge: the flight matches to 0.7 uu open loop
+from the press to the landing.
+
+`src/input/mod.rs`: `rocketsim_reaches_rl_dodge` (speedflip press).
+
+## #45 Flip window: checked before this tick's timer step
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateDoubleJumpOrFlip`).
+
+**Change:** a dodge or double jump is allowed if the time since the jump
+ended, as of the start of the tick, is under 1.25 s (`DOUBLEJUMP_MAX_DELAY`).
+RocketSim added this tick's 1/120 s first and then compared, so its window
+closed one tick early. `airTimeSinceJump` itself (and `HasFlipOrJump`,
+which reads it after the tick) is unchanged.
+
+**Rule found:** it's the order of the timer update, not `<` vs `<=` nor when
+the timer starts. The game's jump component deactivates on the tick its
+jump ends (after 24 ticks held, or the 3-tick minimum) and its inactive time
+(`jump_idle_t`) then counts exactly as RocketSim's `airTimeSinceJump` does:
+both are 1/120 s on the row after the jump's last tick. On the row before
+the edge dodge (`flipwindow_hold_174`, `flipwindow_ceiltap_153`) the game's
+`jump_idle_t` is 1.25 (150 ticks: 1.2499992 in float, so `<` and `<=` agree),
+and the dodge works; one tick later (`_175`, `_154`) it is 1.2583 and the
+press does nothing, while `has_flip` already went to 0 on that row. The
+double jump has the same window (`flipwindow_dj_174`).
+
+**Before → after:** every `flipwindow_*` test's flag ticks (jumped,
+dodged, has_flip, flipping) now match the game's. Group `flipwindow` (runs
+-172410 and -173425): one-step dv rms 30.33 → 1.00 uu/s, dav 0.129 → 0.022,
+end position mean 37.5 → 2.2 uu. What's left (`flipwindow_hold_173` 6.7)
+is the car's landing after the flip. No other group changes on any run.
+
+`tests/rocketsim_patches.rs`: `flip_window_edge` (174/175 after a full jump,
+153/154 after a one-tick jump off the ceiling).
+
+## #46 Jump presses read last tick's wheel contact; a jump clears on landing
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateJump`,
+`_UpdateDoubleJumpOrFlip`).
+
+**Change:**
+
+- A jump press starts a ground jump only if the car had 3+ wheels in contact
+  before the tick (`_prevNumWheelsInContact`) and hasn't jumped since it last
+  landed. It is a dodge or double jump only if it had fewer than 3 then. Was:
+  this tick's contact (`isOnGround`), which the suspension updates before
+  the jump.
+- `hasJumped` (and `jumpTime`) clear only on landing: 3+ wheels this tick,
+  fewer last tick. Was: whenever on the ground and 0.05 s past the jump's
+  minimum time (`JUMP_RESET_TIME_PAD`, which the original code marked as
+  approximate).
+- The air timers still follow this tick's contact. The on-ground reset of
+  `hasDoubleJumped`, `hasFlipped`, `airTime`, `airTimeSinceJump`, `flipTime`
+  is the same, but now runs after the press decision, not before it.
+
+**Why (the wall-jump investigation):** this was not physcmp. Its per-tick
+contact reset (#8 gates) only seeds RocketSim's own previous-tick contact,
+which one step carries from RocketSim's state. With that state the
+recordings still disagree, in two ways:
+
+- `walldash_up_x3`, tick 208, the second press 6 ticks after the wall jump:
+  the game's row 208 has 4 wheels on the wall (the contact before the tick)
+  and the press does nothing. RocketSim's suspension saw 0 wheels that tick,
+  so it dodged; then it re-jumped from the wall twice more. Same in
+  `walldash_horizontal_x3`.
+- `walldodge_noseup_direct`, tick 196, 4 ticks after the jump with all
+  wheels still on the wall: RocketSim's pad had expired, so it jumped again
+  (vx −591 instead of the game's −295). `chaindash_x3`: the game keeps
+  `jumped` from 299 to 380 while the car is on the ground the whole time
+  (RocketSim cleared it at 305).
+- The landing reset reads this tick's contact: `flipwindow_hold_175` lands at
+  384 in both.
+
+**Before → after** (run 20261210-172410, after #45 → with this): group
+`walldash` one-step dv rms 50.96 → 0.011 uu/s, end position mean 521 → 0.6
+uu; `walldodge` 4.79 → 0.235, 30.4 → 2.5 uu. Whole run dv 28.82 → 25.43, end
+mean 37.6 → 26.9 uu; mismatched flag transitions 48 → 43 (every `walldash_*`
+flag now matches). `chaindash_x3`'s `jumped` now clears at 363 (game 380,
+was 305). No group worse on any run; the other runs don't change.
+
+`tests/rocketsim_patches.rs`: `no_jump_or_dodge_just_after_wall_jump`.

@@ -484,10 +484,10 @@ void btVehicleRL::applyFrictionImpulses(float timeStep) {
 	}
 }
 
-btVector3 btVehicleRL::getUpwardsDirFromWheelContacts() {
+btVector3 btVehicleRL::getUpwardsDirFromWheelContacts(bool worldOnly) {
 	btVector3 sumContactDir = btVector3(0, 0, 0);
 	for (int i = 0; i < m_wheelInfo.size(); i++)
-		if (m_wheelInfo[i].m_raycastInfo.m_isInContact)
+		if (m_wheelInfo[i].m_raycastInfo.m_isInContact && !(worldOnly && isBallContact(m_wheelInfo[i])))
 			sumContactDir += m_wheelInfo[i].m_raycastInfo.m_contactNormalWS;
 
 	if (sumContactDir == btVector3(0, 0, 0)) {
