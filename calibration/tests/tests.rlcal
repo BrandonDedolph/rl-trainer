@@ -5784,3 +5784,67 @@ test airdribble_reset_dj
   seg 3t jump
   seg 60t
 end
+
+# control: a 2-wheel graze, no reset. The back wheels ride the ball for 39
+#   ticks (BL 183-192, BR+BL 193-206, BR 207-221), never 3 at once, then
+#   the jump press on 267 must do nothing (no flip left). In batch 5, 2
+#   wheels never reset; this checks it during a dribble.
+# RocketSim: hitbox 0 67 87 94 121 204; wheels on ball as above (max 2);
+#   reset none; air jump 267 nothing; ball-world contact none.
+# Margin: timing ±1 tick: 90/96 stay a no-reset graze with the press doing
+#   nothing; start ±1 uu / ±1 uu/s: 17/64.
+test airdribble_reset_graze
+  car 0 -1500 900 rot 50 90 0 vel 0 321.39 383.02
+  carflags jumped doublejumped
+  ball 0 -1409.27 1040.41 vel 0 321.39 383.02
+  seg 33t pitch -1 boost
+  seg 3t pitch -0.7 boost
+  seg 3t pitch -0.1 boost
+  seg 3t pitch 0.4 boost
+  seg 3t pitch 0.8
+  seg 24t pitch 1
+  seg 30t pitch 1 boost
+  seg 3t pitch 0.8 boost
+  seg 3t pitch 0.5 boost
+  seg 3t pitch 0.2 boost
+  seg 3t pitch -0.1 boost
+  seg 3t pitch -0.2 boost
+  seg 6t pitch -0.4 boost
+  seg 15t pitch 1 yaw 1 boost
+  seg 9t pitch 1 yaw 1 roll 0.1 boost
+  seg 9t pitch 1 yaw 1 roll 0.2 boost
+  seg 9t pitch 1 yaw 1 roll 0.3 boost
+  seg 3t pitch 0.7 yaw 1 roll 0.4 boost
+  seg 3t pitch 0.3 yaw 1 roll 0.4 boost
+  seg 3t pitch -0.1 yaw 1 roll 0.4 boost
+  seg 3t pitch -0.4 yaw 1 roll 0.3 boost
+  seg 3t pitch -0.7 yaw 1 roll 0.3 boost
+  seg 3t pitch -1 yaw 1 roll 0.3 boost
+  seg 3t pitch -1 yaw 1 roll 0.3
+  seg 3t pitch -1 yaw 1 roll 0.2
+  seg 3t pitch -1 yaw 1 roll 0.1
+  seg 3t pitch -1 yaw 1
+  seg 3t pitch -1 yaw 1 roll -0.2
+  seg 3t pitch -0.7 yaw 1 roll -0.3
+  seg 3t pitch -0.4 yaw 1 roll -0.4
+  seg 3t pitch -0.2 yaw 1 roll -0.5
+  seg 3t pitch 0.2 yaw 1 roll -0.6
+  seg 3t pitch 0.4 yaw 1 roll -0.7
+  seg 3t pitch 0.7 yaw 1 roll -0.7
+  seg 3t pitch 1 yaw 1 roll -0.8
+  seg 3t pitch 1 yaw 1 roll -0.9
+  seg 9t pitch 1 yaw 1 roll -1
+  seg 6t pitch 1 yaw 1 roll -0.9
+  seg 3t pitch 1 yaw 1 roll -0.8
+  seg 3t pitch 1 yaw 1 roll -0.7
+  seg 6t pitch 1 yaw 1 roll -0.6
+  seg 3t pitch -1 yaw 1 roll 0.7
+  seg 3t pitch -1 yaw 1 roll 0.4
+  seg 3t pitch -1 yaw 1 roll 0.3
+  seg 3t pitch -1 yaw 1 roll 0.2
+  seg 3t pitch -1 yaw 1
+  seg 3t pitch -1 yaw 0.8 roll -0.1
+  seg 2t pitch -1 yaw 0.6 roll -0.2
+  seg 1t pitch -1 jump
+  seg 60t pitch -1
+end
