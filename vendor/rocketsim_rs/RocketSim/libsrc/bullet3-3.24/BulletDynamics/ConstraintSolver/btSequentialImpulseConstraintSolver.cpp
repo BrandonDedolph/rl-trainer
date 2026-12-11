@@ -1047,6 +1047,13 @@ void btSequentialImpulseConstraintSolver::convertContact(btPersistentManifold* m
 
 			// ROCKETSIM CHANGE: Set btSpecialResolveInfo of bodies
 			if (cp.m_isSpecial) {
+				{
+					static int rsExp = getenv("RS_EXP") ? atoi(getenv("RS_EXP")) : 0;
+					if (rsExp & 2)
+						fprintf(stderr, "MP man %p n %.4f %.4f %.4f d %.3f pB %.1f %.1f %.1f idx %d life %d\n", (void*)manifold,
+							cp.m_normalWorldOnB.x(), cp.m_normalWorldOnB.y(), cp.m_normalWorldOnB.z(), cp.getDistance() * 50,
+							cp.getPositionWorldOnB().x() * 50, cp.getPositionWorldOnB().y() * 50, cp.getPositionWorldOnB().z() * 50, cp.m_index1, cp.m_lifeTime);
+				}
 				for (int i = 0; i < 2; i++) {
 					btCollisionObject* colObj = i ? colObj1 : colObj0;
 					if (colObj && !colObj->isStaticObject()) {
@@ -1173,6 +1180,11 @@ void btSequentialImpulseConstraintSolver::convertContactSpecial(btCollisionObjec
 	// and friction setup assume unit length (see vendor/PATCHES.md #60)
 	if (normal.length2() > SIMD_EPSILON)
 		normal.normalize();
+	{
+		static int rsExp = getenv("RS_EXP") ? atoi(getenv("RS_EXP")) : 0;
+		if (rsExp & 2)
+			fprintf(stderr, "SPECIAL n %d avg %.4f %.4f %.4f dist %.3f\n", specialResolveInfo.m_numSpecialCollisions, normal.x(), normal.y(), normal.z(), distance * 50);
+	}
 
 	// Create a temporary manifold for this collision
 	btManifoldPoint specialTempManifold = {};

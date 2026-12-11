@@ -303,13 +303,23 @@ bool Arena::_BulletContactAddedCallback(
 		// Set as special (unless in snowday)
 		if (arenaInst->gameMode != GameMode::SNOWDAY)
 			contactPoint.m_isSpecial = true;
+		static int rsExp = getenv("RS_EXP") ? atoi(getenv("RS_EXP")) : 0;
+		if (rsExp & 1) return true;
 	}
 	
+	btVector3 rsRawNormal = contactPoint.m_normalWorldOnB;
 	btAdjustInternalEdgeContacts(
 		contactPoint, 
 		(shouldSwap ? objA : objB), (shouldSwap ? objB : objA),
 		(shouldSwap ? partID_A : partID_B), (shouldSwap ? indexA : indexB)
 	);
+	{
+		static int rsExp2 = getenv("RS_EXP") ? atoi(getenv("RS_EXP")) : 0;
+		if ((rsExp2 & 2) && userIndexA == BT_USERINFO_TYPE_BALL && userIndexB == -1) {
+			auto n = contactPoint.m_normalWorldOnB; auto pa = contactPoint.getPositionWorldOnA() * 50, pb = contactPoint.getPositionWorldOnB() * 50;
+			fprintf(stderr, "CP raw %.4f %.4f %.4f sw %d idx %d/%d n %.4f %.4f %.4f d %.3f pA %.1f %.1f %.1f pB %.1f %.1f %.1f life %d\n", rsRawNormal.x(), rsRawNormal.y(), rsRawNormal.z(), (int)shouldSwap, indexA, indexB, n.x(), n.y(), n.z(), contactPoint.getDistance() * 50, pa.x(), pa.y(), pa.z(), pb.x(), pb.y(), pb.z(), contactPoint.m_lifeTime);
+		}
+	}
 	return true;
 }
 
