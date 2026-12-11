@@ -15,7 +15,9 @@
 //! from the first recorded ball state, and one step with the recorded car and
 //! ball put back before every tick. The ball lines report touch ticks too:
 //! the game's (RLCal's `hit_n`/`touch_n`, on the row whose state follows the
-//! touch) and RocketSim's (the car's `ball_hit_info`). With several
+//! touch) and RocketSim's (the car's `ball_hit_info`, which since #55 counts
+//! every tick a wheel is on the ball; the game's `touch_n` fires only on
+//! some of those ticks). With several
 //! recordings a ranked ball summary follows.
 //!
 //! Extra lines, when the recording has the data (they never match

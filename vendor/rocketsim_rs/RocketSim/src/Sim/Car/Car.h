@@ -112,6 +112,11 @@ struct CarState : public PhysState {
 	// sticky-force gate. Not serialized.
 	bool wheelsHaveWorldContact = true;
 
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #55): which wheels' rays
+	// hit the ball this tick (same order as wheelsWithContact). Output only;
+	// not serialized.
+	bool wheelsOnBall[4] = { false, false, false, false };
+
 	CarState() : PhysState() {
 		pos.z = RLConst::CAR_SPAWN_REST_Z;
 	}

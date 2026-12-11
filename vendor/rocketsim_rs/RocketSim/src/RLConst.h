@@ -162,7 +162,10 @@ namespace RLConst {
 			WHEELS_DAMPING_COMPRESSION = 25.f,
 			WHEELS_DAMPING_RELAXATION = 40.f,
 			MAX_SUSPENSION_TRAVEL = 12.f, // TODO: Are we sure this is the same for all cars?
-			SUSPENSION_SUBTRACTION = 0.05f;
+			SUSPENSION_SUBTRACTION = 0.05f,
+			// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #50): impulse (BT units)
+			// a wheel touching the ball gives the ball each tick
+			WHEEL_BALL_PUSH_IMPULSE = 1.f;
 	}
 
 	namespace Heatseeker {

@@ -218,10 +218,10 @@ fn wall_ramp_pushback_and_deep_compression() {
     let mut arena = Arena::default_standard();
     let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
     let rows: [(Row, f32); 4] = [
-        (([4080.71, 0.07, 203.70], [0.0033906, -0.6426225, 0.0050199, 0.7661590], [495.311, 5.201, 1748.351], [0.01381, -5.49961, -0.05871]), 0.0),
+        (([4080.71, 0.07, 203.70], [0.0033906, -0.6426225, 0.0050199, 0.766_159], [495.311, 5.201, 1748.351], [0.01381, -5.49961, -0.05871]), 0.0),
         (([4083.75, 0.12, 218.56], [0.0030292, -0.6576256, 0.0047231, 0.7533242], [364.381, 5.631, 1783.001], [0.00721, -4.73921, -0.10701]), -0.0105),
-        (([4085.9199, 0.17, 233.55], [0.0026677, -0.6764264, 0.0043887, 0.7364923], [259.881, 5.681, 1798.7009], [0.01891, -5.49901, -0.10111]), -0.0105),
-        (([4087.77, 0.22, 248.59], [0.0023602, -0.6958640, 0.0040596, 0.7181583], [222.471, 5.731, 1804.4009], [0.02661, -5.49921, -0.08651]), -0.0105),
+        (([4_085.92, 0.17, 233.55], [0.0026677, -0.6764264, 0.0043887, 0.7364923], [259.881, 5.681, 1798.7009], [0.01891, -5.49901, -0.10111]), -0.0105),
+        (([4087.77, 0.22, 248.59], [0.0023602, -0.695_864, 0.0040596, 0.7181583], [222.471, 5.731, 1804.4009], [0.02661, -5.49921, -0.08651]), -0.0105),
     ];
     for (r, steer) in &rows {
         step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: *steer, boost: true, ..Default::default() });
@@ -273,7 +273,7 @@ fn side_friction_along_tilted_axle() {
     }
     let mut arena = Arena::default_standard();
     let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
-    let row: Row = ([787.19, -1473.55, 36.53], [-0.1768178, -0.1566682, 0.6798630, 0.6942456], [686.931, 1122.451, -313.211], [-0.01721, 0.74651, 0.01361]);
+    let row: Row = ([787.19, -1473.55, 36.53], [-0.1768178, -0.1566682, 0.679_863, 0.6942456], [686.931, 1122.451, -313.211], [-0.01721, 0.74651, 0.01361]);
     let c = CarControls { throttle: 1.0, ..Default::default() };
     step_from_row(&mut arena, id, &row, c);
     step_from_row(&mut arena, id, &row, c);
@@ -300,7 +300,7 @@ fn body_contact_points_are_matched() {
         ([-867.30, -5038.02, 22.26], [0.1032272, 0.0377449, 0.8197636, -0.5620564], [-605.551, -1677.751, 430.971], [-4.52381, 2.78121, -1.43151]),
         ([-871.05, -5047.15, 26.91], [0.1742283, 0.0798244, 0.8197929, -0.5396408], [-454.361, -1109.211, 546.221], [-4.93721, 2.16961, -1.08001]),
         ([-874.84, -5056.37, 31.39], [0.1929915, 0.0908298, 0.8184798, -0.5334746], [-454.311, -1106.491, 537.301], [-4.87841, 2.20271, -0.94181]),
-        ([-877.22, -5062.14, 36.24], [0.2451540, 0.1250060, 0.8075160, -0.5217193], [-315.981, -764.481, 553.721], [-5.04501, 2.18331, -0.17451]),
+        ([-877.22, -5062.14, 36.24], [0.245_154, 0.125_006, 0.807_516, -0.5217193], [-315.981, -764.481, 553.721], [-5.04501, 2.18331, -0.17451]),
     ];
     for r in &rows {
         step_from_row(&mut arena, id, r, CarControls::default());
@@ -327,10 +327,10 @@ fn body_contact_breaking_threshold() {
     let mut arena = Arena::default_standard();
     let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
     let rows: [(Row, f32); 4] = [
-        (([3999.98, -0.02, 71.71], [-0.0009738, -0.3388404, -0.0007526, 0.9408430], [1631.151, -1.201, 1232.6709], [0.01021, -5.49991, 0.00901]), -0.00626),
+        (([3999.98, -0.02, 71.71], [-0.0009738, -0.3388404, -0.0007526, 0.940_843], [1631.151, -1.201, 1232.6709], [0.01021, -5.49991, 0.00901]), -0.00626),
         (([4012.50, -0.03, 82.52], [-0.0009414, -0.3840652, -0.0008065, 0.9233053], [1502.4109, -1.411, 1297.641], [-0.00031, -5.50001, -0.00081]), -0.00397),
-        (([4023.6199, -0.04, 94.42], [-0.0008713, -0.4155925, -0.0008173, 0.9095502], [1334.3409, -1.551, 1427.871], [0.00481, -5.49991, 0.00551]), -0.00328),
-        (([4034.0598, -0.05, 106.78], [-0.0007957, -0.4466990, -0.0008011, 0.8946837], [1253.1709, -1.551, 1483.001], [0.00411, -5.49991, 0.00941]), -0.00271),
+        (([4023.6199, -0.04, 94.42], [-0.0008713, -0.4155925, -0.0008173, 0.9095502], [1_334.341, -1.551, 1427.871], [0.00481, -5.49991, 0.00551]), -0.00328),
+        (([4034.0598, -0.05, 106.78], [-0.0007957, -0.446_699, -0.0008011, 0.8946837], [1253.1709, -1.551, 1483.001], [0.00411, -5.49991, 0.00941]), -0.00271),
     ];
     for (r, steer) in &rows {
         step_from_row(&mut arena, id, r, CarControls { throttle: 1.0, steer: *steer, boost: true, ..Default::default() });
@@ -470,7 +470,7 @@ fn slow_ball_still_bounces() {
         return;
     }
     let mut arena = Arena::default_standard();
-    arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let _ = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
     let ball = BallState {
         pos: Vec3::new(2870.43, 0.0, 93.11),
         vel: Vec3::new(506.671, 0.0, -5.751),
@@ -747,4 +747,101 @@ fn pad_respawn_under_parked_car() {
         assert_eq!(picks.len(), 2, "{pos:?}: {picks:?}");
         assert_eq!(picks[1] - picks[0], respawn, "{pos:?}: {picks:?}");
     }
+}
+
+/// A recorded ball row: pos, vel, angvel.
+type BallRow = ([f32; 3], [f32; 3], [f32; 3]);
+
+/// Car and ball put in a recorded state, the car touching only the ball with
+/// the given wheels (RocketSim order: FR FL BR BL), then one tick. Returns
+/// the car and ball after it and the tick it ran on.
+fn step_on_ball(car: &Row, ball: &BallRow, wheels: [bool; 4], c: CarControls) -> (rocketsim_rs::sim::CarState, BallState, u64) {
+    let mut arena = Arena::default_standard();
+    let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+    let mut b = arena.pin_mut().get_ball();
+    b.pos = Vec3::new(ball.0[0], ball.0[1], ball.0[2]);
+    b.vel = Vec3::new(ball.1[0], ball.1[1], ball.1[2]);
+    b.ang_vel = Vec3::new(ball.2[0], ball.2[1], ball.2[2]);
+    // The wheel rays run before Bullet's step, against the broadphase bounds
+    // of the last step: one step at this state first moves the ball's there.
+    arena.pin_mut().set_ball(b);
+    step_from_row(&mut arena, id, car, c);
+    arena.pin_mut().set_ball(b);
+    // Last tick's contact (#8's gates): these wheels, none on the world.
+    let mut st = arena.pin_mut().get_car(id);
+    st.wheels_with_contact = wheels;
+    st.is_on_ground = wheels.iter().filter(|w| **w).count() >= 3;
+    st.wheels_have_world_contact = false;
+    arena.pin_mut().set_car(id, st).unwrap();
+    let tick = arena.get_tick_count();
+    step_from_row(&mut arena, id, car, c);
+    (arena.pin_mut().get_car(id), arena.pin_mut().get_ball(), tick)
+}
+
+/// #50 and #55: upside-down car falling with the ball on its wheels
+/// (push_drop_wheels_100, run 20261210-174512, rows 30 -> 31 with the back
+/// pair, 60 -> 61 with all four). Every wheel on the ball gives it 1.667 uu/s
+/// along the contact normal, through its centre (no spin); stock RocketSim's
+/// ball just fell (3.16 and 5.53 uu/s off). The touch goes into
+/// ball_hit_info without an extra hit impulse.
+#[test]
+fn wheels_push_the_ball() {
+    if !meshes() {
+        return;
+    }
+    let back: (Row, BallRow, [f32; 3]) = (
+        ([0.0, -0.63, 979.2], [0.7071013, 0.707108, -0.001729, 0.0017344], [0.0, -13.901, -158.061], [-0.10701, 0.0, 0.0]),
+        ([0.0, -8.32, 1086.03], [0.0, 9.171, -230.891], [0.0, 0.0, 0.0]),
+        [0.0, 10.111, -233.241],
+    );
+    let all: (Row, BallRow, [f32; 3]) = (
+        ([0.0, -8.3, 920.41], [0.7067561, 0.7067667, -0.0220945, 0.0220999], [0.0, -39.051, -302.891], [-0.19031, 0.0, 0.0]),
+        ([0.0, -2.39, 1019.72], [0.0, 30.271, -284.561], [0.0, 0.0, 0.0]),
+        [0.0, 29.941, -284.381],
+    );
+    for ((car, ball, want), wheels) in [(back, [false, false, true, true]), (all, [true; 4])] {
+        let (c, b, tick) = step_on_ball(&car, &ball, wheels, CarControls::default());
+        assert_eq!(c.wheels_on_ball, wheels);
+        let err = dist(b.vel, want);
+        assert!(err < 0.05, "ball vel {:?}, game {want:?} ({err} uu/s off)", b.vel);
+        assert!(dist(b.ang_vel, [0.0; 3]) < 1e-4, "ball spin {:?}", b.ang_vel);
+        let h = c.ball_hit_info;
+        assert!(h.is_valid && h.tick_count_when_hit == tick, "{h:?}");
+        assert!(dist(h.extra_hit_vel, [0.0; 3]) == 0.0 && h.tick_count_when_extra_impulse_applied != tick, "{h:?}");
+    }
+}
+
+/// #51: upright car with the ball passing under its back wheels at 1000 uu/s
+/// (push_pass_upright, rows 23 -> 24). The brake and side friction act as on
+/// a static surface; stock RocketSim took them relative to the moving ball.
+#[test]
+#[allow(clippy::approx_constant)] // recorded quaternions
+fn wheel_friction_treats_the_ball_as_static() {
+    if !meshes() {
+        return;
+    }
+    let car: Row = ([0.0, -0.2, 987.68], [-0.0012974, 0.0013028, 0.7071068, 0.7071044], [0.0, -15.851, -110.891], [-0.31191, 0.0, 0.0]);
+    let ball: BallRow = ([0.0, -63.97, 887.47], [0.0, 990.921, -129.631], [0.0; 3]);
+    let (c, b, _) = step_on_ball(&car, &ball, [false, false, true, true], CarControls::default());
+    let err = dist(c.vel, [0.0, -18.281, -101.801]);
+    assert!(err < 0.3, "car vel {:?} ({err} uu/s off)", c.vel);
+    assert!(dist(b.vel, [0.0, 989.571, -137.971]) < 0.05, "ball vel {:?}", b.vel);
+}
+
+/// #52, #53, #54: throttle with the back wheels on the ball, upside down
+/// (push_pass_throttle, rows 37 -> 38): the engine force takes the
+/// non-sticky scale (0.1 for a contact facing down), and there's no
+/// auto-roll and no air throttle.
+#[test]
+#[allow(clippy::approx_constant)] // recorded quaternions
+fn throttle_on_the_ball() {
+    if !meshes() {
+        return;
+    }
+    let car: Row = ([0.0, 3.05, 968.27], [0.7071068, 0.7071068, -0.0000405, 0.0000459], [0.0, 19.091, -199.891], [-0.00691, 0.0, 0.0]);
+    let ball: BallRow = ([0.0, -75.55, 1068.49], [0.0, 291.631, -191.601], [0.0; 3]);
+    let (c, _, _) = step_on_ball(&car, &ball, [false, false, true, true], CarControls { throttle: 1.0, ..Default::default() });
+    let err = dist(c.vel, [0.0, 19.231, -205.221]);
+    assert!(err < 0.05, "car vel {:?} ({err} uu/s off)", c.vel);
+    assert!(dist(c.ang_vel, [-0.00901, 0.0, 0.0]) < 0.005, "car ang vel {:?}", c.ang_vel);
 }

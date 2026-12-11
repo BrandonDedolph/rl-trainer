@@ -107,6 +107,7 @@ pub struct CarStateDerive {
     last_controls: CarControls,
     ground_normal: Vec3,
     wheels_have_world_contact: bool,
+    wheels_on_ball: [bool; 4],
 }
 
 #[derive(Serialize, Deserialize)]

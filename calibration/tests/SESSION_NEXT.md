@@ -48,6 +48,38 @@ ball on the same tick. Any physcmp error above that is the model's.
   ball contact have one recording each (the determinism above makes more
   repeats low value, except for wall contacts).
 
+## Batch P: pinches and pogos (not recorded yet)
+
+94 tests, `pinch_*` and `pogo_*` (the last section of `tests.rlcal`; what
+RocketSim predicts and what each should settle:
+`docs/mechanics/findings/pinch-pogo.md`). About 3.6 min of game time with
+the settles (216 s; the `pinch_car_*` ones also spawn the bot). Needs the
+plugin rebuilt and deployed: segments can now end early with `until`.
+`names` is the helper under "Re-running a group" below.
+
+```sh
+# P0 (6 s): check `until`. In phys.csv the `seg` column must step where
+#   `rlcal_sim --ticks` says (its `seg` column): pogo_keepup_tap jumps on
+#   ticks 1, 112 and 193 (`until ballbelow 300` ends segments 0, 4 and 8;
+#   segment 3's `until onground` runs to its 40-tick limit), and
+#   pinch_ground_flip_d600 jumps on tick 36 (`until balldist 600`) and dodges
+#   on 44. A few ticks off is the game's physics; segments that never end
+#   early mean the condition isn't firing.
+calibration/rcon.py --wait "rlcal_run pogo_keepup_tap pinch_ground_flip_d600"
+# P1 (24 s, most informative): the wall pinch angle and speed sweeps. The
+#   head-on test and the 50 deg ones decide how the game stacks the extra
+#   impulse and the wall (per-tick ball dv and hit_n on ticks 12-15).
+calibration/rcon.py --wait "rlcal_run $(names pinch_wall_air)"
+# P2 (80 s): ground, ceiling and the corner pogos.
+calibration/rcon.py --wait "rlcal_run $(names pinch_ground_ pinch_ceiling_ pogo_corner_)"
+# P3 (113 s): the rest of the wall, the goal frame, two cars, the other pogos.
+calibration/rcon.py --wait "rlcal_run $(names pinch_wall_base pinch_wall_down pinch_wall_along pinch_wall_kuxir pinch_wall_back pinch_wall_corner pinch_post_ pinch_car_ pogo_keepup pogo_flip pogo_ontop pogo_trapped)"
+```
+
+Score each run with `calibration/physsuite.sh <label> <run id>`; the
+pinch numbers to compare are the ball's speed after each touch and the
+ticks with `hit_n` (how many extra impulses the game gives per pinch).
+
 ## What the 2026-12-10 recordings say (against main's RocketSim)
 
 Patch candidates, biggest effect first (numbers from physsuite/physcmp,
