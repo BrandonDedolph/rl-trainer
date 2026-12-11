@@ -156,6 +156,36 @@ pub struct ScriptSeg {
     pub aim_ball: bool,
     pub aim_gain: f32,
     pub manual: bool,
+    /// `until ...`: the segment also ends, before its length runs out, on the
+    /// first tick that starts with the condition true.
+    pub until: Option<Until>,
+}
+
+/// A segment's early end condition (`seg 200t ... until <cond>`), checked
+/// from the state at the start of each tick, before that tick's input.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Until {
+    /// `until onground`: the car is on the ground (3+ wheels on a surface).
+    OnGround,
+    /// `until ballbelow Z`: the ball's centre is below z = Z and falling.
+    BallBelow(f32),
+    /// `until balldist D`: the ball's centre is within D uu of the car's origin.
+    BallDist(f32),
+}
+
+impl Until {
+    /// Whether the condition holds for a car on the ground or not, at `car`,
+    /// with the ball at `ball` moving with vertical speed `ball_vz`.
+    pub fn holds(&self, on_ground: bool, car: [f32; 3], ball: [f32; 3], ball_vz: f32) -> bool {
+        match *self {
+            Until::OnGround => on_ground,
+            Until::BallBelow(z) => ball[2] < z && ball_vz < 0.0,
+            Until::BallDist(d) => {
+                let e = [ball[0] - car[0], ball[1] - car[1], ball[2] - car[2]];
+                (e[0] * e[0] + e[1] * e[1] + e[2] * e[2]).sqrt() < d
+            }
+        }
+    }
 }
 
 impl ScriptSeg {
@@ -277,6 +307,14 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptTest>, String> {
                         "ballcam" => {
                             it.next();
                         }
+                        "until" => {
+                            s.until = Some(match it.next().copied() {
+                                Some("onground") => Until::OnGround,
+                                Some("ballbelow") => Until::BallBelow(num(it.next())?),
+                                Some("balldist") => Until::BallDist(num(it.next())?),
+                                _ => return Err(fail("until onground | ballbelow Z | balldist D")),
+                            });
+                        }
                         "aim" => {
                             if it.peek() == Some(&&"ball") {
                                 it.next();
@@ -390,6 +428,13 @@ mod tests {
         assert!(a.car2.is_some() && a.car2_input.boost && a.car2_input.throttle == 1.0);
         assert_eq!((t[1].car.pos[1], t[1].settle, t[1].ball.pos[2]), (-4608.0, 3.0, 93.15));
         assert!(parse_script("test x\n  seg 1 wobble\nend\n").unwrap_err().contains("line 2"));
+        let u = parse_script("test u\n  seg 200t jump until ballbelow 300\n  seg 9t until onground\n  seg 5t until balldist 250.5\nend\n").unwrap();
+        let until: Vec<_> = u[0].segments.iter().map(|s| s.until).collect();
+        assert_eq!(until, [Some(Until::BallBelow(300.0)), Some(Until::OnGround), Some(Until::BallDist(250.5))]);
+        assert!(Until::BallBelow(300.0).holds(false, [0.0; 3], [0.0, 0.0, 299.0], -1.0));
+        assert!(!Until::BallBelow(300.0).holds(false, [0.0; 3], [0.0, 0.0, 299.0], 1.0), "rising");
+        assert!(Until::BallDist(10.0).holds(false, [1.0, 1.0, 1.0], [5.0, 5.0, 5.0], 0.0));
+        assert!(parse_script("test x\n  seg 1 until wobble\nend\n").is_err());
         assert!(parse_script("test x\n").is_err());
     }
 

@@ -98,6 +98,12 @@ struct Segment {
     // Leave the game's own input alone (e.g. from a virtual gamepad) and
     // record it, instead of overriding it.
     bool manual = false;
+    // `until onground | ballbelow Z | balldist D`: the segment also ends on
+    // the first tick that starts with this true (car on the ground; ball
+    // centre below z = Z and falling; ball centre within D uu of the car's
+    // origin), so a pogo's jumps follow the ball wherever it really goes.
+    enum class Until { None, OnGround, BallBelow, BallDist } until = Until::None;
+    float until_value = 0;
 };
 
 struct Body {
@@ -312,6 +318,13 @@ std::vector<Test> parse_tests(std::istream& in, std::string& err) {
                     std::string v; ss >> v;
                     ok = v == "on" || v == "off";
                     s.ballcam = v == "on";
+                }
+                else if (k == "until" && !car2) {
+                    std::string c; ss >> c;
+                    if (c == "onground") s.until = Segment::Until::OnGround;
+                    else if (c == "ballbelow") { s.until = Segment::Until::BallBelow; ok = static_cast<bool>(ss >> s.until_value); }
+                    else if (c == "balldist") { s.until = Segment::Until::BallDist; ok = static_cast<bool>(ss >> s.until_value); }
+                    else return fail("until onground | ballbelow Z | balldist D");
                 }
                 else return fail("unknown seg key '" + k + "'");
                 if (!ok) return fail("bad value for '" + k + "'");
@@ -1137,13 +1150,29 @@ private:
         }
     }
 
+    // A segment's `until` condition, from the state at the start of this tick.
+    bool until_holds(const Segment& s, CarWrapper& car, BallWrapper& ball) {
+        using U = Segment::Until;
+        if (s.until == U::None) return false;
+        if (s.until == U::OnGround) return car.IsOnGround();
+        if (ball.IsNull()) return false;
+        const Vector b = ball.GetLocation();
+        if (s.until == U::BallBelow) return b.Z < s.until_value && ball.GetVelocity().Z < 0;
+        const Vector c = car.GetLocation();
+        const float dx = b.X - c.X, dy = b.Y - c.Y, dz = b.Z - c.Z;
+        return std::sqrt(dx * dx + dy * dy + dz * dz) < s.until_value;
+    }
+
     // Move to the segment this tick belongs to. Time-based segments end on
-    // game time (once per rendered frame), tick-based ones on Run ticks.
-    void advance_segments(CarWrapper& car, float now) {
+    // game time (once per rendered frame), tick-based ones on Run ticks, and
+    // either one early once its `until` holds.
+    void advance_segments(CarWrapper& car, BallWrapper& ball, float now) {
         const auto& segs = test().segments;
         while (seg_ < segs.size()) {
             const Segment& s = segs[seg_];
-            if (s.ticks > 0) {
+            if (until_holds(s, car, ball)) {
+                seg_start_ = now;
+            } else if (s.ticks > 0) {
                 if (seg_ticks_ < s.ticks) break;
                 seg_start_ = now;
             } else {
@@ -1237,7 +1266,7 @@ private:
                 apply_segment_start(car);
             }
         } else {
-            advance_segments(car, now);
+            advance_segments(car, ball, now);
             if (seg_ >= test().segments.size()) {
                 *input = ControllerInput{};
                 last_input_ = *input;
