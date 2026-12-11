@@ -20,7 +20,10 @@ enum btInternalEdgeAdjustFlags
 {
 	BT_TRIANGLE_CONVEX_BACKFACE_MODE = 1,
 	BT_TRIANGLE_CONCAVE_DOUBLE_SIDED = 2,  //double sided options are experimental, single sided is recommended
-	BT_TRIANGLE_CONVEX_DOUBLE_SIDED = 4
+	BT_TRIANGLE_CONVEX_DOUBLE_SIDED = 4,
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #61): when the contact is
+	// as near to two edges (a vertex contact), the later edge is used.
+	BT_TRIANGLE_RLCAL_LAST_NEAREST_EDGE = 8
 };
 
 ///Call btGenerateInternalEdgeInfo to create triangle info, store in the shape 'userInfo'

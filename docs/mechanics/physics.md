@@ -450,7 +450,8 @@ between the post's front face and its side, not off a rounded surface.
 | Collision shape of the goal frame | Sharp edges with one small 45° bevel (8 uu): post inner face at x 896, front face y 5120 from x 904; crossbar underside z 640, front face from z 648. The rounded posts you see are visual only | ✅ the game's own collision meshes (`FieldCollision_Standard`, UModel export of Stadium_P) are the same triangles as RocketSim's dumped meshes; 🧪 cross-sections of the mesh |
 | Edge bounce | Along the average of the touched faces' normals (made a unit vector), restitution 0.6 along it | ✅ 29 of 53 `frame_post` bounce ticks: the game's normal is RocketSim's mean to 0.1°; with [PATCHES #59](../../vendor/PATCHES.md#59-the-balls-averaged-world-contact-normal-is-a-unit-vector) the velocity and spin after the bounce match to 0.01 uu/s (`frame_post_p0_*`, `_p15_*`, `_p30_*`, `post_edge_3500`) |
 | Spin off an edge | Friction along the face spins the ball against its slide, like a flat wall | ✅ `frame_post_p15_1500`: spin z −2.18 rad/s after the post corner (before #59 RocketSim spun it +1.40) |
-| Which points count | Not settled: on some crossbar, corner and rolling-ramp bounces the game averages a different set of points than RocketSim, 100–2000 uu/s off on that tick (`frame_bar_m80_*`, `frame_bar_p0_*`, `ramp_roll_x1100_*`) | 🧪 [PATCHES "Still open"](../../vendor/PATCHES.md#still-open-which-contact-points-the-game-averages-) |
+| Which points count | Each place the ball touches counts once, however many triangles meet there (an edge or corner shared by 4 triangles is not weighted 4×) | ✅ with [PATCHES #61](../../vendor/PATCHES.md#61-ball-world-contacts-merge-per-point-a-vertex-contact-takes-the-later-edge) crossbar bounces match the game exactly at the seam in the middle of the bar (`frame_bar_m30_1500`, `post_bar_2000`) and at x = 500; `ramp_air` and `ramp_diag` exact; crossbar one-step error 62.7 → 17.5 uu/s rms |
+| Still off | The goal's top corners (post meets crossbar) and some rolling ramp ticks: 250–1100 uu/s off on the bounce tick (`frame_corner_x60_z60_*`, `ramp_roll_x1100_3000`, `frame_bar_p30_*`) | 🧪 [PATCHES #61 "Still open"](../../vendor/PATCHES.md#still-open-after-61-) |
 | Back-wall ramp beside the goal | An 8-facet curve (11.25° steps) from the floor to z 160 over y 4970–5120, flatter and shorter than the side wall's ramp (to z 355). The game's normals on flying shots match its facets to 1–2° | ✅ `ramp_air_*` (run 20261210-191751); the side ramp and the flat wall above z 200 match exactly |
 
 What it means when you play:
@@ -465,7 +466,15 @@ What it means when you play:
   `_p30_*`: v (−599, −1375) at 2500, (−842, −1929) at 3500). With its centre
   on the crossbar line the bounce surface is tilted 22.5° down (the front
   face and the bevel 1:1), and the ball leaves 50–53° below straight back,
-  into the floor in front of the goal (✅ `frame_bar_p0_*`).
+  into the floor in front of the goal (✅ `frame_bar_p0_*`). That holds
+  across the whole bar, including dead centre (x = 0), where the bar is two
+  mesh pieces (✅ `frame_bar_m30_1500`, `post_bar_2000`, #61). A ball a
+  little lower, centre 60 uu below the bar line, bounces off the bevel
+  alone: 45° down, the same at x = 0 and x = 500 (✅
+  `frame_bar_m60_2500`, `frame_bar_x500_m60_2500`).
+- **Top corners of the goal.** Where the post meets the crossbar, the sim
+  is still off by up to ~700 uu/s on the bounce tick, so don't trust a
+  training replay's exact rebound off the top corner (🧪).
 - **Where it meets the edge decides the angle.** Off the same spot a harder
   shot comes off on nearly the same line, just faster (the post corner: 23.7°
   at 2500, 23.6° at 3500).
