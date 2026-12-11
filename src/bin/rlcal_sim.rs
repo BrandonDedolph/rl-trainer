@@ -84,7 +84,8 @@ struct Tick {
     ball1: BallState,
     controls: CarControls,
     jump_pressed: bool,
-    /// Suspension rays (RocketSim order) that hit the ball this tick.
+    /// Suspension rays (RocketSim order) that hit the ball this tick
+    /// (`CarState::wheels_on_ball`, vendor/PATCHES.md #55).
     wheel_ball: [bool; 4],
     hit: bool,
     extra: bool,
@@ -96,36 +97,26 @@ struct Run {
     ticks: Vec<Tick>,
 }
 
-/// Which suspension rays hit the ball: the wheel rays from the car's state at
-/// the start of the tick (RocketSim traces them before Bullet's step) against
-/// the ball's sphere, and RocketSim reports that wheel in contact.
-fn wheel_ball_contacts(cfg: &CarConfig, car0: &CarState, car1: &CarState, ball0: &BallState, radius: f32) -> [bool; 4] {
-    let mut out = [false; 4];
-    let (f, r, u) = (arr(car0.rot_mat.forward), arr(car0.rot_mat.right), arr(car0.rot_mat.up));
-    let pos = arr(car0.pos);
-    let ball = arr(ball0.pos);
-    for (i, o) in out.iter_mut().enumerate() {
-        let w = if i < 2 { cfg.front_wheels } else { cfg.back_wheels };
-        let mut off = arr(w.connection_point_offset);
-        if i % 2 == 1 {
-            off[1] = -off[1];
-        }
-        let hard = [0, 1, 2].map(|k| pos[k] + f[k] * off[0] + r[k] * off[1] + u[k] * off[2]);
-        let dir = u.map(|c| -c);
-        // patch #7: the ray reaches rest length + wheel radius.
-        let len = w.suspension_rest_length + w.wheel_radius;
-        let oc = sub(hard, ball);
-        let b = dot(oc, dir);
-        let c = dot(oc, oc) - radius * radius;
-        let disc = b * b - c;
-        if disc < 0.0 {
-            continue;
-        }
-        let t = -b - disc.sqrt();
-        *o = (0.0..=len).contains(&t) && car1.wheels_with_contact[i];
-    }
-    out
+/// How far the ball's surface is from the car's hitbox (uu, 0 inside), from
+/// the state at the start of the tick. Since vendor/PATCHES.md #55 a wheel on
+/// the ball also sets `ball_hit_info`, so on a tick with wheels on the ball a
+/// body hit is told apart by this gap: RocketSim's car-ball contacts form
+/// within 1.905 uu of the box (#31).
+fn hitbox_gap(cfg: &CarConfig, car0: &CarState, ball0: &BallState, radius: f32) -> f32 {
+    let d = sub(arr(ball0.pos), arr(car0.pos));
+    let axes = [arr(car0.rot_mat.forward), arr(car0.rot_mat.right), arr(car0.rot_mat.up)];
+    let (half, off) = (arr(cfg.hitbox_size), arr(cfg.hitbox_pos_offset));
+    let out: f32 = (0..3)
+        .map(|k| {
+            let local = dot(d, axes[k]) - off[k];
+            (local.abs() - half[k] / 2.0).max(0.0).powi(2)
+        })
+        .sum();
+    (out.sqrt() - radius).max(0.0)
 }
+
+/// Contact within this gap counts as a body hit (#31's 1.905 uu).
+const HITBOX_GAP_MAX: f32 = 1.95;
 
 fn controls(seg: &ScriptSeg, s: Settings, car: &CarState, ball: &BallState, prev_jump: bool) -> CarControls {
     let sens = |x: f32, k: f32| (quantize(x) * k).clamp(-1.0, 1.0);
@@ -269,18 +260,27 @@ fn simulate(t: &ScriptTest, base: Settings) -> Run {
             (
                 b.ball_hit_info.is_valid
                     && (!a.ball_hit_info.is_valid || a.ball_hit_info.tick_count_when_hit != b.ball_hit_info.tick_count_when_hit),
+                // A wheel touch (#55) validates ball_hit_info without an extra
+                // impulse, so compare the impulse's tick even on the first touch.
                 b.ball_hit_info.is_valid
-                    && (!a.ball_hit_info.is_valid
-                        || a.ball_hit_info.tick_count_when_extra_impulse_applied
-                            != b.ball_hit_info.tick_count_when_extra_impulse_applied),
+                    && a.ball_hit_info.tick_count_when_extra_impulse_applied
+                        != b.ball_hit_info.tick_count_when_extra_impulse_applied,
             )
         };
-        let (hit, extra) = changed(&car0, &car1);
+        let (touch, extra) = changed(&car0, &car1);
+        // A touch is a body hit unless the wheels on the ball explain it.
+        let wheel_ball = car1.wheels_on_ball;
+        let hit = touch
+            && (extra || !wheel_ball.iter().any(|w| *w) || hitbox_gap(&cfg, &car0, &ball0, ball_radius) < HITBOX_GAP_MAX);
         let (car2_hit, car2_extra) = match (car2, c2_0) {
-            (Some(id), Some(a)) => changed(&a, &arena.pin_mut().get_car(id)),
+            (Some(id), Some(a)) => {
+                let b = arena.pin_mut().get_car(id);
+                let (t, e) = changed(&a, &b);
+                let on_ball = b.wheels_on_ball.iter().any(|w| *w);
+                (t && (e || !on_ball || hitbox_gap(CarConfig::octane(), &a, &ball0, ball_radius) < HITBOX_GAP_MAX), e)
+            }
             _ => (false, false),
         };
-        let wheel_ball = wheel_ball_contacts(&cfg, &car0, &car1, &ball0, ball_radius);
         ticks.push(Tick { car0, car1, ball0, ball1, controls: c, jump_pressed, wheel_ball, hit, extra, car2_hit, car2_extra });
     }
     Run { ticks }

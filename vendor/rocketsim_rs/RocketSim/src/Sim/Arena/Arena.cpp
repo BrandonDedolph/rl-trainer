@@ -722,8 +722,35 @@ void Arena::Step(int ticksToSimulate) {
 		ball->_tickStartPos = ball->_rigidBody.getWorldTransform().m_origin * BT_TO_UU;
 		ball->_tickStartVel = ball->_rigidBody.m_linearVelocity * BT_TO_UU;
 
-		for (Car* car : _cars)
+		for (Car* car : _cars) {
 			car->_PreTickUpdate(gameMode, tickTime, _mutatorConfig);
+
+			// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #55): a wheel on the
+			// ball is a touch in Rocket League (Ball_TA.OnCarTouch) but not a hit
+			// (no Car_TA.OnHitBall, no extra hit impulse). Record it as the car's
+			// last touch; a body hit later in this tick overwrites it. Was: wheel
+			// contact left ballHitInfo alone.
+			if (car->_internalState.isDemoed)
+				continue;
+			btVector3 sum = btVector3(0, 0, 0);
+			int n = 0;
+			for (int w = 0; w < 4; w++) {
+				if (car->_internalState.wheelsOnBall[w]) {
+					sum += car->_bulletVehicle.m_wheelInfo[w].m_raycastInfo.m_contactPointWS;
+					n++;
+				}
+			}
+			if (n) {
+				const btTransform& ballTrans = ball->_rigidBody.getWorldTransform();
+				BallHitInfo& hit = car->_internalState.ballHitInfo;
+				hit.isValid = true;
+				// As Ball::_OnHit: the contact point in the ball's frame
+				hit.relativePosOnBall = ballTrans.invXform(sum / n) * BT_TO_UU;
+				hit.ballPos = ballTrans.m_origin * BT_TO_UU;
+				hit.extraHitVel = Vec();
+				hit.tickCountWhenHit = tickCount;
+			}
+		}
 
 		if (hasArenaStuff && !ballOnly) {
 			for (BoostPad* pad : _boostPads)

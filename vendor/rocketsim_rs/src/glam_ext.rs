@@ -524,6 +524,7 @@ pub struct CarStateA {
     pub last_controls: CarControls,
     pub ground_normal: Vec3A,
     pub wheels_have_world_contact: bool,
+    pub wheels_on_ball: [bool; 4],
 }
 
 impl Default for CarStateA {
@@ -565,6 +566,7 @@ impl Default for CarStateA {
             last_controls: CarControls::default(),
             ground_normal: Vec3A::Z,
             wheels_have_world_contact: true,
+            wheels_on_ball: [false; 4],
         }
     }
 }
@@ -608,6 +610,7 @@ impl From<CarState> for CarStateA {
             last_controls: value.last_controls,
             ground_normal: value.ground_normal.into(),
             wheels_have_world_contact: value.wheels_have_world_contact,
+            wheels_on_ball: value.wheels_on_ball,
         }
     }
 }
@@ -651,6 +654,7 @@ impl From<CarStateA> for CarState {
             last_controls: value.last_controls,
             ground_normal: value.ground_normal.into(),
             wheels_have_world_contact: value.wheels_have_world_contact,
+            wheels_on_ball: value.wheels_on_ball,
         }
     }
 }

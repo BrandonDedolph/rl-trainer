@@ -4,8 +4,16 @@
 
 #include "../../../libsrc/bullet3-3.24/BulletDynamics/Dynamics/btDynamicsWorld.h"
 #include "../../../libsrc/bullet3-3.24/BulletDynamics/ConstraintSolver/btContactConstraint.h"
+#include "../../../libsrc/bullet3-3.24/BulletDynamics/ConstraintSolver/btTypedConstraint.h"
+#include "../../../libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btSphereShape.h"
 
 RS_NS_START
+
+// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #50, #51): a wheel ray's hit object is the ball
+bool btVehicleRL::isBallContact(const btWheelInfoRL& wheel) {
+	const btCollisionObject* obj = (const btCollisionObject*)wheel.m_raycastInfo.m_groundObject;
+	return obj && obj->getUserIndex() == BT_USERINFO_TYPE_BALL;
+}
 
 btVehicleRL::btVehicleRL(
 	const btVehicleTuning& tuning, 
@@ -138,6 +146,30 @@ float btVehicleRL::rayCast(btWheelInfoRL& wheel) {
 	
 	btAssert(m_vehicleRaycaster);
 	btCollisionObject* object = (btCollisionObject*)m_vehicleRaycaster->castRay(source, target, m_chassisBody, rayResults);
+
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #56): the exact ray-sphere
+	// hit on the ball. Bullet 3's ray test against a convex shape
+	// (btSubsimplexConvexCast) is approximate: its normal was off by up to a
+	// few degrees, where Rocket League's push (#50) and friction follow the
+	// exact one.
+	if (object && object->getUserIndex() == BT_USERINFO_TYPE_BALL &&
+		object->getCollisionShape()->getShapeType() == SPHERE_SHAPE_PROXYTYPE) {
+		float radius = ((const btSphereShape*)object->getCollisionShape())->getRadius();
+		btVector3 dir = target - source;
+		float len = dir.length();
+		dir /= len;
+		btVector3 oc = source - object->getWorldTransform().getOrigin();
+		float b = oc.dot(dir);
+		float disc = b * b - (oc.length2() - radius * radius);
+		float t = disc >= 0 ? -b - sqrtf(disc) : -1;
+		if (t >= 0 && t <= len) {
+			rayResults.m_hitPointInWorld = source + dir * t;
+			rayResults.m_hitNormalInWorld = (rayResults.m_hitPointInWorld - object->getWorldTransform().getOrigin()) / radius;
+			rayResults.m_distFraction = t / len;
+		} else {
+			object = NULL;
+		}
+	}
 
 	// See: I23
 	if (object) {
@@ -329,6 +361,20 @@ void btVehicleRL::updateSuspension(float deltaTime) {
 			m_chassisBody->applyImpulse(force, contactPointOffset);
 		}
 	}
+
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #50): every tick a wheel's
+	// ray is on the ball, Rocket League gives the ball a fixed impulse of 1 (BT
+	// units: 1.667 uu/s on the 30 kg ball) along the contact normal, through its
+	// centre (no spin), whatever the suspension's compression or the relative
+	// velocity; the car gets no reaction from it. Was: nothing (the suspension
+	// pushed only the car).
+	for (int i = 0; i < getNumWheels(); i++) {
+		btWheelInfoRL& wheel = m_wheelInfo[i];
+		if (wheel.m_raycastInfo.m_isInContact && isBallContact(wheel)) {
+			btRigidBody* ball = (btRigidBody*)wheel.m_raycastInfo.m_groundObject;
+			ball->applyCentralImpulse(-wheel.m_raycastInfo.m_contactNormalWS * RLConst::BTVehicle::WHEEL_BALL_PUSH_IMPULSE);
+		}
+	}
 }
 
 // See: I25
@@ -341,6 +387,12 @@ void btVehicleRL::calcFrictionImpulses(float timeStep, bool sideOnly) {
 		btWheelInfoRL& wheel = m_wheelInfo[i];
 
 		btRigidBody* groundObject = (btRigidBody*)wheel.m_raycastInfo.m_groundObject;
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #51): Rocket League's
+		// wheel friction treats the ball as a static surface: the brake and side
+		// friction take the car's own velocity at the contact (not relative to
+		// the ball's), and the ball's mass doesn't enter the side impulse.
+		if (groundObject && isBallContact(wheel))
+			groundObject = &btTypedConstraint::getFixedBody();
 		if (groundObject) {
 			// Axle direction (includes steering turn)
 			btVector3 axleDir = wheel.m_worldTransform.getBasis().getColumn(m_indexRightAxis);

@@ -288,6 +288,8 @@ impl From<&Car> for CarState {
             last_controls: c.last_controls.into(),
             ground_normal: vec3(c.ground_normal),
             wheels_have_world_contact: c.wheels_have_world_contact,
+            // Output only (vendor/PATCHES.md #55); not recorded.
+            wheels_on_ball: [false; 4],
         }
     }
 }
