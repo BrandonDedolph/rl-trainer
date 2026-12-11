@@ -333,7 +333,7 @@ mod tests {
     use super::*;
     use crate::kickoff::KICKOFF_BOOST;
     use crate::labs::speedflip::{
-        ideal::{IDEAL_TICKS, ideal},
+        ideal::{PINNED_TICKS, coached, ideal},
         metrics::WHEEL_NAMES,
         script::Side,
     };
@@ -408,18 +408,22 @@ mod tests {
         }
     }
 
-    /// Each spawn's ideal speedflip, run through the metrics: the events land
-    /// where the script put them, it's a proper speedflip, and the time to
-    /// ball is the pinned one.
+    /// Each spawn's pinned speedflips (fastest and coached), run through the
+    /// metrics: the events land where the script put them, it's a proper
+    /// speedflip landing within 20° of flat, and the time to ball is the
+    /// pinned one.
     #[test]
     fn ideal_speedflips_regression() {
         let Some((map, cfg)) = setup() else { return };
-        for &(spawn, side, ticks) in IDEAL_TICKS {
-            let p = ideal(spawn, side);
+        let cfg = MetricsConfig { max_landing_deg: 20.0, ..cfg };
+        let cases = PINNED_TICKS.iter().flat_map(|&(spawn, side, fast, coach)| {
+            [("fastest", ideal(spawn, side), fast), ("coached", coached(spawn, side), coach)].map(move |c| (spawn, side, c))
+        });
+        for (spawn, side, (label, p, ticks)) in cases {
             let (arena, car) = kickoff_arena(spawn, &user_controls());
             let frames = attempt(&arena, car, &p, &map);
             let m = analyze(&frames, &cfg);
-            let name = format!("{spawn:?} {side:?}");
+            let name = format!("{spawn:?} {side:?} {label}");
             assert_eq!(m.first_jump, Some(p.jump_tick), "{name}");
             let d = m.dodge.unwrap_or_else(|| panic!("{name}: no dodge"));
             assert_eq!((d.tick, d.delay), (p.dodge_tick(), p.dodge_delay), "{name}");
@@ -440,14 +444,16 @@ mod tests {
     #[test]
     fn mirror_symmetry() {
         let Some((map, cfg)) = setup() else { return };
-        let t = |spawn: Spawn, side: Side| {
-            let (arena, car) = kickoff_arena(spawn, &user_controls());
-            analyze(&attempt(&arena, car, &ideal(spawn, side), &map), &cfg).contact.map(|c| c.ticks)
-        };
-        for spawn in [Spawn::DiagonalRight, Spawn::OffCenterRight, Spawn::Center] {
-            for side in [Side::Left, Side::Right] {
-                let (a, b) = (t(spawn, side), t(spawn.mirrored(), side.other()));
-                assert!(a.zip(b).is_some_and(|(a, b)| a.abs_diff(b) <= 1), "{spawn:?} {side:?}: {a:?} vs {b:?}");
+        for pinned in [ideal, coached] {
+            let t = |spawn: Spawn, side: Side| {
+                let (arena, car) = kickoff_arena(spawn, &user_controls());
+                analyze(&attempt(&arena, car, &pinned(spawn, side), &map), &cfg).contact.map(|c| c.ticks)
+            };
+            for spawn in [Spawn::DiagonalRight, Spawn::OffCenterRight, Spawn::Center] {
+                for side in [Side::Left, Side::Right] {
+                    let (a, b) = (t(spawn, side), t(spawn.mirrored(), side.other()));
+                    assert!(a.zip(b).is_some_and(|(a, b)| a.abs_diff(b) <= 1), "{spawn:?} {side:?}: {a:?} vs {b:?}");
+                }
             }
         }
     }

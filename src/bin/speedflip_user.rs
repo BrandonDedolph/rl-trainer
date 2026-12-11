@@ -2,7 +2,8 @@
 //! `.rlrec`), measured part by part, transplanted onto RL kickoffs in
 //! RocketSim, and compared with the searched optimum (brief §8).
 //!
-//! `cargo run --release --bin speedflip_user -- [dir] [--rlcal]` (default dir
+//! `cargo run --release --bin speedflip_user -- [dir] [--rlcal | --rlcal-pinned]
+//! [--threads 6] [--max-landing 20]` (default dir
 //! `data/recordings`). Times to ball are [`approach_ticks`]: sub-tick, to
 //! 200 uu from the ball's centre.
 
@@ -11,9 +12,10 @@ use std::path::Path;
 use rl_trainer::input::InputMap;
 use rl_trainer::kickoff::Spawn;
 use rl_trainer::labs::speedflip::{
-    ideal::{ideal, starting_point},
+    ideal::{coached, ideal, starting_point},
     metrics::{MetricsConfig, TICK_MS, analyze},
     rlrec::{self, Found, Measured},
+    robust::{self, Runner},
     script::{Side, SpeedflipParams, rlcal_seg, segments},
     sim::{Dim, approach_ticks, attempt, dims, evaluate, init_rocketsim, kickoff_arena, optimize, score, sweep},
 };
@@ -50,8 +52,11 @@ struct CaseResult {
     pre: SpeedflipParams,
     median_script: f32,
     attempts: Vec<(f32, bool)>,
+    /// The pinned coached flip (the most forgiving) and the fastest one.
     opt: SpeedflipParams,
     opt_t: f32,
+    fast: SpeedflipParams,
+    fast_t: f32,
     classic: SpeedflipParams,
     classic_t: f32,
 }
@@ -62,8 +67,13 @@ fn main() {
         std::process::exit(1);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let dir = args.iter().find(|a| !a.starts_with("--")).map_or(record::RECORDINGS_DIR, String::as_str);
+    // The first argument that isn't a flag or a flag's value.
+    let valued = ["--max-landing", "--threads"];
+    let dir = (0..args.len())
+        .find(|&i| !args[i].starts_with("--") && (i == 0 || !valued.contains(&args[i - 1].as_str())))
+        .map_or(record::RECORDINGS_DIR, |i| args[i].as_str());
     let rlcal = args.iter().any(|a| a == "--rlcal");
+    let threads: usize = args.iter().position(|a| a == "--threads").and_then(|i| args.get(i + 1)?.parse().ok()).unwrap_or(6);
 
     // ---------------------------------------------------------------- data
     let recs: Vec<Recording> = record::list(Path::new(dir)).iter().filter_map(|p| Recording::load(p).ok()).collect();
@@ -83,7 +93,8 @@ fn main() {
     );
     let map: InputMap = rlrec::input_map(&recs[0]);
     let controls = map.controls().clone();
-    let mut cfg = MetricsConfig { dodge_deadzone: controls.dodge_deadzone, ..Default::default() };
+    // Landings held to 20° off flat, as the pinned optima were searched.
+    let mut cfg = MetricsConfig { dodge_deadzone: controls.dodge_deadzone, max_landing_deg: 20.0, ..Default::default() };
     if let Some(v) = args.iter().position(|a| a == "--max-landing").and_then(|i| args.get(i + 1)?.parse().ok()) {
         cfg.max_landing_deg = v;
     }
@@ -171,6 +182,9 @@ fn main() {
         let (arena, car) = kickoff_arena(Spawn::Center, &controls);
         let med = SpeedflipParams { side: Side::Left, jump_tick: 30, steer: 0.0, steer_ticks: 0, ..median };
         let (user, _) = optimize(&arena, car, med, &map, &cfg, 4, &prejump_dims(), &|_| true);
+        // `_v2`: the optima re-searched with landings held to 20° (the
+        // first set, without the suffix, stays as it was for in-game runs
+        // already under way); `speedflip_coach_*`: the coached flips.
         let mut tests = vec![("speedflip_user_median".to_string(), Spawn::Center, user)];
         for (spawn, side) in [
             (Spawn::Center, Side::Left),
@@ -179,7 +193,8 @@ fn main() {
             (Spawn::OffCenterRight, Side::Left),
             (Spawn::OffCenterLeft, Side::Right),
         ] {
-            tests.push((format!("speedflip_opt_{}_{}", spawn.name(), side.name()), spawn, ideal(spawn, side)));
+            tests.push((format!("speedflip_opt_{}_{}_v2", spawn.name(), side.name()), spawn, ideal(spawn, side)));
+            tests.push((format!("speedflip_coach_{}_{}", spawn.name(), side.name()), spawn, coached(spawn, side)));
         }
         emit_rlcal(&tests, &map, &controls);
         return;
@@ -187,12 +202,13 @@ fn main() {
     let centre_only = args.iter().any(|a| a == "--centre-only");
 
     // ------------------------------------------------------------ kickoffs
+    // The user flips left: every spawn with a left flip, their own pads unmirrored.
     let cases = [
         Case { spawn: Spawn::Center, side: Side::Left },
         Case { spawn: Spawn::DiagonalRight, side: Side::Left },
-        Case { spawn: Spawn::DiagonalRight, side: Side::Right },
+        Case { spawn: Spawn::DiagonalLeft, side: Side::Left },
         Case { spawn: Spawn::OffCenterRight, side: Side::Left },
-        Case { spawn: Spawn::OffCenterRight, side: Side::Right },
+        Case { spawn: Spawn::OffCenterLeft, side: Side::Left },
     ];
     let cases: Vec<Case> = cases.into_iter().filter(|c| !centre_only || c.spawn == Spawn::Center).collect();
     let results: Vec<CaseResult> = std::thread::scope(|sc| {
@@ -215,12 +231,13 @@ fn main() {
                             (t, score(&frames, &m, cfg) < 1000.0)
                         })
                         .collect();
-                    let (opt, opt_t) = optimize(&arena, car, pre, map, cfg, 6, &dims(), &|_| true);
+                    let (opt, fast) = (coached(c.spawn, c.side), ideal(c.spawn, c.side));
+                    let (opt_t, fast_t) = (evaluate(&arena, car, &opt, map, cfg), evaluate(&arena, car, &fast, map, cfg));
                     // Classic style: stick toward the flip, air roll only after the dodge.
                     let classic_ok = |p: &SpeedflipParams| p.roll_start >= 1 && p.dodge_angle_deg >= 0.0;
                     let cstart = SpeedflipParams { jump_tick: pre.jump_tick, steer: pre.steer, steer_ticks: pre.steer_ticks, ..starting_point(c.side) };
                     let (classic, classic_t) = optimize(&arena, car, cstart, map, cfg, 6, &dims(), &classic_ok);
-                    CaseResult { pre, median_script, attempts, opt, opt_t, classic, classic_t }
+                    CaseResult { pre, median_script, attempts, opt, opt_t, fast, fast_t, classic, classic_t }
                 })
             })
             .collect();
@@ -249,7 +266,15 @@ fn main() {
             r.attempts.len()
         );
         println!("  user median as a script: {:.1}", ms(r.median_script));
-        println!("  joint optimum: {:.1}  {}", ms(r.opt_t), r.opt.code());
+        let run = Runner { spawn: c.spawn, controls: &controls, map: &map, cfg: &cfg, threads };
+        let errors = robust::samples(400, robust::HUMAN, 99);
+        let rob = |p: &SpeedflipParams| {
+            let r = run.robustness(p, &errors);
+            format!("mean {:.1} under ±2 ticks ±5° (loss {:.1}, p90 {:.1}, clean {:.0}%)", r.mean_ms(), r.mean_loss_ms, r.p90_loss_ms, r.proper * 100.0)
+        };
+        println!("  user median as a script, {}", rob(&r.pre));
+        println!("  fastest (pinned): {:.1}, {}", ms(r.fast_t), rob(&r.fast));
+        println!("  coached (pinned): {:.1}, {}", ms(r.opt_t), rob(&r.opt));
         println!("  classic-style optimum (stick toward flip, roll after dodge): {:.1}  {}", ms(r.classic_t), r.classic.code());
     }
 
@@ -258,7 +283,7 @@ fn main() {
     let (arena, car) = kickoff_arena(c.spawn, &controls);
     let user = r.pre;
     let user_t = ms(evaluate(&arena, car, &user, &map, &cfg));
-    println!("\nper part, centre kickoff, others at the user's median ({user_t:.1} ms) / at the joint optimum ({:.1} ms):", ms(r.opt_t));
+    println!("\nper part, centre kickoff, others at the user's median ({user_t:.1} ms) / at the coached optimum ({:.1} ms):", ms(r.opt_t));
     println!(
         "{:28} {:>7} {:>7} {:>8} {:>7} {:>9} {:>14} {:>14}",
         "part", "user", "best", "gain ms", "ms/unit", "opt value", "5ms window@user", "5ms window@opt"
@@ -326,8 +351,52 @@ fn main() {
         println!("  {g:6.1}  {n}");
     }
 
+    // Fixes in order: from the user's median, move one part at a time to the
+    // coached flip's value, each time the one that gains most given the
+    // fixes before it (single-part gains don't add up: some parts pay only
+    // together).
+    let run = Runner { spawn: c.spawn, controls: &controls, map: &map, cfg: &cfg, threads };
+    let errors = robust::samples(200, robust::HUMAN, 99);
+    let mean_ms = |p: &SpeedflipParams| run.robustness(p, &errors).mean_ms();
+    println!(
+        "\nfixes in order, centre (ms done exactly / mean under ±2 ticks ±5°): user median {:.1} / {:.1}",
+        user_t,
+        mean_ms(&user)
+    );
+    let mut cur = user;
+    let mut todo: Vec<&Dim> = ds.iter().filter(|d| ((d.get)(&cur) - (d.get)(&r.opt)).abs() > 1e-3).collect();
+    let mut prev = user_t;
+    while !todo.is_empty() {
+        let cands: Vec<SpeedflipParams> = todo
+            .iter()
+            .map(|d| {
+                let mut q = cur;
+                (d.set)(&mut q, (d.get)(&r.opt));
+                q
+            })
+            .collect();
+        let scores = run.objective(&cands, &[]);
+        let k = (0..cands.len()).min_by(|&a, &b| scores[a].total_cmp(&scores[b])).unwrap();
+        let d = todo.remove(k);
+        let t = if scores[k] < 1000.0 { ms(scores[k]) } else { f32::NAN };
+        println!(
+            "  {:28} {:7.2} -> {:7.2}: {:.1} ({:+.1}) / {:.1}{}",
+            d.name,
+            (d.get)(&cur),
+            (d.get)(&r.opt),
+            t,
+            t - prev,
+            mean_ms(&cands[k]),
+            if scores[k] < 1000.0 { "" } else { "  (not a clean speedflip yet)" }
+        );
+        cur = cands[k];
+        if t.is_finite() {
+            prev = t;
+        }
+    }
+
     // The proper-flip checks on the optimum and the user median.
-    for (name, p) in [("user median", user), ("joint optimum", r.opt)] {
+    for (name, p) in [("user median", user), ("coached optimum", r.opt), ("fastest", r.fast)] {
         let frames = attempt(&arena, car, &p, &map);
         let m = analyze(&frames, &cfg);
         let l = m.landing.as_ref();
@@ -349,7 +418,7 @@ fn main() {
     if rlcal {
         let mut tests: Vec<(String, Spawn, SpeedflipParams)> = vec![("speedflip_user_median".into(), Spawn::Center, user)];
         for (c, r) in cases.iter().zip(&results) {
-            tests.push((format!("speedflip_opt_{}_{}", c.spawn.name(), c.side.name()), c.spawn, r.opt));
+            tests.push((format!("speedflip_coach_{}_{}", c.spawn.name(), c.side.name()), c.spawn, r.opt));
         }
         emit_rlcal(&tests, &map, &controls);
     }
