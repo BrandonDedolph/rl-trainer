@@ -43,6 +43,9 @@ const RESET_Z: f32 = 450.0;
 /// The same from the ground (the dribble from a pop is lower).
 const AIR_Z_GROUND: f32 = 250.0;
 const RESET_Z_GROUND: f32 = 350.0;
+/// The reset flip's touch must meet the ball at least this far from the
+/// goal line (uu) for its goal to count.
+const MIN_SHOT_DIST: f32 = 500.0;
 
 // ------------------------------------------------------------------ simulation
 
@@ -448,7 +451,10 @@ fn evaluate(v: &Variant, c: &Cand, run: &Run) -> Outcome {
     s += 100.0 * n_t.min(v.touches + 1) as f32;
     // A goal before the reset flip's touch (the dribble carried it in) is
     // a miss: in game the ball explodes there.
-    if o.goal.is_some_and(|g| o.use_hit.is_none_or(|h| g <= h)) {
+    // So is a dodge touch with the ball already at the goal mouth: the shot
+    // has to come from the reset flip, at least MIN_SHOT_DIST out.
+    let carried = o.use_hit.is_some_and(|h| ticks[h].ball0.pos.y > GOAL_Y - MIN_SHOT_DIST);
+    if o.goal.is_some_and(|g| carried || o.use_hit.is_none_or(|h| g <= h)) {
         s -= 1500.0;
         o.goal = None;
     }
