@@ -12,10 +12,11 @@
 //! (yaw air control during the lag). See
 //! docs/mechanics/findings/speedflip-optimum.md.
 //!
-//! The off-centre flips are provisional: RocketSim misses the small boost pad
-//! at (0, −2816) that the game picks up in the air (171 uu vs RocketSim's
-//! 151 uu), so their times are about 14 ticks slow against the game and the
-//! search may favour paths that happen to reach the pad.
+//! The off-centre flips are provisional: they were searched before
+//! vendor/PATCHES.md #47, when RocketSim (pickup radius 144) missed the small
+//! boost pad at (0, −2816) that the game picks up in the air with the car
+//! 171 uu away, so the search may favour paths that happen to reach the pad.
+//! #47 (radius 175.6) is in now; the off-centre search needs re-running.
 
 use super::script::{Side, SpeedflipParams};
 use crate::kickoff::Spawn;

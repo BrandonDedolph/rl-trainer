@@ -492,7 +492,8 @@ mod tests {
                     // offcenter_right's fastest right flip passes the small pad at
                     // (0, -2816) right on RocketSim's pickup edge: its mirror misses
                     // the pad and runs dry, 12 ticks later. Off-centre times are
-                    // provisional until the pad patch (ideal.rs).
+                    // provisional until they are re-searched on the pad patch
+                    // (#47, ideal.rs).
                     if a != b && spawn == Spawn::OffCenterRight && side == Side::Right && p == ideal(spawn, side) {
                         continue;
                     }
