@@ -208,6 +208,11 @@ public:
 	// car-ball extra hit impulse (Ball::_OnHit)
 	Vec _tickStartPos, _tickStartVel;
 
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #58): a wheel started
+	// touching the ball this tick (its wheelsOnBall bit was clear last tick),
+	// for the wheel touch's cadence in Arena::Step
+	bool _newWheelOnBall = false;
+
 	void _BulletSetup(GameMode gameMode, class btDynamicsWorld* bulletWorld, const MutatorConfig& mutatorConfig);
 	
 	// For construction by Arena

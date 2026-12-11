@@ -216,7 +216,9 @@ public:
 	}
 
     // Extra utility funcs
-	btVector3 getUpwardsDirFromWheelContacts();
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #57): worldOnly leaves out
+	// wheels on the ball (the auto-roll's and sticky force's surface normal).
+	btVector3 getUpwardsDirFromWheelContacts(bool worldOnly = false);
 	float getForwardSpeed();
 };
 
