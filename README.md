@@ -10,6 +10,10 @@ A native Linux desktop app, written in Rust, for practicing Rocket League mechan
 
 *Centre kickoff from above at half speed: the solid blue Octane is the author's own speedflip (pad inputs from the median-time attempt), the see-through one is the coached flip as a ghost. The ghost reaches the ball 91 ms sooner (2462 ms against 2553 ms).*
 
+![An air dribble from flat ground into a flip reset, then a dodge into the ball and a goal, at 0.75x](docs/screenshots/airdribble-reset-goal.gif)
+
+*Air dribble from flat ground to a flip reset, a dodge into the ball and a goal, at 0.75x. The ball touches only the car from the pop to the net. This is RocketSim with our patched physics and hasn't been checked in the real game yet.*
+
 ![Replay of a supersonic speedflip with the real Octane, in front of the see-through blue goal](docs/screenshots/speedflip-blue.jpg)
 
 ![The same session along the orange side wall: per-tick state and inputs at the top left, jump/dodge/cancel markers for every speedflip, and the scrubbable timeline along the bottom](docs/screenshots/speedflip-orange.jpg)
