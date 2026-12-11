@@ -201,6 +201,57 @@ Score each run with `calibration/physsuite.sh <label> <run id>`; the
 pinch numbers to compare are the ball's speed after each touch and the
 ticks with `hit_n` (how many extra impulses the game gives per pinch).
 
+## Batch A: air dribble into a flip reset (not recorded yet)
+
+7 tests, `airdribble_reset_*` (the "air dribble into a flip reset" section
+of `tests.rlcal`; findings: `docs/mechanics/findings/air-dribble-reset.md`).
+Needs the plugin rebuilt and deployed: phys.csv gains `goal_n` and
+`bworld_n*` (see "Plugin changes" below). Check those two first, then the
+ground test (the one the user asked for), then the mid-air ones that
+isolate the reset:
+
+```sh
+# A0 (5 s): check goal_n and bworld_n.
+#   post_inside120_2000: the ball goes in off nothing (RocketSim: in the goal
+#   on tick 49): goal_n is 1 on one row around row 50 after go, 0 elsewhere.
+#   If it stays 0 the hook name is wrong; the goal still shows in the ball's
+#   y (past 5124 + 91).
+#   post_edge_2000: the ball hits the post (RocketSim: tick 38): bworld_n > 0
+#   on that row with a normal pointing out of the post (mostly -y, some -x),
+#   and on no row before it. If it never fires, read ball-world contact from
+#   the ball's velocity jumps instead (as rlcal_sim does).
+calibration/rcon.py --wait "rlcal_run post_inside120_2000 post_edge_2000"
+# A1 (about 32 s of game time):
+calibration/rcon.py --wait "rlcal_run $(names airdribble_reset_)"
+```
+
+| Test | What it isolates | Run time |
+|---|---|---|
+| `airdribble_reset_ground_goal` | flat ground: hood pop, air dribble, 4-wheel reset, dodge, goal with no ball-world contact | 1.5 + 4.7 s |
+| `airdribble_reset_4w` | 4 wheels on one tick after a dribble | 1.5 + 3.2 s |
+| `airdribble_reset_3w` | tilted, 3 wheels | 1.5 + 3.3 s |
+| `airdribble_reset_dodge` | reset, dodge 14 ticks later into the ball | 1.5 + 2.1 s |
+| `airdribble_reset_held` | reset, dodge 1.54 s later (no expiry) | 1.5 + 3.5 s |
+| `airdribble_reset_dj` | reset, then a double jump | 1.5 + 2.1 s |
+| `airdribble_reset_graze` | control: 2 wheels graze, no reset; the press does nothing | 1.5 + 2.7 s |
+
+These are open-loop and chaotic (each comment gives the margin: a start
+error of 0.1 uu already loses the reset), so the in-game run will likely
+diverge from the prediction somewhere in the dribble. That still scores:
+compare per tick one-step (physcmp), and read the phases off the recording:
+
+- touches: `hit_n` rows against the comment's hitbox ticks, and the ball's
+  dv on them;
+- the reset: the first row with `wball_n` >= 3 (and `wworld_mask` 0), then
+  `has_flip` 1 and `double_jumped` 0; compare with RocketSim given the
+  recorded state (one step), not the open-loop tick;
+- the use: `dodging` / `double_jumped` on the press row, and the next
+  `hit_n`;
+- score (ground test): `goal_n` 1 (or the ball's y past 5215) with
+  `bworld_n` 0 on every row from the pop to the goal. RocketSim: reset on
+  tick 485 (4 wheels), dodge 501, its touch 503, goal on tick 561, 202 uu
+  under the crossbar.
+
 ## What the 2026-12-10 recordings say (against main's RocketSim)
 
 Historical: this is what the first session found against the RocketSim of
@@ -367,3 +418,8 @@ phys.csv:
   `wball_mask` (bit i = wheel i, as the w<i>_* columns) and `wworld_mask`
   (wheels with `bHasContactWithWorldGeometry`). For the flip-reset tests,
   where the existing `w<i>_contact` can't tell the ball from the world.
+- `goal_n` (`Ball_TA.OnHitGoal` calls since the last row), `bworld_n` and
+  `bworld_nx/ny/nz` (`Ball_TA.EventHitWorld`: the ball touched world
+  geometry, and that hit's normal), after `wworld_mask` (before the c2_*
+  columns). For the air dribble tests: the goal, and that the ball touched
+  nothing on the way.
