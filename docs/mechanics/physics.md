@@ -9,12 +9,12 @@ Units are Rocket League's: uu (Unreal units), uu/s, Z up. "Tick" means one
 T, with tick T's input (RLCal `phys.csv`). Run ids are folders of the RLCal
 runs folder (see [`calibration/tests/SESSION_NEXT.md`](../../calibration/tests/SESSION_NEXT.md)).
 
-"Patch #44–#46 (pending merge)": RocketSim patches for the flip cancel lag,
-the flip window and jump presses after a wall jump. They were measured and
-committed on a branch on 2026-12-10 and aren't in
-[`vendor/PATCHES.md`](../../vendor/PATCHES.md) on main yet. The game
-behaviour they describe is verified from the recordings named; only the
-fix to RocketSim is pending.
+Patch numbers (#1–#59) are RocketSim changes in
+[`vendor/PATCHES.md`](../../vendor/PATCHES.md), each with its evidence; all
+of them are in this repo's `vendor/`. The dated evidence behind the newer
+rules is in [`findings/`](findings/): dodge timing (#44–#46), boost pads
+(#47), wheels on the ball (#50–#58), and session 2026-12-10b (touch cadence,
+auto-roll on the ball, goal frame, ramps).
 
 Contents:
 [ticks](#ticks-and-determinism) ·
@@ -127,7 +127,7 @@ whether you have your flip back, and whether air control works.
 |---|---|
 | On the ground = 3+ wheels touching | ✅ a car with 2 wheels down keeps its "jumped" flag (`chaindash_x3` rows 180–195, run 20261210-172410); 3 wheels on the ball give the flip back (`reset_3w_1t`, run 20261210-174512) |
 | Air control, air throttle and sticky force use the **previous** tick's wheel contact | ✅ [PATCHES #8](../../vendor/PATCHES.md#8-air-control-air-throttle-and-sticky-force-use-last-ticks-wheel-contact): takeoff tick 314 of `jump_single` still gets the sticky force; landing tick 506 still gets air throttle |
-| A jump press is a ground jump only if 3+ wheels touched **before** the tick; with fewer it's a dodge or double jump | ✅ `walldash_up_x3` tick 208, `walldodge_noseup_direct` (run 20261210-172410); patch #46 (pending merge) |
+| A jump press is a ground jump only if 3+ wheels touched **before** the tick; with fewer it's a dodge or double jump | ✅ `walldash_up_x3` tick 208, `walldodge_noseup_direct` (run 20261210-172410); [PATCHES #46](../../vendor/PATCHES.md#46-jump-presses-read-last-ticks-wheel-contact-a-jump-clears-on-landing) ([findings/dodge-timing.md](findings/dodge-timing.md#jump-or-dodge-just-after-a-wall-jump)) |
 | "Has jumped" clears only on landing (3+ wheels this tick, fewer last tick) | ✅ `walldodge_noseup_direct` tick 196: a press 4 ticks after a wall jump, wheels still on the wall, does nothing; patch #46 |
 | After a jump press the wheels keep touching for 6 more ticks; the car is airborne from the 7th | ✅ `jumptime_hold_1t`, `_6t`, `_30t` (rows 2–7 four wheels, row 8 none), `walldash_up_x3` (rows 22–27 / 28), `jump_single` (press 307, contact through 313) |
 
@@ -197,7 +197,7 @@ off a ramp or the ceiling), there is no window: you keep the flip.
 
 The window is checked against the time as it stood at the start of the
 tick. Stock RocketSim added the tick first and closed the window a tick
-early (173 and 152); patch #45 (pending merge) fixes it. ✅ The game's
+early (173 and 152); [PATCHES #45](../../vendor/PATCHES.md#45-flip-window-checked-before-this-ticks-timer-step) fixes it ([findings/dodge-timing.md](findings/dodge-timing.md#flip-window)). ✅ The game's
 `jump_idle_t` equals RocketSim's `airTimeSinceJump` on every row.
 
 ## Dodge (flip)
@@ -276,14 +276,18 @@ the stick every tick.
 
 | Rule | evidence |
 |---|---|
-| Press tick D and D+1…D+4 get the full flip torque whatever the stick says; the cancel first acts on D+5 | ✅ `flipcancel_front_1`, `_2`, `_4`, `flipcancel_back_4`, `diagcancel_fr_2`, `diagcancel_fl_roll` (runs 20261210-172410, -173425); patch #44 (pending merge) |
+| Press tick D and D+1…D+4 get the full flip torque whatever the stick says; the cancel first acts on D+5 | ✅ `flipcancel_front_1`, `_2`, `_4`, `flipcancel_back_4`, `diagcancel_fr_2`, `diagcancel_fl_roll` (runs 20261210-172410, -173425); [PATCHES #44](../../vendor/PATCHES.md#44-flip-cancel-none-for-the-dodges-first-5-ticks-by-the-unscaled-stick) |
 | Not latched: after the lag, the cancel acts on the tick the stick comes back | ✅ `flipcancel_front_8` cancels on D+8 |
 | Only the pitch part is cancelled; a diagonal dodge keeps its roll torque | ✅ `diagcancel_fr_2`, `_6` |
 | Strength = 1 − \|raw stick\| (not the sensitivity-scaled value) | ✅ `speedflip_opt_center_left` holds the stick 0.6842 back: per-tick error 0.000 rad/s with 1 − 0.6875 (its byte), 0.19 with the scaled 0.924 |
 | Stock RocketSim cancelled from D itself, with the scaled pitch | 🧪 the source of the old speedflip advice, now withdrawn ([speedflip.md](speedflip.md#what-was-wrong-before)) |
 
 In ms: the earliest cancel that does anything is 42 ms after the dodge
-press. Anything you do in those first 4 ticks is wasted.
+press. Stick back on D+1…D+4 is ignored for pitch (yaw and roll air control
+still act during those ticks, so a sideways part of the stick does count).
+Stick back on D itself is not a cancel at all: the press tick's stick sets
+the dodge direction, so it becomes a back dodge. Evidence log:
+[findings/dodge-timing.md](findings/dodge-timing.md#flip-cancel).
 
 ## Air control and air roll
 
@@ -306,7 +310,7 @@ Air roll and the dodge: holding air roll on the press tick adds to the
 dodge's direction (see [Dodge](#when-a-press-is-a-dodge-and-which-way))
 and also applies its normal roll torque on that tick. ✅
 `speedflip_opt_center_left` press tick roll rate +1.217 rad/s in game
-(#44 amendment, pending merge).
+(the trainer's input path since the #44 amendment).
 
 ## Boost
 
@@ -330,8 +334,8 @@ save boost below that.
 | | small pad | big pad | evidence |
 |---|---|---|---|
 | Boost given | 12 | 100 | ✅ `boostpad_small_*` +0.12, `boostpad_big_*` +1.0 (run 20261210-172410) |
-| Respawn | 4 s | 10 s | ✅ `boostpad_small_respawn` (480 ticks), `boostpad_big_respawn` (1200 ticks) |
-| Pickup shape | the car's origin inside a vertical cylinder around the pad; hitbox and rotation don't matter | | ✅ all 44 pickups and every miss in the boost-tracked recordings fit it ([findings/boost-pads.md](findings/boost-pads.md)) |
+| Respawn | 4 s | 10 s | ✅ `boostpad_small_respawn` (480 ticks), `boostpad_big_respawn` (1199 ticks; ±1 tick from the game's frame timing, RocketSim exactly 480 / 1200) |
+| Pickup shape | the car's origin inside a vertical cylinder around the pad; the hitbox doesn't matter | | ✅ all 44 pickups and every miss in the boost-tracked recordings fit it ([findings/boost-pads.md](findings/boost-pads.md)); 🧪 rotation: every recording is level and facing ±y |
 | Pickup radius, 2D, from the car's origin | **175.6 uu** (fit 174.7–176.0); RocketSim was 144 | **207.8 uu** (fit 206.7–208.0) | ✅ `boostpad_small_dx*`, `_big_dx*`, kickoff pickups; [PATCHES #47](../../vendor/PATCHES.md#47-boost-pad-pickup-as-measured-in-game) |
 | Pickup height | origin less than **96.15 uu** above or below the pad (z 70 small, 72 big; fit 95.9–96.4); RocketSim was 95 | 🧪 same | ✅ `boostpad_height_*` (small pads only) |
 | Which position | the car's *drawn* position, interpolated one tick behind the physics: the pickup tick moves ±1 with the frame clock | | ✅ frame log `car_x/y/z`; RocketSim tests halfway through the tick (#47) |
