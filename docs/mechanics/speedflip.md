@@ -19,9 +19,9 @@ the real game says about it.
 | Air roll toward the dodge | adds to the dodge's direction on the press tick, then fights the uncancelled roll so the car comes down on its wheels ([Air control](physics.md#air-control-and-air-roll)) |
 | Landing flat | the dodge's kick is horizontal and kept on landing; a nose-first or sideways landing loses it to friction ([landing-recovery.md](landing-recovery.md)) |
 
-The car rolls about a full turn during a speedflip: the dodge's roll
-torque outweighs air control for the 0.65 s it lasts ✅ (metrics docs,
-`src/labs/speedflip/metrics.rs`; consistent with `diagcancel_*`).
+The cancel only removes the pitch part of the diagonal dodge's torque; the
+roll part keeps acting for the full 0.65 s, which is why air roll is needed
+to land on the wheels. ✅ (`diagcancel_fr_2`, `_6`; [flip-cancel.md](flip-cancel.md))
 
 ## The direction rule players get wrong
 
@@ -97,10 +97,10 @@ on patched physics.
 | Stick back on the dodge tick itself | the dodge reads the stick back: a back flip, 1–2 s lost | 🧪 `speedflip --robust` (RocketSim); the rule that the press tick's stick sets the direction is ✅ |
 | Dodging 1–6 ticks after the jump | nothing happens; you then dodge late or double jump | ✅ wheels still down ([physics](physics.md#wheel-contact-and-on-the-ground)) |
 | Cancelling 1–4 ticks after the dodge "to be safe" | no gain: it only takes effect at D+5 | ✅ `flipcancel_front_1/_2/_4` |
-| Cancel too late | the car pitches forward and lands nose first; about 3 ms per tick late near 8 ticks | 🧪 provisional (pre-#44 sweep, `docs/SPEEDFLIP.md`) |
+| Cancel too late | the flip torque keeps pitching the car forward until the cancel; it lands nose first | ✅ the rule ([flip-cancel.md](flip-cancel.md)); the cost per tick on patched physics is open |
 | Landing tilted | speed lost to friction on the first wheels | ✅ see [landing-recovery.md](landing-recovery.md) |
-| Inconsistency | the user's centre spread p10–p90 is 2493–2640 ms: worth as much as the technique gap | 🧪 transplanted free-play flips (RocketSim) |
-| Chasing the fastest scripted flip | the fastest flips lose 0.4–0.9 s on average under ±2-tick human error; the "coached" (forgiving) ones lose 1.5–22 ms | 🧪 provisional (pre-#44), `labs::speedflip::robust` |
+| Inconsistency | the user's centre spread p10–p90 was 2493–2640 ms, as much as the technique gap | 🧪 transplanted free-play flips in RocketSim before #44 (an earlier `docs/SPEEDFLIP.md`, commit 11e6cf9's parent) |
+| Chasing the fastest scripted flip | the fastest flips lose 643–905 ms on average under ±2-tick human error; the "coached" (forgiving) ones lose 1.5–12 ms | 🧪 provisional (pre-#44), `labs::speedflip::robust` |
 
 The method survives the patch even if the numbers don't: **coach the
 forgiving flip, not the fastest one.**
