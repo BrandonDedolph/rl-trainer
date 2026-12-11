@@ -8,3 +8,4 @@ pub mod kickoff;
 pub mod labs;
 pub mod record;
 pub mod rlcal;
+pub mod rlcal_play;
