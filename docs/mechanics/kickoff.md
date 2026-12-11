@@ -38,7 +38,9 @@ game gave the car the pad with its origin about 171 uu from the pad's
 centre; RocketSim's 144 uu radius missed it, so in RocketSim the car ran
 out of boost and touched 14 ticks late (274 vs 260). ✅ (`rlcal_kickoff`
 comparison on the unmerged cancel-lag branch; pad reach tests in
-[physics.md](physics.md#boost-pads))
+[physics.md](physics.md#boost-pads)). Fixed by #47 (pad radius 175.6, tested
+halfway through the tick): on the cancel-lag branch the touch is now 260, the
+game's ([findings/boost-pads.md](findings/boost-pads.md)).
 
 For players: on the off-centre kickoff, take that pad. 33.3 boost lasts
 1.0 s; the pad's 12 adds 0.36 s of boost, and missing it cost RocketSim's
