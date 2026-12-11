@@ -1316,3 +1316,181 @@ back pair only, `reset_3w_long_x` 34-45 FL, 46-58 FL+BL, 59-63 FR+FL+BL,
 Open questions: when the game's OnCarTouch re-fires during long wheel
 contact; the auto-roll with wheels on both the ball and the world at once
 (not recorded).
+
+## Dodge timing (#44–)
+
+Fitted on the 2026-12-10 recordings (runs 20261210-172247 speedflips,
+-172410 batch 2, -173425 its repeat, -173802 re-recorded `stall_*` and
+`flipwindow_air_nojump*`); see calibration/tests/SESSION_NEXT.md.
+
+## #44 Flip cancel: none for the dodge's first 5 ticks, by the unscaled stick
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateAirTorque`); input path
+`src/input/mod.rs` (`rl_dodge_controls`, new `flipping` argument) and its
+callers.
+
+**Change:**
+
+- RocketSim: the cancel (pitch torque × (1 − |pitch|) when the stick opposes
+  the dodge) only acts once the flip time before the tick is 5 ticks
+  (`RLCAL_FLIP_CANCEL_DELAY`, 5/120 s): the press tick and the 4 after it get
+  the full flip torque whatever the stick says. Was: from the press tick.
+- Input path: while RocketSim's car is flipping (`is_flipping` after the last
+  tick), the trainer hands it pitch = the unscaled stick (−DodgeForward)
+  instead of the sensitivity-scaled pitch. During a flip RocketSim uses pitch
+  only for the cancel (pitch torque is locked, pitch damping is full), so
+  nothing else changes.
+
+**Rule found** (per physics tick; D is the dodge press tick, angular rates in
+the car's frame):
+
+- Lag: 5 ticks, D to D+4; the first cancelled tick is D+5, whether the stick
+  goes back on D+1 (`flipcancel_front_1`: +1.866, +1.821, +1.777, then the
+  5.5 rad/s cap through D+4; damping only, −0.132, from D+5), D+2
+  (`flipcancel_front_2`, `diagcancel_fr_2`) or D+4 (`flipcancel_front_4`,
+  `flipcancel_back_4`, `diagcancel_fl_roll`: still no cancel on D+4).
+- It is tied to the dodge (the flip time, `dodge_t`, which counts from the
+  press: 5/120 s before tick D+5); in the air the two are the same tick.
+- Not latched: after the lag the stick is read every tick
+  (`flipcancel_front_8` cancels on D+8, the tick the stick goes back).
+- Pitch only: the roll part of a diagonal dodge keeps its full torque through
+  and after the cancel (`diagcancel_fr_2`/`_6`: at D+5 pitch −0.654, roll
+  rate still growing), and yaw/roll air control is live during the lag
+  (`diagcancel_fr_2` releases yaw on D+2: yaw rate falls on D+2).
+- The cancel's strength is 1 − |DodgeForward|, the unscaled stick: the
+  `speedflip_opt_*` cancels hold pitch 0.6842 (aerial sensitivity 1.35, so
+  RocketSim's pitch was 0.924). From D+5, `speedflip_opt_center_left`'s
+  one-step pitch/roll rate errors are −0.19/+0.16 rad/s per tick with
+  1 − 0.924, 0.000/0.001 with 1 − 0.6875 (the DodgeForward byte, −88/128).
+
+**Before → after** (one-step dav rms of the segment after the dodge):
+`flipcancel_front_1` 0.279 → 0.000; `flipcancel_front_4`, `flipcancel_back_4`
+0.014 → 0.000; `diagcancel_fr_2` 0.254 → 0.022; `speedflip_opt_*` group 0.328
+→ 0.071 (end position mean 566 → 104 uu). Per group, every run (main →
+#44): `speedflip` (-172247) dav 0.3277 → 0.0705; `diagcancel` 0.0588 →
+0.0058, `flipcancel` 0.1342 → 0.1266, `zapdash` 0.2315 → 0.1225 (-172410 and
+-173425 alike). No group changes on any other run; dv rms unchanged
+everywhere. What's left in `flipcancel_*` is the landing segment (body on the
+floor, 0.435), not the flip.
+
+rlcal_kickoff, touch tick RocketSim / game (main → #44):
+`speedflip_user_median` 306 → 305 / 305, `speedflip_opt_center_left` 296 →
+309 / 310, `speedflip_opt_diag_*` 227 → 235 / 236. `speedflip_opt_offcenter_*`
+257 → 274 / 260 is boost, not the flip: the game picks up the small pad at
+(0, −2816) with the car's centre 171 uu from it (in the air, z 88), RocketSim
+(radius 144) passes 151 uu away and runs dry 10 ticks later; on main its
+other path took the pad. That's the boost-pad mismatch in SESSION_NEXT.md.
+
+`tests/rocketsim_patches.rs`: `flip_cancel_waits_five_ticks` (the
+`flipcancel_front_1` pitch rates). `src/input/mod.rs`:
+`flip_cancel_reads_unscaled_stick`.
+
+### #44 amendment (input path only): the dodge press keeps that tick's air control
+
+**Files:** `src/input/mod.rs` (`flip_press_controls`, used by
+`rl_dodge_controls`). No RocketSim change.
+
+**Change:** on a dodge press the trainer replaced pitch/yaw/roll with RL's
+unit direction (−f, r, 0) so RocketSim would dodge the game's way; that
+dropped the tick's yaw and roll air control (RocketSim applies air control on
+the press tick since #5). Now it keeps the player's yaw and roll and picks
+pitch so that RocketSim's (−pitch, yaw + roll) points along RL's direction
+(pitch torque is locked while flipping, so pitch only steers the dodge);
+where that would need |pitch| > 1, or RocketSim would zero or not flip it, it
+keeps roll alone (yaw = r − roll), and failing that the old unit direction.
+
+**Why:** `speedflip_opt_center_left` presses with roll −1 held: the game's
+roll rate grows 1.217 rad/s on the press tick, RocketSim's 0.901 (one-step
+error 0.32, the full air-roll torque; yaw 0.11). With the patch 0.002.
+
+Per group (after #44 → with this): run 20261209-204625 `dodgeroll` dav
+0.0446 → 0.0054, `dodgerollsens` 0.0406 → 0.0284, `dodge` 0.0028 → 0.0012,
+`dodgedz` 0.0024 → 0.0011, `flip` 0.0028 → 0.0023 (whole run 0.0168 →
+0.0108); -172247 `speedflip` 0.0705 → 0.0054; -172410/-173425 `diagcancel`
+0.0058 → 0.0015. Nothing worse; dv unchanged. Touch ticks (RocketSim /
+game): `speedflip_user_median` 305 / 305, `speedflip_opt_center_left` 309 /
+310, `speedflip_opt_diag_left_left` 235 / 236, `_diag_right_right` 236 / 236;
+landing ticks now all within 1 (center 231 / 231, was 189 on main). The
+remaining tick comes from the boost pads (RocketSim picks up the
+(0, −4240) pad 4 ticks late, 416 vs 412) and 1-wheel landing contact
+(0.56 uu/s per tick), not the dodge: the flight matches to 0.7 uu open loop
+from the press to the landing.
+
+`src/input/mod.rs`: `rocketsim_reaches_rl_dodge` (speedflip press).
+
+## #45 Flip window: checked before this tick's timer step
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateDoubleJumpOrFlip`).
+
+**Change:** a dodge or double jump is allowed if the time since the jump
+ended, as of the start of the tick, is under 1.25 s (`DOUBLEJUMP_MAX_DELAY`).
+RocketSim added this tick's 1/120 s first and then compared, so its window
+closed one tick early. `airTimeSinceJump` itself (and `HasFlipOrJump`,
+which reads it after the tick) is unchanged.
+
+**Rule found:** it's the order of the timer update, not `<` vs `<=` nor when
+the timer starts. The game's jump component deactivates on the tick its
+jump ends (after 24 ticks held, or the 3-tick minimum) and its inactive time
+(`jump_idle_t`) then counts exactly as RocketSim's `airTimeSinceJump` does:
+both are 1/120 s on the row after the jump's last tick. On the row before
+the edge dodge (`flipwindow_hold_174`, `flipwindow_ceiltap_153`) the game's
+`jump_idle_t` is 1.25 (150 ticks: 1.2499992 in float, so `<` and `<=` agree),
+and the dodge works; one tick later (`_175`, `_154`) it is 1.2583 and the
+press does nothing, while `has_flip` already went to 0 on that row. The
+double jump has the same window (`flipwindow_dj_174`).
+
+**Before → after:** every `flipwindow_*` test's flag ticks (jumped,
+dodged, has_flip, flipping) now match the game's. Group `flipwindow` (runs
+-172410 and -173425): one-step dv rms 30.33 → 1.00 uu/s, dav 0.129 → 0.022,
+end position mean 37.5 → 2.2 uu. What's left (`flipwindow_hold_173` 6.7)
+is the car's landing after the flip. No other group changes on any run.
+
+`tests/rocketsim_patches.rs`: `flip_window_edge` (174/175 after a full jump,
+153/154 after a one-tick jump off the ceiling).
+
+## #46 Jump presses read last tick's wheel contact; a jump clears on landing
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateJump`,
+`_UpdateDoubleJumpOrFlip`).
+
+**Change:**
+
+- A jump press starts a ground jump only if the car had 3+ wheels in contact
+  before the tick (`_prevNumWheelsInContact`) and hasn't jumped since it last
+  landed. It is a dodge or double jump only if it had fewer than 3 then. Was:
+  this tick's contact (`isOnGround`), which the suspension updates before
+  the jump.
+- `hasJumped` (and `jumpTime`) clear only on landing: 3+ wheels this tick,
+  fewer last tick. Was: whenever on the ground and 0.05 s past the jump's
+  minimum time (`JUMP_RESET_TIME_PAD`, which the original code marked as
+  approximate).
+- The air timers still follow this tick's contact. The on-ground reset of
+  `hasDoubleJumped`, `hasFlipped`, `airTime`, `airTimeSinceJump`, `flipTime`
+  is the same, but now runs after the press decision, not before it.
+
+**Why (the wall-jump investigation):** this was not physcmp. Its per-tick
+contact reset (#8 gates) only seeds RocketSim's own previous-tick contact,
+which one step carries from RocketSim's state. With that state the
+recordings still disagree, in two ways:
+
+- `walldash_up_x3`, tick 208, the second press 6 ticks after the wall jump:
+  the game's row 208 has 4 wheels on the wall (the contact before the tick)
+  and the press does nothing. RocketSim's suspension saw 0 wheels that tick,
+  so it dodged; then it re-jumped from the wall twice more. Same in
+  `walldash_horizontal_x3`.
+- `walldodge_noseup_direct`, tick 196, 4 ticks after the jump with all
+  wheels still on the wall: RocketSim's pad had expired, so it jumped again
+  (vx −591 instead of the game's −295). `chaindash_x3`: the game keeps
+  `jumped` from 299 to 380 while the car is on the ground the whole time
+  (RocketSim cleared it at 305).
+- The landing reset reads this tick's contact: `flipwindow_hold_175` lands at
+  384 in both.
+
+**Before → after** (run 20261210-172410, after #45 → with this): group
+`walldash` one-step dv rms 50.96 → 0.011 uu/s, end position mean 521 → 0.6
+uu; `walldodge` 4.79 → 0.235, 30.4 → 2.5 uu. Whole run dv 28.82 → 25.43, end
+mean 37.6 → 26.9 uu; mismatched flag transitions 48 → 43 (every `walldash_*`
+flag now matches). `chaindash_x3`'s `jumped` now clears at 363 (game 380,
+was 305). No group worse on any run; the other runs don't change.
+
+`tests/rocketsim_patches.rs`: `no_jump_or_dodge_just_after_wall_jump`.
