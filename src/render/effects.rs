@@ -34,6 +34,10 @@
 //! textures: soft edges come from vertex alpha. `RLT_PERF_LOG=<s>` prints
 //! the CPU time of the update.
 //!
+//! **Ghost.** A ghost car ([`ViewState::ghost`]) gets its own flame, puffs
+//! and trail, from its own state, drawn at [`GHOST_FX_ALPHA`] of the
+//! strength so they read as the ghost's.
+//!
 //! **Cuts.** A reset, a replay scrub or a mode switch bumps
 //! [`ViewState::cut`]; the trail and puffs are dropped then, and also if the
 //! car jumps further in one frame than it can drive, so nothing ever
@@ -56,7 +60,7 @@ use bevy::{
 use rocketsim_rs::sim::CarConfig;
 use serde::Deserialize;
 
-use super::{CarVisual, to_bevy};
+use super::{CarVisual, GhostCarVisual, to_bevy};
 use rl_trainer::config::EffectsSettings;
 
 use crate::{Settings, view::ViewState};
@@ -121,6 +125,8 @@ const FLAME_FLICKER_HZ: f32 = 45.0;
 const FLAME_SEGMENTS: usize = 12;
 const FLAME_OUTER: Vec3 = Vec3::new(3.0, 0.8, 0.12);
 const FLAME_CORE: Vec3 = Vec3::new(3.0, 2.4, 1.2);
+/// The ghost's effects, this strong.
+pub const GHOST_FX_ALPHA: f32 = 0.4;
 
 pub struct EffectsPlugin;
 
@@ -138,7 +144,8 @@ impl Plugin for EffectsPlugin {
             .and_then(|s| s.parse::<f64>().ok())
             .filter(|&s| s > 0.0)
             .map(Duration::from_secs_f64);
-        app.insert_resource(Effects { state: FxState::new(cfg, exhaust), stats: FxStats { log_every, ..default() } })
+        let ghost = FxState::new(cfg.clone(), exhaust.clone());
+        app.insert_resource(Effects { state: FxState::new(cfg, exhaust), ghost, stats: FxStats { log_every, ..default() } })
             .add_systems(Startup, spawn_fx_mesh)
             // After the car, camera and free orbit have moved this frame.
             .add_systems(PostUpdate, update_fx.before(TransformSystems::Propagate));
@@ -208,6 +215,7 @@ impl Exhaust {
 #[derive(Resource)]
 struct Effects {
     state: FxState,
+    ghost: FxState,
     stats: FxStats,
 }
 
@@ -239,11 +247,14 @@ impl FxStats {
     }
 }
 
+/// The effects mesh of the car (or, `ghost`, of the ghost car).
 #[derive(Component)]
-struct FxMesh(Handle<Mesh>);
+struct FxMesh {
+    mesh: Handle<Mesh>,
+    ghost: bool,
+}
 
 fn spawn_fx_mesh(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let mesh = meshes.add(Geo::default().into_mesh());
     let material = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         unlit: true,
@@ -253,53 +264,76 @@ fn spawn_fx_mesh(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut m
         fog_enabled: false,
         ..default()
     });
-    commands.spawn((
-        FxMesh(mesh.clone()),
-        Mesh3d(mesh),
-        MeshMaterial3d(material),
-        Transform::default(),
-        Visibility::Hidden,
-        // The vertices are in world space and change every frame.
-        NoFrustumCulling,
-        NotShadowCaster,
-        NotShadowReceiver,
-    ));
+    for ghost in [false, true] {
+        let mesh = meshes.add(Geo::default().into_mesh());
+        commands.spawn((
+            FxMesh { mesh: mesh.clone(), ghost },
+            Mesh3d(mesh),
+            MeshMaterial3d(material.clone()),
+            Transform::default(),
+            Visibility::Hidden,
+            // The vertices are in world space and change every frame.
+            NoFrustumCulling,
+            NotShadowCaster,
+            NotShadowReceiver,
+        ));
+    }
 }
 
+#[allow(clippy::type_complexity)]
 fn update_fx(
     view: Res<ViewState>,
     mut fx: ResMut<Effects>,
-    car: Query<&Transform, (With<CarVisual>, Without<Camera3d>)>,
-    cam: Query<&Transform, (With<Camera3d>, Without<CarVisual>)>,
+    car: Query<&Transform, (With<CarVisual>, Without<Camera3d>, Without<GhostCarVisual>)>,
+    ghost_car: Query<&Transform, (With<GhostCarVisual>, Without<Camera3d>, Without<CarVisual>)>,
+    cam: Query<&Transform, (With<Camera3d>, Without<CarVisual>, Without<GhostCarVisual>)>,
     mut out: Query<(&FxMesh, &mut Visibility)>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let (Ok(car), Ok(cam), Ok((handle, mut vis))) = (car.single(), cam.single(), out.single_mut()) else {
+    let (Ok(car), Ok(cam)) = (car.single(), cam.single()) else {
         return;
     };
     let start = Instant::now();
     let fx = &mut *fx;
-    let a = view.alpha;
-    let (c0, c1) = (&view.prev.car, &view.curr.car);
-    let input = FxInput {
-        pos: car.translation,
-        rot: car.rotation,
-        vel: to_bevy(c0.vel).lerp(to_bevy(c1.vel), a),
-        boosting: c1.is_boosting && c1.boost > 0.0,
-        boosting_time: c1.boosting_time,
-        supersonic: c1.is_supersonic,
+    let dt = view.dt.clamp(0.0, 0.1);
+    let input = |tf: &Transform, prev: &rocketsim_rs::sim::CarState, curr: &rocketsim_rs::sim::CarState, a: f32| FxInput {
+        pos: tf.translation,
+        rot: tf.rotation,
+        vel: to_bevy(prev.vel).lerp(to_bevy(curr.vel), a),
+        boosting: curr.is_boosting && curr.boost > 0.0,
+        boosting_time: curr.boosting_time,
+        supersonic: curr.is_supersonic,
         cut: view.cut,
     };
-    fx.state.update(&input, view.dt.clamp(0.0, 0.1));
-    let geo = fx.state.build(&input, cam.translation, cam.rotation);
-    let verts = geo.pos.len();
-    let visible = !geo.idx.is_empty();
-    if visible && let Some(mesh) = meshes.get_mut(&handle.0) {
-        geo.write_to(mesh);
-    }
-    let want = if visible { Visibility::Inherited } else { Visibility::Hidden };
-    if *vis != want {
-        *vis = want;
+    let main = input(car, &view.prev.car, &view.curr.car, view.alpha);
+    let ghost = view.ghost.as_ref().zip(ghost_car.single().ok()).map(|(g, tf)| input(tf, &g.prev.car, &g.curr.car, g.alpha));
+    let mut verts = 0;
+    for (handle, mut vis) in &mut out {
+        let geo = if handle.ghost {
+            match &ghost {
+                Some(i) => {
+                    fx.ghost.update(i, dt);
+                    let mut geo = fx.ghost.build(i, cam.translation, cam.rotation);
+                    geo.fade(GHOST_FX_ALPHA);
+                    Some(geo)
+                }
+                None => {
+                    // Start over when a ghost comes back.
+                    fx.ghost.cut = None;
+                    None
+                }
+            }
+        } else {
+            fx.state.update(&main, dt);
+            Some(fx.state.build(&main, cam.translation, cam.rotation))
+        };
+        let geo = geo.unwrap_or_default();
+        verts += geo.pos.len();
+        let visible = !geo.idx.is_empty();
+        if visible && let Some(mesh) = meshes.get_mut(&handle.mesh) {
+            geo.write_to(mesh);
+        }
+        vis.set_if_neq(if visible { Visibility::Inherited } else { Visibility::Hidden });
     }
     fx.stats.add(start.elapsed(), verts);
 }
@@ -675,6 +709,13 @@ impl Geo {
         let mid = self.vert(base + axis * 0.5, c, alpha);
         for s in 0..n {
             self.idx.extend([mid, rings[0] + s, rings[0] + (s + 1) % n]);
+        }
+    }
+
+    /// Scale every vertex's alpha (the additive strength).
+    fn fade(&mut self, k: f32) {
+        for c in &mut self.col {
+            c[3] *= k;
         }
     }
 

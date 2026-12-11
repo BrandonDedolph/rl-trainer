@@ -41,6 +41,8 @@ features = [
   "bevy_ui",
   "bevy_ui_render",
   "bevy_window",
+  # PNG screenshots (F12; Bevy's screenshot API).
+  "png",
   "bevy_winit",
   "std",
   "tonemapping_luts",

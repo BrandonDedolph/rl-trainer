@@ -16,6 +16,7 @@
 //! layout, as [`v1`] does).
 
 pub mod events;
+pub mod ghost;
 pub mod recorder;
 pub mod resim;
 pub mod script;

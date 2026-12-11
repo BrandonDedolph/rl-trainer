@@ -3,9 +3,16 @@
 //! RocketSim, and compared with the searched optimum (brief §8).
 //!
 //! `cargo run --release --bin speedflip_user -- [dir] [--rlcal | --rlcal-pinned]
-//! [--threads 6] [--max-landing 20]` (default dir
+//! [--threads 6] [--max-landing 20] [--rlrec-out <dir>]` (default dir
 //! `data/recordings`). Times to ball are [`approach_ticks`]: sub-tick, to
 //! 200 uu from the ball's centre.
+//!
+//! `--rlrec-out <dir>` writes the centre kickoff (left flip) as replayable
+//! recordings instead, for `rl-trainer --replay A --ghost B`:
+//! `user_median_center.rlrec` (the user's median flip as a script, go→jump
+//! searched), `user_attempt_center.rlrec` (the user's own pad from the
+//! transplanted attempt with the median time), `coached_center.rlrec` and
+//! `fastest_center.rlrec` (the pinned flips), and prints the comparisons.
 
 use std::path::Path;
 
@@ -68,7 +75,7 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     // The first argument that isn't a flag or a flag's value.
-    let valued = ["--max-landing", "--threads"];
+    let valued = ["--max-landing", "--threads", "--rlrec-out"];
     let dir = (0..args.len())
         .find(|&i| !args[i].starts_with("--") && (i == 0 || !valued.contains(&args[i - 1].as_str())))
         .map_or(record::RECORDINGS_DIR, |i| args[i].as_str());
@@ -197,6 +204,10 @@ fn main() {
             tests.push((format!("speedflip_coach_{}_{}", spawn.name(), side.name()), spawn, coached(spawn, side)));
         }
         emit_rlcal(&tests, &map, &controls);
+        return;
+    }
+    if let Some(out) = args.iter().position(|a| a == "--rlrec-out").and_then(|i| args.get(i + 1)) {
+        write_compare_recordings(Path::new(out), &median, &flips, &recs, &map, &cfg);
         return;
     }
     let centre_only = args.iter().any(|a| a == "--centre-only");
@@ -443,5 +454,68 @@ fn emit_rlcal(tests: &[(String, Spawn, SpeedflipParams)], map: &InputMap, contro
         }
         println!("  seg {}t throttle 1 boost aim ball gain 3", frames.len() as u32 - land + 60);
         println!("end\n");
+    }
+}
+
+/// `--rlrec-out`: the centre kickoff's flips as recordings (see the module
+/// docs), all from the same spawn, go and ball, and the comparisons.
+fn write_compare_recordings(
+    dir: &Path,
+    median: &SpeedflipParams,
+    flips: &[(usize, Found, Measured)],
+    recs: &[Recording],
+    map: &InputMap,
+    cfg: &MetricsConfig,
+) {
+    use rl_trainer::labs::speedflip::{compare::Comparison, sim::TIMEOUT_TICKS};
+    use rl_trainer::record::ghost::Alignment;
+
+    let (spawn, side) = (Spawn::Center, Side::Left);
+    let (arena, car) = kickoff_arena(spawn, map.controls());
+    // The user's median as a script, with the go->jump tick searched (free
+    // play has no kickoff timing): the in-game test `speedflip_user_median`.
+    let med = SpeedflipParams { side, jump_tick: 30, steer: 0.0, steer_ticks: 0, ..*median };
+    let (user, _) = optimize(&arena, car, med, map, cfg, 4, &prejump_dims(), &|_| true);
+
+    // The user's own pad: the transplanted attempt with the median time.
+    let mut timed: Vec<(f32, Vec<rl_trainer::input::ScriptPad>)> = flips
+        .iter()
+        .filter(|(_, f, _)| f.side == side)
+        .map(|(i, f, _)| {
+            let pads: Vec<_> = rlrec::pads_from_jump(&recs[*i], f, side)
+                .into_iter()
+                .map(|p| rl_trainer::input::ScriptPad { throttle: 1.0, reverse: 0.0, boost: true, ..p })
+                .collect();
+            let t = approach_ticks(&rlrec::transplant(&arena, car, &user, &pads, map)).unwrap_or(f32::INFINITY);
+            (t, pads)
+        })
+        .collect();
+    timed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let attempt_script = timed.get(timed.len() / 2).map(|(_, pads)| {
+        let mut s = user.script(user.jump_tick);
+        s.extend_from_slice(pads);
+        s.resize(TIMEOUT_TICKS as usize, rl_trainer::input::ScriptPad { throttle: 1.0, boost: true, ..Default::default() });
+        s
+    });
+
+    let mut out: Vec<(&str, Recording)> = vec![
+        ("user_median_center", rlrec::params_recording(spawn, &user, map)),
+        ("coached_center", rlrec::params_recording(spawn, &coached(spawn, side), map)),
+        ("fastest_center", rlrec::params_recording(spawn, &ideal(spawn, side), map)),
+    ];
+    if let Some(s) = attempt_script {
+        out.push(("user_attempt_center", rlrec::kickoff_recording(spawn, &s, map)));
+    }
+    println!("\nuser median on the centre kickoff: {}", user.code());
+    for (name, rec) in &out {
+        let path = dir.join(format!("{name}.{}", record::EXTENSION));
+        rec.save(&path).unwrap_or_else(|e| panic!("{e}"));
+        println!("wrote {} ({} ticks)", path.display(), rec.ticks());
+    }
+    let get = |n: &str| out.iter().find(|(k, _)| *k == n).map(|(_, r)| r);
+    for (a, b) in [("user_median_center", "coached_center"), ("user_attempt_center", "coached_center"), ("user_median_center", "fastest_center")] {
+        if let (Some(ra), Some(rb)) = (get(a), get(b)) {
+            println!("\n{}", Comparison::new(ra, a, rb, b, Alignment::at_go(ra, rb)).report());
+        }
     }
 }
