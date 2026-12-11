@@ -5,10 +5,17 @@
 //! ghosts and regression tests. Only the right-hand spawns and the centre are
 //! searched; the left-hand spawns are their mirror images.
 //!
-//! Provisional: searched before RocketSim was patched for the real game's
-//! cancel lag (about 4 ticks after a dodge with full flip torque whatever
-//! the stick says), so the 1–3-tick cancels here over-rotate in game. To be
-//! searched again on the patched physics (docs/SPEEDFLIP.md).
+//! Searched on RocketSim with the dodge-timing patches (vendor/PATCHES.md
+//! #44–#46): the flip cancel acts only from 5 ticks after the dodge press,
+//! so in every flip here the cancel starts on D+5 whatever tick the stick
+//! comes back; that tick still matters through the stick's sideways part
+//! (yaw air control during the lag). See
+//! docs/mechanics/findings/speedflip-optimum.md.
+//!
+//! The off-centre flips are provisional: RocketSim misses the small boost pad
+//! at (0, −2816) that the game picks up in the air (171 uu vs RocketSim's
+//! 151 uu), so their times are about 14 ticks slow against the game and the
+//! search may favour paths that happen to reach the pad.
 
 use super::script::{Side, SpeedflipParams};
 use crate::kickoff::Spawn;
@@ -46,21 +53,22 @@ pub fn starting_point(side: Side) -> SpeedflipParams {
 
 /// The fastest flip per spawn and side, with the first
 /// wheel's landing held to 20° off flat (`speedflip --search`, see
-/// docs/SPEEDFLIP.md). Every one cancels a tick after the dodge, which a
-/// human can't repeat: a tick earlier and the dodge reads the stick back
-/// (see [`coached`]). Cases not listed are mirror images.
+/// docs/SPEEDFLIP.md). Most bring the stick back a tick after the dodge
+/// (the cancel itself acts from D+5): a tick earlier and the dodge reads the
+/// stick back, which a human under ±2 ticks of error hits often (see
+/// [`coached`]). Cases not listed are mirror images.
 fn fastest_table(spawn: Spawn, side: Side) -> Option<SpeedflipParams> {
     #[rustfmt::skip]
     let p = match (spawn, side) {
-        (Spawn::Center, Side::Left) => SpeedflipParams { side, steer: -0.20, steer_ticks: 33, jump_tick: 56, jump_hold: 6, jump_yaw: -0.30, preaim: 0, dodge_delay: 7, dodge_angle_deg: 32.5, cancel_delay: 1, cancel_pitch: 0.65, cancel_hold: 76, cancel_release: 0, cancel_x: -0.50, roll_dir: 1, roll_start: 1, roll_ticks: 117, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
-        (Spawn::DiagonalRight, Side::Left) => SpeedflipParams { side, steer: -0.25, steer_ticks: 46, jump_tick: 60, jump_hold: 7, jump_yaw: -0.40, preaim: 2, dodge_delay: 11, dodge_angle_deg: 37.5, cancel_delay: 1, cancel_pitch: 0.60, cancel_hold: 76, cancel_release: 0, cancel_x: -0.40, roll_dir: 1, roll_start: 1, roll_ticks: 95, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
-        (Spawn::DiagonalRight, Side::Right) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 51, jump_hold: 4, jump_yaw: -0.10, preaim: 0, dodge_delay: 13, dodge_angle_deg: -42.5, cancel_delay: 1, cancel_pitch: 0.70, cancel_hold: 75, cancel_release: 4, cancel_x: -0.10, roll_dir: 1, roll_start: -7, roll_ticks: 121, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
-        (Spawn::OffCenterRight, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 55, jump_hold: 1, jump_yaw: -0.50, preaim: 0, dodge_delay: 12, dodge_angle_deg: -22.5, cancel_delay: 1, cancel_pitch: 0.70, cancel_hold: 76, cancel_release: 3, cancel_x: -0.50, roll_dir: 1, roll_start: -17, roll_ticks: 118, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
-        (Spawn::OffCenterRight, Side::Right) => SpeedflipParams { side, steer: -0.25, steer_ticks: 48, jump_tick: 76, jump_hold: 5, jump_yaw: -1.00, preaim: 3, dodge_delay: 11, dodge_angle_deg: 42.5, cancel_delay: 1, cancel_pitch: 0.60, cancel_hold: 73, cancel_release: 0, cancel_x: -0.20, roll_dir: 1, roll_start: 1, roll_ticks: 102, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
+        (Spawn::Center, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 9, dodge_angle_deg: -45.0, cancel_delay: 5, cancel_pitch: 0.90, cancel_hold: 62, cancel_release: 35, cancel_x: -0.50, roll_dir: 1, roll_start: -7, roll_ticks: 126, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
+        (Spawn::DiagonalRight, Side::Left) => SpeedflipParams { side, steer: -0.25, steer_ticks: 45, jump_tick: 58, jump_hold: 11, jump_yaw: -0.30, preaim: 1, dodge_delay: 12, dodge_angle_deg: 32.5, cancel_delay: 5, cancel_pitch: 0.85, cancel_hold: 72, cancel_release: 1, cancel_x: -0.50, roll_dir: 1, roll_start: 1, roll_ticks: 115, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
+        (Spawn::DiagonalRight, Side::Right) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 59, jump_hold: 7, jump_yaw: 0.20, preaim: 0, dodge_delay: 8, dodge_angle_deg: -37.5, cancel_delay: 1, cancel_pitch: 0.85, cancel_hold: 70, cancel_release: 23, cancel_x: -0.50, roll_dir: 1, roll_start: -13, roll_ticks: 123, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
+        (Spawn::OffCenterRight, Side::Left) => SpeedflipParams { side, steer: -0.20, steer_ticks: 8, jump_tick: 61, jump_hold: 6, jump_yaw: 0.00, preaim: 0, dodge_delay: 7, dodge_angle_deg: 30.0, cancel_delay: 1, cancel_pitch: 0.85, cancel_hold: 77, cancel_release: 1, cancel_x: -0.50, roll_dir: 1, roll_start: 1, roll_ticks: 109, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
+        (Spawn::OffCenterRight, Side::Right) => SpeedflipParams { side, steer: -0.35, steer_ticks: 33, jump_tick: 82, jump_hold: 6, jump_yaw: -0.30, preaim: 0, dodge_delay: 7, dodge_angle_deg: 32.5, cancel_delay: 1, cancel_pitch: 0.80, cancel_hold: 74, cancel_release: 0, cancel_x: 0.20, roll_dir: 1, roll_start: 1, roll_ticks: 105, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
         // The user's left flip from the left-hand spawns, searched on its own
-        // (diag_right's right flip mirrored lands 23° off flat here).
-        (Spawn::DiagonalLeft, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 50, jump_hold: 11, jump_yaw: -0.10, preaim: 0, dodge_delay: 12, dodge_angle_deg: -45.0, cancel_delay: 1, cancel_pitch: 1.00, cancel_hold: 75, cancel_release: 5, cancel_x: -0.50, roll_dir: 1, roll_start: -13, roll_ticks: 120, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
-        (Spawn::OffCenterLeft, Side::Left) => SpeedflipParams { side, steer: -0.25, steer_ticks: 48, jump_tick: 75, jump_hold: 5, jump_yaw: -1.00, preaim: 3, dodge_delay: 11, dodge_angle_deg: 42.5, cancel_delay: 1, cancel_pitch: 0.60, cancel_hold: 72, cancel_release: 1, cancel_x: -0.10, roll_dir: 1, roll_start: 1, roll_ticks: 98, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
+        // (RocketSim isn't exactly mirror-symmetric).
+        (Spawn::DiagonalLeft, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 55, jump_hold: 12, jump_yaw: -0.50, preaim: 0, dodge_delay: 14, dodge_angle_deg: -20.0, cancel_delay: 1, cancel_pitch: 1.00, cancel_hold: 74, cancel_release: 5, cancel_x: -0.50, roll_dir: 1, roll_start: -8, roll_ticks: 123, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
+        (Spawn::OffCenterLeft, Side::Left) => SpeedflipParams { side, steer: -0.35, steer_ticks: 32, jump_tick: 85, jump_hold: 6, jump_yaw: -0.30, preaim: 0, dodge_delay: 7, dodge_angle_deg: 32.5, cancel_delay: 1, cancel_pitch: 0.85, cancel_hold: 75, cancel_release: 1, cancel_x: -0.20, roll_dir: 1, roll_start: 1, roll_ticks: 110, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
         _ => return None,
     };
     Some(p)
@@ -77,19 +85,20 @@ fn fastest_table(spawn: Spawn, side: Side) -> Option<SpeedflipParams> {
 fn coached_table(spawn: Spawn, side: Side) -> Option<SpeedflipParams> {
     #[rustfmt::skip]
     let p = match (spawn, side) {
-        (Spawn::Center, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 57, jump_hold: 9, jump_yaw: -0.40, preaim: 0, dodge_delay: 10, dodge_angle_deg: -45.0, cancel_delay: 3, cancel_pitch: 0.65, cancel_hold: 65, cancel_release: 29, cancel_x: -0.40, roll_dir: 1, roll_start: -9, roll_ticks: 130, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
-        (Spawn::DiagonalRight, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 53, jump_hold: 11, jump_yaw: -1.00, preaim: 0, dodge_delay: 20, dodge_angle_deg: -45.0, cancel_delay: 3, cancel_pitch: 0.70, cancel_hold: 119, cancel_release: 1, cancel_x: 0.40, roll_dir: 1, roll_start: -20, roll_ticks: 115, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
-        (Spawn::DiagonalRight, Side::Right) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 56, jump_hold: 6, jump_yaw: 0.20, preaim: 0, dodge_delay: 8, dodge_angle_deg: -35.0, cancel_delay: 3, cancel_pitch: 0.65, cancel_hold: 70, cancel_release: 20, cancel_x: -0.30, roll_dir: 1, roll_start: -3, roll_ticks: 120, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
-        // User style: 6 ms slower on average than the classic style's best
-        // (stick 35° toward the flip, air roll from 3 ticks after the dodge)
-        // and more forgiving.
-        (Spawn::OffCenterRight, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 66, jump_hold: 11, jump_yaw: -0.30, preaim: 0, dodge_delay: 12, dodge_angle_deg: -12.5, cancel_delay: 3, cancel_pitch: 0.50, cancel_hold: 108, cancel_release: 6, cancel_x: 0.20, roll_dir: 1, roll_start: -16, roll_ticks: 105, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
+        (Spawn::Center, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 58, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 9, dodge_angle_deg: -45.0, cancel_delay: 3, cancel_pitch: 0.90, cancel_hold: 62, cancel_release: 40, cancel_x: -0.50, roll_dir: 1, roll_start: -14, roll_ticks: 133, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
+        // Classic style: the user's style's best is as fast done exactly but
+        // 55 ms slower on average (a cancel 2 ticks early turns it over).
+        (Spawn::DiagonalRight, Side::Left) => SpeedflipParams { side, steer: -0.30, steer_ticks: 36, jump_tick: 65, jump_hold: 4, jump_yaw: -0.30, preaim: 0, dodge_delay: 9, dodge_angle_deg: 32.5, cancel_delay: 3, cancel_pitch: 0.85, cancel_hold: 71, cancel_release: 16, cancel_x: -0.40, roll_dir: 1, roll_start: 3, roll_ticks: 107, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
+        (Spawn::DiagonalRight, Side::Right) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 63, jump_hold: 12, jump_yaw: 0.30, preaim: 0, dodge_delay: 13, dodge_angle_deg: -32.5, cancel_delay: 3, cancel_pitch: 0.80, cancel_hold: 66, cancel_release: 33, cancel_x: -0.20, roll_dir: 1, roll_start: -12, roll_ticks: 145, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
+        // User style: 7 ms faster on average than the classic style's best
+        // (stick 45° toward the flip, air roll from 3 ticks after the dodge).
+        (Spawn::OffCenterRight, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 63, jump_hold: 12, jump_yaw: -0.50, preaim: 0, dodge_delay: 13, dodge_angle_deg: -5.0, cancel_delay: 3, cancel_pitch: 0.85, cancel_hold: 116, cancel_release: 0, cancel_x: 0.30, roll_dir: 1, roll_start: -16, roll_ticks: 104, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
         // Classic style (stick toward the flip, air roll after the dodge):
-        // the user's style is 85 ms slower on average here.
-        (Spawn::OffCenterRight, Side::Right) => SpeedflipParams { side, steer: -0.25, steer_ticks: 48, jump_tick: 87, jump_hold: 8, jump_yaw: -0.50, preaim: 1, dodge_delay: 13, dodge_angle_deg: 45.0, cancel_delay: 3, cancel_pitch: 0.55, cancel_hold: 64, cancel_release: 2, cancel_x: 0.00, roll_dir: 1, roll_start: 3, roll_ticks: 109, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
-        (Spawn::DiagonalLeft, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 55, jump_hold: 3, jump_yaw: 0.20, preaim: 0, dodge_delay: 8, dodge_angle_deg: -32.5, cancel_delay: 3, cancel_pitch: 0.65, cancel_hold: 72, cancel_release: 16, cancel_x: -0.20, roll_dir: 1, roll_start: -4, roll_ticks: 130, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
-        // Classic style: the user's style is 105 ms slower on average here.
-        (Spawn::OffCenterLeft, Side::Left) => SpeedflipParams { side, steer: -0.25, steer_ticks: 51, jump_tick: 84, jump_hold: 8, jump_yaw: -0.30, preaim: 0, dodge_delay: 12, dodge_angle_deg: 42.5, cancel_delay: 3, cancel_pitch: 0.55, cancel_hold: 64, cancel_release: 6, cancel_x: 0.00, roll_dir: 1, roll_start: 3, roll_ticks: 109, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
+        // the user's style is 87 ms slower on average here.
+        (Spawn::OffCenterRight, Side::Right) => SpeedflipParams { side, steer: -0.30, steer_ticks: 36, jump_tick: 87, jump_hold: 12, jump_yaw: -0.20, preaim: 3, dodge_delay: 14, dodge_angle_deg: 32.5, cancel_delay: 3, cancel_pitch: 0.70, cancel_hold: 64, cancel_release: 6, cancel_x: 0.00, roll_dir: 1, roll_start: 5, roll_ticks: 96, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
+        (Spawn::DiagonalLeft, Side::Left) => SpeedflipParams { side, steer: 0.00, steer_ticks: 0, jump_tick: 62, jump_hold: 10, jump_yaw: 0.10, preaim: 0, dodge_delay: 11, dodge_angle_deg: -27.5, cancel_delay: 3, cancel_pitch: 0.80, cancel_hold: 60, cancel_release: 40, cancel_x: -0.30, roll_dir: 1, roll_start: -16, roll_ticks: 133, land_steer: 0.00, land_steer_start: 0, land_steer_ticks: 0 },
+        // Classic style: the user's style is 100 ms slower on average here.
+        (Spawn::OffCenterLeft, Side::Left) => SpeedflipParams { side, steer: -0.30, steer_ticks: 42, jump_tick: 81, jump_hold: 8, jump_yaw: -0.60, preaim: 0, dodge_delay: 13, dodge_angle_deg: 45.0, cancel_delay: 3, cancel_pitch: 0.75, cancel_hold: 61, cancel_release: 7, cancel_x: -0.10, roll_dir: 1, roll_start: 3, roll_ticks: 113, land_steer: 0.00, land_steer_start: 120, land_steer_ticks: 0 },
         _ => return None,
     };
     Some(p)
@@ -121,14 +130,14 @@ pub fn coached(spawn: Spawn, side: Side) -> SpeedflipParams {
 /// Touch tick + 1 (ticks from go) of each pinned flip: (spawn, side, [`ideal`],
 /// [`coached`]), checked by the regression test.
 pub const PINNED_TICKS: &[(Spawn, Side, u32, u32)] = &[
-    (Spawn::DiagonalRight, Side::Left, 230, 230),
-    (Spawn::DiagonalRight, Side::Right, 228, 229),
-    (Spawn::DiagonalLeft, Side::Left, 227, 230),
-    (Spawn::DiagonalLeft, Side::Right, 230, 230),
-    (Spawn::OffCenterRight, Side::Left, 258, 261),
-    (Spawn::OffCenterRight, Side::Right, 261, 263),
-    (Spawn::OffCenterLeft, Side::Left, 261, 262),
-    (Spawn::OffCenterLeft, Side::Right, 258, 261),
-    (Spawn::Center, Side::Left, 297, 298),
-    (Spawn::Center, Side::Right, 297, 298),
+    (Spawn::DiagonalRight, Side::Left, 230, 231),
+    (Spawn::DiagonalRight, Side::Right, 229, 230),
+    (Spawn::DiagonalLeft, Side::Left, 229, 230),
+    (Spawn::DiagonalLeft, Side::Right, 230, 231),
+    (Spawn::OffCenterRight, Side::Left, 259, 261),
+    (Spawn::OffCenterRight, Side::Right, 262, 263),
+    (Spawn::OffCenterLeft, Side::Left, 261, 263),
+    (Spawn::OffCenterLeft, Side::Right, 259, 261),
+    (Spawn::Center, Side::Left, 298, 298),
+    (Spawn::Center, Side::Right, 298, 298),
 ];

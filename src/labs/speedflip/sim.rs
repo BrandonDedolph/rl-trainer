@@ -265,6 +265,9 @@ pub fn dims() -> Vec<Dim> {
         dim!("stick during jump", steps(-1.0, 1.0, 0.1), jump_yaw),
         dim!("pre-aim ticks", ticks(0, 20), preaim, u32),
         dim!("stick angle deg", steps(l.dodge_angle_deg.0, l.dodge_angle_deg.1, 2.5), dodge_angle_deg),
+        // Air roll toward the flip, or none: the search isn't held to the
+        // user's (or any) style.
+        Dim { name: "air roll on", grid: vec![0.0, 1.0], get: |p| f32::from(p.roll_dir), set: |p, v| p.roll_dir = v.round() as i8 },
         dim!("air roll press (rel dodge)", ticks(-20, 30), roll_start, i32),
         dim!("air roll ticks", ticks(0, 160), roll_ticks, u32),
         dim!("cancel ticks", ticks(1, l.max_cancel_delay as i32), cancel_delay, u32),
@@ -413,10 +416,6 @@ mod tests {
     /// speedflip landing within 20° of flat, and the time to ball is the
     /// pinned one.
     #[test]
-    // TODO(speedflip re-search): the pinned flips were searched without the
-    // flip-cancel lag (vendor/PATCHES.md #44), so their times and landings are
-    // stale; un-ignore once ideal.rs is re-pinned on the patched physics.
-    #[ignore = "stale pins until the speedflip re-search after #44"]
     fn ideal_speedflips_regression() {
         let Some((map, cfg)) = setup() else { return };
         let cfg = MetricsConfig { max_landing_deg: 20.0, ..cfg };
@@ -440,22 +439,12 @@ mod tests {
             assert!(l.tick < k.tick && l.angle_deg <= cfg.max_landing_deg, "{name}: {l:?}");
             assert_eq!((m.boost_released, m.throttle_released), (0, 0), "{name}");
             assert_eq!(k.ticks, ticks, "{name}: time to ball");
-            // The centre ideal now lands with its wheels spread 27 ticks (the
-            // game too: run 20261210-172247, `speedflip_opt_center_left`, 3
-            // wheels at 231 in both), past MAX_WHEELS_SPREAD since PATCHES.md
-            // #44; it needs a new search (see IDEAL_TICKS).
-            if spawn != Spawn::Center {
-                assert!(score(&frames, &m, &cfg) < 1000.0, "{name}");
-            }
+            assert!(score(&frames, &m, &cfg) < 1000.0, "{name}");
         }
     }
 
     /// Mirrored spawn and flip: the same time to ball.
     #[test]
-    // TODO(speedflip re-search): the pinned flips were searched without the
-    // flip-cancel lag (vendor/PATCHES.md #44), so their times and landings are
-    // stale; un-ignore once ideal.rs is re-pinned on the patched physics.
-    #[ignore = "stale pins until the speedflip re-search after #44"]
     fn mirror_symmetry() {
         let Some((map, cfg)) = setup() else { return };
         for pinned in [ideal, coached] {
