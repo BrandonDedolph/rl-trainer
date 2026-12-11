@@ -29,16 +29,44 @@ ball on the same tick. Any physcmp error above that is the model's.
 | 20261210-174647 | batch 5: `dribble_*`, `shotpower_*`, `spin_*`, `post_*` (47) | |
 | 20261210-174846 | batch 5: `fifty_*` (7) | |
 
+## Recorded on 2026-12-10, second session (2026-12-10b)
+
+Findings: `docs/mechanics/findings/session-2026-12-10b.md`. Tests: the
+`session 2026-12-10b` section at the end of `tests.rlcal`.
+
+| Run id | What | Notes |
+|---|---|---|
+| 20261210-191224 | batch 0 | all pass (boost falls, pad and bump events, clean flags, `wball_*` identical to -174502) |
+| 20261210-191313 | `touchcad_*` (41), `autoroll_ball_*` (9) | wheel masks match RocketSim's to the tick in every test |
+| 20261210-191529 | `frame_*` (117) | ball only; car parked |
+| 20261210-191751 | `ramp_*` (51), `fifty2_*` (23) | |
+| 20261210-192021 | `airroll_*` (7), `ballland_roof`, `ballland_nose` | clean flags: use these, not -172410's |
+| 20261210-192210 | repeats (52 tests from all the groups above) | 50 identical; `autoroll_ball_onewheel*` diverge (body on the ball at the start) |
+| 20261210-192621, -192832, -193044, -193255, -193506 | `speedflip_manual_diag_right`, `_diag_left`, `_offcenter_right`, `_offcenter_left`, `_center` (20 each), the user on the DualSense | 98 of 100 with input (`diag_right_01` empty, `_02` 10 ticks: the user was just picking up the pad), 91 hit the ball. Not analysed yet: `speedflip --fit <run dir>` |
+
 ## Still pending
 
-- `speedflip_manual_*` (5 × 20 kickoffs) and `gamepad_*`: they need the user
-  on the controller (`manual` segments), see SPEEDFLIP_CAPTURE.md.
-- Tests that start in the air were recorded with the previous test's jump
-  flags before the fix (every test now starts with clean flags): only
-  `stall_*` and `flipwindow_air_nojump*` depended on them and were
-  re-recorded. `airroll_*`, `ballland_roof`, `ballland_nose` started with
-  `jumped` 1 / `has_flip` 0 too; they press no jump, so it doesn't matter,
-  but re-record them with any later batch.
+- `gamepad_*`: driven by `calibration/gamepad.py` (a virtual uinput pad), so
+  run them with the user's controller put down.
+- A patch for the auto-roll and sticky force with wheels on the ball: take
+  the surface normal from the world wheels only (session-2026-12-10b.md has
+  the change and the numbers: 191313 one-step 0.638 → 0.310 uu/s, other
+  runs unchanged). Then `autoroll_ball_lean_0`'s leftover roll (no
+  throttle, 2–3 uu/s from tick 7).
+- A RocketSim model of the OnCarTouch cadence (≥ 18 ticks since the last
+  touch, only on a wheel join). Open: does a body hit restart the wheels'
+  wait? It needs a pass where the body touches the ball before a wheel
+  joins without throwing it off; none found in RocketSim yet.
+- Goal frame and back-wall ramp: dense ball-only data in -191529 and -191751
+  for a mesh fix (post, crossbar, corner and ramp sweeps; side-wall ramp
+  matches). Spin hardly matters, so check the mesh's edge geometry first.
+- 50/50s: `fifty2_*` in -191751 isolate the two-car case (same-tick and
+  half-tick sweeps, offsets, pinned ball). Check first whether car2's
+  recorded state is a tick out of step with ours: the game's ball changes
+  velocity a tick before RocketSim's in several of them.
+- A car on the wall with wheels on the ball, and a ball beside the car
+  (one side's wheels on it): no geometry found in RocketSim where the body
+  stays off the ball.
 - The decisive 3-wheel reset run is `reset_3w_1t`, `reset_3w_1t_y` and
   `reset_3w_long_x`, not `reset_3w_long`: in the game the wheels push the
   ball away and `reset_3w_long` never gets past 2 wheels (RocketSim reaches
@@ -113,7 +141,8 @@ flip's window (0.5, 1.5, 3 s all flip in both).
    is the injector log's "Rocket league process ID" (376 both times).
 4. `calibration/plugin/deploy.sh --reload`, then
    `calibration/rcon.py load_freeplay` (deploy now allows it over RCON).
-5. Afterwards: close the game window, quit the launcher, `scripts/rl-noeac.sh
+5. Afterwards: close the game window (on 2026-12-10b the process kept running
+   after its window closed and needed a SIGTERM), quit the launcher, `scripts/rl-noeac.sh
    off`.
 
 ## Re-running a group
