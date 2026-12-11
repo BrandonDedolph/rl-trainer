@@ -643,3 +643,37 @@ fn set_car_resets_previous_tick_contact() {
     let (_, reset) = one_tick(true, None, true);
     assert_eq!((fresh.pos, fresh.vel, fresh.ang_vel), (reset.pos, reset.vel, reset.ang_vel));
 }
+
+/// The car's pitch rate (about its right axis), rad/s.
+fn pitch_rate(arena: &mut rocketsim_rs::cxx::UniquePtr<Arena>, id: u32) -> f32 {
+    let c = arena.pin_mut().get_car(id);
+    let (av, r) = (c.ang_vel, c.rot_mat.right);
+    av.x * r.x + av.y * r.y + av.z * r.z
+}
+
+/// #44: a flip cancel only acts from the 5th tick after the dodge press.
+/// Forward dodge, stick pulled back from the tick after the press (recorded:
+/// flipcancel_front_1, run 20261210-172410): the pitch rate still grows 1.82
+/// and 1.78 rad/s on the next two ticks and reaches the 5.5 cap; the first
+/// cancelled tick, 5 after the press, only damps it (5.5 -> 5.368).
+/// RocketSim cancelled from the first tick after the press.
+#[test]
+fn flip_cancel_waits_five_ticks() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = airborne(&mut arena);
+    arena.pin_mut().set_car_controls(id, CarControls { jump: true, pitch: -1.0, ..Default::default() }).unwrap();
+    arena.pin_mut().step(1);
+    let mut rates = vec![pitch_rate(&mut arena, id)];
+    arena.pin_mut().set_car_controls(id, CarControls { pitch: 1.0, ..Default::default() }).unwrap();
+    for _ in 0..5 {
+        arena.pin_mut().step(1);
+        rates.push(pitch_rate(&mut arena, id));
+    }
+    // Game: 1.899 3.720 5.497 5.500 5.500 5.368 (from 0.033 before the press).
+    for (got, want) in rates.iter().zip([1.87, 3.69, 5.47, 5.5, 5.5, 5.368]) {
+        assert!((got - want).abs() < 0.05, "{rates:?}");
+    }
+}

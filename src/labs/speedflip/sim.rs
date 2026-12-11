@@ -95,7 +95,7 @@ pub fn run_script(
             };
         }
         let input = map.read(&pad);
-        let c = rl_dodge_controls(&input, prev_jump, state.is_on_ground, dz);
+        let c = rl_dodge_controls(&input, prev_jump, state.is_on_ground, state.is_flipping, dz);
         prev_jump = c.jump;
         arena.pin_mut().set_car_controls(car, c).expect("car exists");
         arena.pin_mut().step(1);

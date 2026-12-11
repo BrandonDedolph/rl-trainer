@@ -176,12 +176,12 @@ fn rot_of(r: &HashMap<String, f32>) -> RotMat {
 /// What the trainer would hand RocketSim for a recorded row: the game's
 /// quantization and sensitivity, and on a jump press in the air the
 /// substitution that makes RocketSim dodge as the game does.
-fn controls(rec: &Recording, r: &HashMap<String, f32>, prev_jump: bool, on_ground: bool) -> CarControls {
+fn controls(rec: &Recording, r: &HashMap<String, f32>, prev_jump: bool, car: &CarState) -> CarControls {
     let input = TickInput {
         controls: raw_controls(rec, r),
         dodge: DodgeInput { forward: quantize(r["dodge_fwd"]), right: quantize(r["dodge_strafe"]), roll: quantize(r["roll"]) },
     };
-    rl_dodge_controls(&input, prev_jump, on_ground, rec.dodge_deadzone)
+    rl_dodge_controls(&input, prev_jump, car.is_on_ground, car.is_flipping, rec.dodge_deadzone)
 }
 
 fn raw_controls(rec: &Recording, r: &HashMap<String, f32>) -> CarControls {
@@ -283,7 +283,7 @@ impl Sim {
         h.is_valid.then_some(h.tick_count_when_hit)
     }
     fn step(&mut self, rec: &Recording, row: &HashMap<String, f32>) {
-        let c = controls(rec, row, self.prev_jump, self.state().is_on_ground);
+        let c = controls(rec, row, self.prev_jump, &self.state());
         self.prev_jump = c.jump;
         // The recorder keeps boost full unless the test tracks it.
         if !self.boost_tracked {

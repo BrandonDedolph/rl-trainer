@@ -1143,3 +1143,71 @@ whose one step improves, as #40 and #41 reported: `ground_parallel_into_wall`
 `sweep_wall_stiffness_0/1` 33/47 → 166/150 (from #41), `half_flip` 64 → 178
 (106 without #40, 456 without #42); better: `wall_to_wall_corner_fast` 145 → 5,
 `wall_to_wall_corner` 71 → 5, `wall_side_45deg` 29 → 6 (#40). Kept all four.
+
+## Dodge timing (#44–)
+
+Fitted on the 2026-12-10 recordings (runs 20261210-172247 speedflips,
+-172410 batch 2, -173425 its repeat, -173802 re-recorded `stall_*` and
+`flipwindow_air_nojump*`); see calibration/tests/SESSION_NEXT.md.
+
+## #44 Flip cancel: none for the dodge's first 5 ticks, by the unscaled stick
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateAirTorque`); input path
+`src/input/mod.rs` (`rl_dodge_controls`, new `flipping` argument) and its
+callers.
+
+**Change:**
+
+- RocketSim: the cancel (pitch torque × (1 − |pitch|) when the stick opposes
+  the dodge) only acts once the flip time before the tick is 5 ticks
+  (`RLCAL_FLIP_CANCEL_DELAY`, 5/120 s): the press tick and the 4 after it get
+  the full flip torque whatever the stick says. Was: from the press tick.
+- Input path: while RocketSim's car is flipping (`is_flipping` after the last
+  tick), the trainer hands it pitch = the unscaled stick (−DodgeForward)
+  instead of the sensitivity-scaled pitch. During a flip RocketSim uses pitch
+  only for the cancel (pitch torque is locked, pitch damping is full), so
+  nothing else changes.
+
+**Rule found** (per physics tick; D is the dodge press tick, angular rates in
+the car's frame):
+
+- Lag: 5 ticks, D to D+4; the first cancelled tick is D+5, whether the stick
+  goes back on D+1 (`flipcancel_front_1`: +1.866, +1.821, +1.777, then the
+  5.5 rad/s cap through D+4; damping only, −0.132, from D+5), D+2
+  (`flipcancel_front_2`, `diagcancel_fr_2`) or D+4 (`flipcancel_front_4`,
+  `flipcancel_back_4`, `diagcancel_fl_roll`: still no cancel on D+4).
+- It is tied to the dodge (the flip time, `dodge_t`, which counts from the
+  press: 5/120 s before tick D+5); in the air the two are the same tick.
+- Not latched: after the lag the stick is read every tick
+  (`flipcancel_front_8` cancels on D+8, the tick the stick goes back).
+- Pitch only: the roll part of a diagonal dodge keeps its full torque through
+  and after the cancel (`diagcancel_fr_2`/`_6`: at D+5 pitch −0.654, roll
+  rate still growing), and yaw/roll air control is live during the lag
+  (`diagcancel_fr_2` releases yaw on D+2: yaw rate falls on D+2).
+- The cancel's strength is 1 − |DodgeForward|, the unscaled stick: the
+  `speedflip_opt_*` cancels hold pitch 0.6842 (aerial sensitivity 1.35, so
+  RocketSim's pitch was 0.924). From D+5, `speedflip_opt_center_left`'s
+  one-step pitch/roll rate errors are −0.19/+0.16 rad/s per tick with
+  1 − 0.924, 0.000/0.001 with 1 − 0.6875 (the DodgeForward byte, −88/128).
+
+**Before → after** (one-step dav rms of the segment after the dodge):
+`flipcancel_front_1` 0.279 → 0.000; `flipcancel_front_4`, `flipcancel_back_4`
+0.014 → 0.000; `diagcancel_fr_2` 0.254 → 0.022; `speedflip_opt_*` group 0.328
+→ 0.071 (end position mean 566 → 104 uu). Per group, every run (main →
+#44): `speedflip` (-172247) dav 0.3277 → 0.0705; `diagcancel` 0.0588 →
+0.0058, `flipcancel` 0.1342 → 0.1266, `zapdash` 0.2315 → 0.1225 (-172410 and
+-173425 alike). No group changes on any other run; dv rms unchanged
+everywhere. What's left in `flipcancel_*` is the landing segment (body on the
+floor, 0.435), not the flip.
+
+rlcal_kickoff, touch tick RocketSim / game (main → #44):
+`speedflip_user_median` 306 → 305 / 305, `speedflip_opt_center_left` 296 →
+309 / 310, `speedflip_opt_diag_*` 227 → 235 / 236. `speedflip_opt_offcenter_*`
+257 → 274 / 260 is boost, not the flip: the game picks up the small pad at
+(0, −2816) with the car's centre 171 uu from it (in the air, z 88), RocketSim
+(radius 144) passes 151 uu away and runs dry 10 ticks later; on main its
+other path took the pad. That's the boost-pad mismatch in SESSION_NEXT.md.
+
+`tests/rocketsim_patches.rs`: `flip_cancel_waits_five_ticks` (the
+`flipcancel_front_1` pitch rates). `src/input/mod.rs`:
+`flip_cancel_reads_unscaled_stick`.

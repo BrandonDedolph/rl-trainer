@@ -6,6 +6,10 @@
 
 RS_NS_START
 
+// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #44): a flip cancel acts from
+// the 5th tick after the dodge press (measured at 120 Hz).
+constexpr float RLCAL_FLIP_CANCEL_DELAY = 5 / 120.f;
+
 // Update our internal state from bullet and return it
 CarState Car::GetState() {
 	_internalState.pos = _rigidBody.getWorldTransform().m_origin * BT_TO_UU;
@@ -680,8 +684,15 @@ void Car::_UpdateAirTorque(float tickTime, const MutatorConfig& mutatorConfig, b
 
 		if (!_internalState.flipRelTorque.IsZero()) {
 			// Flip cancel check
+			// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #44): Rocket League
+			// ignores a cancel for the dodge's first 5 ticks (the press tick and
+			// the 4 after it get the full pitch torque whatever the stick says),
+			// then reads the stick each tick. Only the pitch part is cancelled.
+			// Was: from the press tick. flipTime is the time before this tick (0
+			// on the press tick); half a tick of margin for the float sum.
+			bool cancelAllowed = _internalState.flipTime + tickTime * 0.5f >= RLCAL_FLIP_CANCEL_DELAY;
 			float pitchScale = 1;
-			if (relDodgeTorque.y() != 0 && controls.pitch != 0) {
+			if (relDodgeTorque.y() != 0 && controls.pitch != 0 && cancelAllowed) {
 				if (RS_SGN(relDodgeTorque.y()) == RS_SGN(controls.pitch)) {
 
 #ifndef RS_MAX_SPEED
