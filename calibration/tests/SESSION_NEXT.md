@@ -108,15 +108,15 @@ docs/mechanics/findings/speedflip-optimum.md.
 
 - `gamepad_*`: driven by `calibration/gamepad.py` (a virtual uinput pad), so
   run them with the user's controller put down.
-- A patch for the auto-roll and sticky force with wheels on the ball: take
-  the surface normal from the world wheels only (session-2026-12-10b.md has
-  the change and the numbers: 191313 one-step 0.638 → 0.310 uu/s, other
-  runs unchanged). Then `autoroll_ball_lean_0`'s leftover roll (no
-  throttle, 2–3 uu/s from tick 7).
-- A RocketSim model of the OnCarTouch cadence (≥ 18 ticks since the last
-  touch, only on a wheel join). Open: does a body hit restart the wheels'
-  wait? It needs a pass where the body touches the ball before a wheel
-  joins without throwing it off; none found in RocketSim yet.
+- Done: the auto-roll and sticky force with wheels on the ball (PATCHES
+  #57: 191313 one-step 0.643 → 0.290 uu/s, other runs unchanged) and the
+  OnCarTouch cadence (#58: ≥ 18 ticks since the last touch, only on a
+  wheel join; touch ticks now match in 46 of 50 191313 tests). Still open:
+  `autoroll_ball_lean_0`'s leftover roll (no throttle, 2–3 uu/s on ticks
+  191–212; not the ball wheels' side friction or stickiness), and whether
+  a body hit restarts the wheels' 18-tick wait. That needs a pass where
+  the body touches the ball before a wheel joins without throwing it off;
+  none found in RocketSim yet.
 - Goal frame and back-wall ramp: dense ball-only data in -191529 and -191751
   for a mesh fix (post, crossbar, corner and ramp sweeps; side-wall ramp
   matches). Spin hardly matters, so check the mesh's edge geometry first.
@@ -184,7 +184,8 @@ rlcal_kickoff and rlcal_sim on the runs above):
    after) is 1 tick faster in game.
 2. Wheels push the ball: every tick a wheel's suspension ray is on the ball,
    the ball gets ~1.4 uu/s per wheel along the contact normal (4 wheels hold
-   a falling ball against gravity); RocketSim's push is exactly 0. Over a
+   a falling ball against gravity); RocketSim's push was exactly 0 (fixed:
+   PATCHES #50, 1.667 uu/s per wheel per tick). Over a
    contact that's 20-210 uu/s, enough to keep long contacts at 2 wheels in
    game where RocketSim reaches 3-4 (`reset_4w_long`, `reset_3w_long`,
    `reset_upright_4w`). The first wheel contact also fires

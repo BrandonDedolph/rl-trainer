@@ -58,8 +58,8 @@ land here once recorded in game.
 
 - ✅ Contact and carry on the nose with and without boost, from one start.
 - Open: everything else. A recorded air dribble from the ground and off
-  the wall; the pop condition during a carry; the wheel push in RocketSim
-  (an air dribble into a reset depends on it). See
+  the wall; the pop condition during a carry. (The wheel push an air
+  dribble into a reset depends on is in RocketSim since PATCHES #50.) See
   [open-questions.md](open-questions.md#air-dribble-and-flip-reset).
 
 ## Tests
