@@ -21,7 +21,7 @@
 //! `--check F` only prints the robustness of the variant's test in F.
 
 use rl_trainer::rlcal::{ScriptBody, ScriptSeg, ScriptTest, parse_script};
-use rl_trainer::rlcal_play::{Perturb, Prepared, Run, Settings, arr, dot, norm, play, play_in, play_policy, prepare, reset_ticks, sub};
+use rl_trainer::rlcal_play::{Perturb, Prepared, Run, Settings, arr, dot, norm, play, play_in, play_policy, prepare, reset_ticks, simulate, sub};
 use rocketsim_rs::{cxx::UniquePtr, sim::Arena};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -298,7 +298,8 @@ impl Variant {
                 v.touches = 2;
                 v.reset = ResetGoal::Wheels(3);
                 v.goal = true;
-                v.max_ticks = 540;
+                // Room for a dribble of ~500 ticks, the dodge and its tail.
+                v.max_ticks = 640;
             }
             "airdribble_reset_ground_4w" => {
                 v.ground = true;
@@ -1132,11 +1133,13 @@ fn report(v: &Variant, c: &Cand, n_start: usize) {
     }
     // The written script must play the same run.
     let parsed = parse_script(&script_text(v, c)).unwrap();
-    let back = play(&prepare(&parsed[0], Settings::default()), &parsed[0], &Perturb::default());
+    // As rlcal_sim and the replay play it: in the settle's own arena.
+    let back = simulate(&parsed[0], Settings::default());
     if back.ticks.len() != run.ticks.len()
         || back.ticks.iter().zip(&run.ticks).any(|(a, b)| arr(a.car1.pos) != arr(b.car1.pos) || arr(a.ball1.pos) != arr(b.ball1.pos))
     {
-        println!("WARNING: the script as written plays a different run");
+        let k = back.ticks.iter().zip(&run.ticks).position(|(a, b)| arr(a.car1.pos) != arr(b.car1.pos) || arr(a.ball1.pos) != arr(b.ball1.pos));
+        println!("WARNING: the script as written plays a different run in rlcal_sim (from tick {k:?})");
     }
     println!("{}", script_text(v, c));
     println!("nominal: {}", describe(v, c, &o, &run));
