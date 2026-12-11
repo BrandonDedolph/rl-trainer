@@ -26,7 +26,13 @@
 //! - `air jump`: what each jump press in the air did;
 //! - `ball dv`: the ball's velocity change on each contact tick, minus
 //!   gravity and drag (uu/s), and its spin change (rad/s);
+//! - `touches`: per touch (a run of hitbox ticks), the relative speed going
+//!   in, the ball's speed before and after, dv / relative speed and the exit
+//!   direction, and the ball's peak speed (pinch tests);
 //! - the ball's state at the end.
+//!
+//! A segment with `until onground | ballbelow Z | balldist D` ends early on
+//! the first tick that starts with the condition true, as in the plugin.
 //!
 //! `cargo run --release --bin rlcal_sim -- [--file F] [--ticks] [--sens S A D] <test|prefix*>...`
 //! (`--sens`: steering and air sensitivity and dodge deadzone, default
@@ -91,6 +97,8 @@ struct Tick {
     extra: bool,
     car2_hit: bool,
     car2_extra: bool,
+    /// Index of the script segment this tick played (the go tick: 0).
+    seg: usize,
 }
 
 struct Run {
@@ -226,16 +234,37 @@ fn simulate(t: &ScriptTest, base: Settings) -> Run {
     }
 
     let idle = ScriptSeg::default();
-    let mut plan: Vec<(&ScriptSeg, bool)> = vec![(&idle, false)];
-    for seg in &t.segments {
-        for i in 0..seg.tick_count() {
-            plan.push((seg, i == 0));
-        }
-    }
     let ball_radius = arena.get_ball_radius();
     let mut prev_jump = false;
-    let mut ticks = Vec::with_capacity(plan.len());
-    for (seg, first) in plan {
+    let mut ticks = Vec::new();
+    // The go tick (no input), then the segments; a segment ends when its
+    // length runs out or, with `until`, on the first tick that starts with
+    // its condition true (as the plugin's advance_segments).
+    let (mut seg_i, mut seg_ticks, mut go) = (0usize, 0u32, true);
+    loop {
+        let seg: &ScriptSeg = if go {
+            &idle
+        } else {
+            let c0 = arena.pin_mut().get_car(car);
+            let b0 = arena.pin_mut().get_ball();
+            while let Some(sg) = t.segments.get(seg_i) {
+                let until = sg.until.is_some_and(|u| u.holds(c0.is_on_ground, arr(c0.pos), arr(b0.pos), b0.vel.z));
+                if seg_ticks < sg.tick_count() && !until {
+                    break;
+                }
+                seg_i += 1;
+                seg_ticks = 0;
+            }
+            match t.segments.get(seg_i) {
+                Some(sg) => sg,
+                None => break,
+            }
+        };
+        let first = !go && seg_ticks == 0;
+        if !go {
+            seg_ticks += 1;
+        }
+        go = false;
         if first && let Some(b) = seg.setboost {
             set_boost(&mut arena, car, b);
         }
@@ -281,7 +310,7 @@ fn simulate(t: &ScriptTest, base: Settings) -> Run {
             }
             _ => (false, false),
         };
-        ticks.push(Tick { car0, car1, ball0, ball1, controls: c, jump_pressed, wheel_ball, hit, extra, car2_hit, car2_extra });
+        ticks.push(Tick { car0, car1, ball0, ball1, controls: c, jump_pressed, wheel_ball, hit, extra, car2_hit, car2_extra, seg: seg_i });
     }
     Run { ticks }
 }
@@ -332,6 +361,53 @@ fn transitions(run: &Run, f: impl Fn(&CarState) -> bool) -> String {
 fn free_ball_vel(b: &BallState) -> [f32; 3] {
     let k = (1.0 - BALL_DRAG).powf(DT);
     [b.vel.x * k, b.vel.y * k, (b.vel.z + GRAVITY_Z * DT) * k]
+}
+
+/// One line per touch: a run of hitbox contact ticks (ours or car2's) with
+/// gaps of at most 3 ticks. For pinches and pogos: the relative speed going
+/// in (car minus ball, start of the first tick), the ball's speed before and
+/// after (end of the last tick), its velocity change and that over the
+/// relative speed (a free hit at 1000 gives about 1.45, `shotpower_1000`),
+/// and the exit direction (heading in the xy plane from +x, elevation).
+fn touches(run: &Run) -> Vec<String> {
+    let hit: Vec<usize> = run.ticks.iter().enumerate().filter(|(_, x)| x.hit || x.car2_hit).map(|(i, _)| i).collect();
+    let mut groups: Vec<(usize, usize)> = Vec::new();
+    for &i in &hit {
+        match groups.last_mut() {
+            Some(g) if i - g.1 <= 4 => g.1 = i,
+            _ => groups.push((i, i)),
+        }
+    }
+    let mut out = Vec::new();
+    if groups.is_empty() {
+        return out;
+    }
+    out.push("  touches (contact ticks; rel = |car - ball| going in; ball |v| before -> after; dv/rel; exit heading/elevation):".into());
+    for (n, &(a, b)) in groups.iter().enumerate() {
+        let contacts = hit.iter().filter(|&&i| i >= a && i <= b).count();
+        let extra = (a..=b).filter(|&i| run.ticks[i].extra || run.ticks[i].car2_extra).count();
+        let (t0, t1) = (&run.ticks[a], &run.ticks[b]);
+        let rel = norm(sub(arr(t0.car0.vel), arr(t0.ball0.vel)));
+        let (v0, v1) = (arr(t0.ball0.vel), arr(t1.ball1.vel));
+        let dv = norm(sub(v1, v0));
+        let heading = v1[1].atan2(v1[0]).to_degrees();
+        let elev = v1[2].atan2(v1[0].hypot(v1[1])).to_degrees();
+        out.push(format!(
+            "    #{} ticks {a}-{b} ({contacts} contact, {extra} extra): rel {rel:.0}, ball {:.0} -> {:.0} ({:.0} {:.0} {:.0}), dv {dv:.0}, dv/rel {:.2}, heading {heading:.0} elev {elev:.0}",
+            n + 1,
+            norm(v0),
+            norm(v1),
+            v1[0],
+            v1[1],
+            v1[2],
+            if rel > 1.0 { dv / rel } else { 0.0 },
+        ));
+    }
+    let peak = run.ticks.iter().enumerate().max_by(|a, b| norm(arr(a.1.ball1.vel)).total_cmp(&norm(arr(b.1.ball1.vel))));
+    if let Some((i, x)) = peak {
+        out.push(format!("    ball peak |v| {:.0} after tick {i}", norm(arr(x.ball1.vel))));
+    }
+    out
 }
 
 fn report(t: &ScriptTest, run: &Run, per_tick: bool) -> String {
@@ -485,6 +561,9 @@ fn report(t: &ScriptTest, run: &Run, per_tick: bool) -> String {
             let _ = writeln!(o, "{l}");
         }
     }
+    for l in touches(run) {
+        let _ = writeln!(o, "{l}");
+    }
     // The ball against the world (no car contact): floor, walls, posts, ceiling.
     let mut world: Vec<String> = Vec::new();
     let mut prev_world = false;
@@ -524,6 +603,52 @@ fn report(t: &ScriptTest, run: &Run, per_tick: bool) -> String {
             if more > 0 { format!("; ..+{more}") } else { String::new() }
         );
     }
+    // The car's own impacts (a pogo off the floor or ceiling): ticks without
+    // ball contact whose velocity change, minus gravity, is over 250 uu/s;
+    // for the first, the car's largest vz over the 40 ticks after it (up
+    // off the floor) and its smallest (down off the ceiling).
+    let mut impacts = Vec::new();
+    let mut first_impact = None;
+    for (i, x) in run.ticks.iter().enumerate() {
+        if x.hit || x.car2_hit {
+            continue;
+        }
+        let mut dv = sub(arr(x.car1.vel), arr(x.car0.vel));
+        dv[2] -= GRAVITY_Z * DT;
+        if norm(dv) > 250.0 && !x.jump_pressed {
+            first_impact.get_or_insert(i);
+            impacts.push(format!(
+                "{i} dv ({:.0} {:.0} {:.0}) vel ({:.0} {:.0} {:.0}) -> ({:.0} {:.0} {:.0}) spin |{:.2}| -> |{:.2}|",
+                dv[0],
+                dv[1],
+                dv[2],
+                x.car0.vel.x,
+                x.car0.vel.y,
+                x.car0.vel.z,
+                x.car1.vel.x,
+                x.car1.vel.y,
+                x.car1.vel.z,
+                norm(arr(x.car0.ang_vel)),
+                norm(arr(x.car1.ang_vel))
+            ));
+        }
+    }
+    if !impacts.is_empty() {
+        let more = impacts.len().saturating_sub(4);
+        impacts.truncate(4);
+        let _ = writeln!(
+            o,
+            "  car impacts (no ball contact, |dv| > 250): {}{}",
+            impacts.join("; "),
+            if more > 0 { format!("; ..+{more}") } else { String::new() }
+        );
+        if let Some(i0) = first_impact {
+            let after = &run.ticks[i0..(i0 + 40).min(run.ticks.len())];
+            let up = after.iter().map(|x| x.car1.vel.z).fold(f32::MIN, f32::max);
+            let down = after.iter().map(|x| x.car1.vel.z).fold(f32::MAX, f32::min);
+            let _ = writeln!(o, "    car vz over the 40 ticks from tick {i0}: max {up:.0}, min {down:.0}");
+        }
+    }
     let last = &run.ticks[n];
     let (b, c) = (&last.ball1, &last.car1);
     let _ = writeln!(
@@ -547,7 +672,7 @@ fn report(t: &ScriptTest, run: &Run, per_tick: bool) -> String {
     if per_tick {
         let _ = writeln!(
             o,
-            "  tick   car x y z            car vel             ball x y z           ball vel            wheels(gnd/ball) hit jmp dj flp  in"
+            "  tick seg  car x y z            car vel             ball x y z           ball vel            wheels(gnd/ball) hit jmp dj flp  in"
         );
         for (i, x) in run.ticks.iter().enumerate() {
             let (c, b) = (&x.car1, &x.ball1);
@@ -555,7 +680,8 @@ fn report(t: &ScriptTest, run: &Run, per_tick: bool) -> String {
             let wb: String = x.wheel_ball.iter().map(|w| if *w { '1' } else { '0' }).collect();
             let _ = writeln!(
                 o,
-                "  {i:4} {:6.0} {:6.0} {:6.1} {:6.0} {:6.0} {:6.0} {:6.0} {:6.0} {:6.1} {:7.1} {:7.1} {:7.1} {wg}/{wb} {:3} {:3} {:2} {:3}  {}{}{}",
+                "  {i:4} {:3} {:6.0} {:6.0} {:6.1} {:6.0} {:6.0} {:6.0} {:6.0} {:6.0} {:6.1} {:7.1} {:7.1} {:7.1} {wg}/{wb} {:3} {:3} {:2} {:3}  {}{}{}",
+                x.seg,
                 c.pos.x,
                 c.pos.y,
                 c.pos.z,
