@@ -1402,7 +1402,8 @@ private:
         ",wball_n,wball_mask,wworld_mask";
     static constexpr const char* kCar2Header =
         ",c2_valid,c2_x,c2_y,c2_z,c2_qx,c2_qy,c2_qz,c2_qw,c2_vx,c2_vy,c2_vz,c2_avx,c2_avy,c2_avz"
-        ",c2_on_ground,c2_wheels,c2_throttle,c2_steer,c2_boost,c2_handbrake,c2_supersonic";
+        ",c2_on_ground,c2_wheels,c2_throttle,c2_steer,c2_boost,c2_handbrake,c2_supersonic"
+        ",c2_hit_n,c2_hit_x,c2_hit_y,c2_hit_z,c2_hit_nx,c2_hit_ny,c2_hit_nz,touch_car";
 
     std::string flip_state(CarWrapper& car) {
         char b[512];
@@ -1420,6 +1421,14 @@ private:
     }
 
     std::string car2_columns() {
+        char b[256];
+        // The second car's ball hits and who touched (events since the last row).
+        std::snprintf(b, sizeof b, ",%d,%.3f,%.3f,%.3f,%.5f,%.5f,%.5f,%d", c2_hits_, c2_hit_loc_.X, c2_hit_loc_.Y,
+                      c2_hit_loc_.Z, c2_hit_normal_.X, c2_hit_normal_.Y, c2_hit_normal_.Z, touch_car_);
+        return car2_state_columns() + b;
+    }
+
+    std::string car2_state_columns() {
         char b[512];
         CarWrapper c2 = find_car2();
         if (c2.IsNull()) {  // e.g. demolished
@@ -1455,11 +1464,24 @@ private:
     int touches_ = 0;
     int touch_type_ = -1;
 
+    // The second car's OnHitBall calls (c2_hit_*, two-car tests only) and
+    // which cars OnCarTouch named since the previous row (touch_car: bit 0
+    // ours, bit 1 another car).
+    int c2_hits_ = 0;
+    Vector c2_hit_loc_{NAN, NAN, NAN}, c2_hit_normal_{NAN, NAN, NAN};
+    int touch_car_ = 0;
+
     void on_hit_ball(CarWrapper car, void* params) {
         if (phase_ != Phase::Run || car.IsNull() || !params) return;
         CarWrapper local = gameWrapper->GetLocalCar();
-        if (local.IsNull() || car.memory_address != local.memory_address) return;
+        if (local.IsNull()) return;
         const auto* p = static_cast<const HitBallParams*>(params);
+        if (car.memory_address != local.memory_address) {
+            ++c2_hits_;
+            c2_hit_loc_ = p->location;
+            c2_hit_normal_ = p->normal;
+            return;
+        }
         ++hits_;
         hit_loc_ = p->location;
         hit_normal_ = p->normal;
@@ -1467,8 +1489,11 @@ private:
 
     void on_car_touch(void* params) {
         if (phase_ != Phase::Run || !params) return;
+        const auto* p = static_cast<const CarTouchParams*>(params);
         ++touches_;
-        touch_type_ = static_cast<const CarTouchParams*>(params)->hit_type;
+        touch_type_ = p->hit_type;
+        CarWrapper local = gameWrapper->GetLocalCar();
+        if (!local.IsNull() && p->car) touch_car_ |= p->car == local.memory_address ? 1 : 2;
     }
 
     // VehiclePickup_TA.SetPickedUp, after the call: a pad picked up (1) or
@@ -1521,6 +1546,9 @@ private:
         touches_ = 0;
         touch_type_ = -1;
         hit_loc_ = hit_normal_ = Vector{NAN, NAN, NAN};
+        c2_hits_ = 0;
+        c2_hit_loc_ = c2_hit_normal_ = Vector{NAN, NAN, NAN};
+        touch_car_ = 0;
     }
 
     static constexpr const char* kProbes[] = {
@@ -1636,6 +1664,13 @@ private:
         rows_ = h.str() + rows_;
     }
 
+    static void hitbox_line(std::ostream& out, CarWrapper& c, int which) {
+        if (c.IsNull()) return;
+        const Vector e = c.GetLocalCollisionExtent(), o = c.GetLocalCollisionOffset();
+        out << "# hitbox car=" << which << " extent=" << e.X << "," << e.Y << "," << e.Z << " offset=" << o.X << ","
+            << o.Y << "," << o.Z << " scale=" << c.GetReplicatedCarScale() << "\n";
+    }
+
     void write_csv() {
         std::ofstream out(run_dir_ / (test().name + ".csv"), std::ios::trunc);
         out << rows_;
@@ -1656,6 +1691,11 @@ private:
             CarWrapper c2 = find_car2();
             ph << "# car2 body=" << (c2.IsNull() ? -1 : c2.GetLoadoutBody())
                << " team=" << (c2.IsNull() ? -1 : static_cast<int>(c2.GetTeamNum2())) << "\n";
+            // The bot's hitbox isn't always the Octane's whatever its body says
+            // (Dominus- and Hybrid-sized in two runs): both cars' collision box
+            // as the game reports it (a little larger than the simulated one).
+            hitbox_line(ph, car, 1);
+            hitbox_line(ph, c2, 2);
         }
         for (const auto& [name, pr] : probes_)
             ph << "# probe " << name << " calls=" << pr.first << " first_tick=" << pr.second << "\n";
