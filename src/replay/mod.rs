@@ -42,6 +42,7 @@ impl Plugin for ReplayPlugin {
         app.add_message::<OpenReplay>()
             .init_resource::<controls::OrbitInput>()
             .init_resource::<PendingGhost>()
+            .init_resource::<StartupView>()
             .add_systems(Update, (controls::toggle_replay, open_replay, load_ghost).chain().before(ViewSet))
             .add_systems(
                 Update,
@@ -71,6 +72,43 @@ pub struct OpenReplay(pub Source);
 /// command line's `--ghost` or the replay UI), once a replay is open.
 #[derive(Resource, Default)]
 pub struct PendingGhost(pub Option<PathBuf>);
+
+/// How the first replay opens (command-line flags, for recording clips
+/// without touching the keyboard): camera, panels, speed, and a stretch of
+/// ticks to play on a loop.
+#[derive(Resource, Default, Clone, Debug, PartialEq)]
+pub struct StartupView {
+    /// `--camera player|free|side|top`.
+    pub cam: Option<ReplayCam>,
+    /// `--hide-panels`: as H.
+    pub hide_panels: bool,
+    /// `--replay-speed <x>` (0.1-1).
+    pub speed: Option<f32>,
+    /// `--replay-start <tick>`: start playing here.
+    pub start: Option<f64>,
+    /// `--replay-end <tick>`: on reaching it, play again from the start tick.
+    pub end: Option<f64>,
+}
+
+impl StartupView {
+    pub fn is_set(&self) -> bool {
+        *self != Self::default()
+    }
+
+    pub fn apply(&self, pb: &mut Playback) {
+        if let Some(c) = self.cam {
+            pb.cam = c;
+        }
+        pb.hide_panels |= self.hide_panels;
+        if let Some(s) = self.speed {
+            pb.speed = s.clamp(0.1, 1.0);
+        }
+        if let Some(t) = self.start {
+            pb.seek(t);
+        }
+        pb.loop_range = self.end.map(|e| (self.start.unwrap_or(0.0), e));
+    }
+}
 
 /// A second recording on the same timeline (brief §1: you against the ghost).
 pub struct Ghost {
@@ -125,6 +163,17 @@ impl ReplayCam {
         }
     }
 
+    /// The command line's `--camera` names.
+    pub fn parse(name: &str) -> Result<Self, String> {
+        Ok(match name {
+            "player" => Self::Player,
+            "free" => Self::Free,
+            "side" => Self::Side,
+            "top" => Self::Top,
+            other => return Err(format!("unknown camera {other:?} (player, free, side or top)")),
+        })
+    }
+
     /// V cycles these.
     pub fn next_compare(self) -> Self {
         match self {
@@ -163,6 +212,8 @@ pub struct Playback {
     pub ghost: Option<Ghost>,
     /// H: hide the windows (for recording a clip); the timeline stays.
     pub hide_panels: bool,
+    /// Play this stretch (from, to) on a loop (`--replay-end`).
+    pub loop_range: Option<(f64, f64)>,
     /// The re-simulation check: None until run; then the first diverging
     /// frame (None inside: exact).
     pub resim: Option<Option<usize>>,
@@ -188,6 +239,7 @@ impl Playback {
             side_left: true,
             ghost: None,
             hide_panels: false,
+            loop_range: None,
             orbit: Orbit { yaw: 0.0, pitch: 0.35, distance: 900.0, ball: false },
             resim: None,
             showing_resim: false,
@@ -245,6 +297,24 @@ impl Playback {
         }
     }
 
+    /// Playing: move the playhead `secs` of real time on (at the replay's
+    /// speed), stopping at the end or looping over `loop_range`.
+    pub fn play_for(&mut self, secs: f32) {
+        if !self.playing {
+            return;
+        }
+        let last = self.last_tick();
+        self.pos += f64::from(secs * self.speed) * TICK_RATE;
+        if let Some((from, to)) = self.loop_range
+            && self.pos >= to.min(last)
+        {
+            self.seek(from);
+        } else if self.pos >= last {
+            self.pos = last;
+            self.playing = false;
+        }
+    }
+
     pub fn toggle_play(&mut self) {
         if !self.playing && self.pos >= self.last_tick() {
             self.seek(0.0);
@@ -293,6 +363,7 @@ fn open_replay(
     mode: Res<State<AppMode>>,
     mut next: ResMut<NextState<AppMode>>,
     mut playback: Option<ResMut<Playback>>,
+    mut startup: ResMut<StartupView>,
 ) {
     let Some(OpenReplay(source)) = requests.read().last() else {
         return;
@@ -322,6 +393,8 @@ fn open_replay(
         // The same ghost against the new recording.
         pb.ghost = old.ghost.as_ref().map(|g| g.realign(&pb.rec, &pb.name, Alignment::at_go(&pb.rec, &g.rec)));
     }
+    // The command line's view, for the first replay only.
+    std::mem::take(&mut *startup).apply(&mut pb);
     commands.insert_resource(pb);
     if *mode.get() != AppMode::Replay {
         next.set(AppMode::Replay);
@@ -373,14 +446,8 @@ fn back_to_live(mut sim: ResMut<Sim>, mut attempts: ResMut<Attempts>) {
 
 /// Advance the playhead in game time.
 fn advance(time: Res<Time>, mut pb: ResMut<Playback>) {
-    if pb.playing {
-        let last = pb.last_tick();
-        pb.pos += f64::from(time.delta_secs() * pb.speed) * TICK_RATE;
-        if pb.pos >= last {
-            pb.pos = last;
-            pb.playing = false;
-        }
-    }
+    let secs = time.delta_secs();
+    pb.play_for(secs);
 }
 
 fn publish_view(mut pb: ResMut<Playback>, mut view: ResMut<ViewState>, mut last_pos: Local<f64>) {
@@ -524,4 +591,59 @@ pub fn path_dir(rec: &Recording) -> Vec3 {
         let fwd = f.car.rot[0];
         Vec3::new(fwd[0], 0.0, fwd[1]).normalize_or(Vec3::Z)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rl_trainer::record::{CarInfo, Frame, Header, InputSettings, Kind};
+    use rocketsim_rs::sim::CarConfig;
+
+    fn playback(n: usize) -> Playback {
+        let header = Header::new(Kind::Scripted, CarInfo::new("Octane", CarConfig::octane()), InputSettings::default());
+        let frames = (0..n).map(|i| Frame { tick: i as u32, ..Default::default() }).collect();
+        Playback::new(Arc::new(Recording { header, frames }), "test".into())
+    }
+
+    #[test]
+    fn camera_names() {
+        assert_eq!(ReplayCam::parse("top"), Ok(ReplayCam::Top));
+        assert_eq!(ReplayCam::parse("side"), Ok(ReplayCam::Side));
+        assert!(ReplayCam::parse("drone").is_err());
+    }
+
+    #[test]
+    fn startup_view_sets_camera_panels_speed_and_start() {
+        let mut pb = playback(400);
+        assert!(!StartupView::default().is_set());
+        let v = StartupView { cam: Some(ReplayCam::Top), hide_panels: true, speed: Some(0.5), start: Some(60.0), end: None };
+        assert!(v.is_set());
+        v.apply(&mut pb);
+        assert_eq!((pb.cam, pb.hide_panels, pb.speed, pb.pos), (ReplayCam::Top, true, 0.5, 60.0));
+        assert!(pb.playing && pb.jumped && pb.loop_range.is_none());
+        // Half speed: one second of real time is 60 ticks.
+        pb.jumped = false;
+        pb.play_for(1.0);
+        assert!((pb.pos - 120.0).abs() < 1e-6 && !pb.jumped);
+        // Out-of-range values are clamped.
+        StartupView { speed: Some(4.0), start: Some(1e6), ..default() }.apply(&mut pb);
+        assert_eq!((pb.speed, pb.pos), (1.0, 399.0));
+    }
+
+    #[test]
+    fn replay_end_loops_back_to_the_start() {
+        let mut pb = playback(400);
+        StartupView { start: Some(60.0), end: Some(310.0), speed: Some(1.0), ..default() }.apply(&mut pb);
+        assert_eq!(pb.loop_range, Some((60.0, 310.0)));
+        pb.play_for(2.0); // 60 + 240 = 300: not there yet
+        assert!((pb.pos - 300.0).abs() < 1e-6);
+        pb.play_for(0.1); // 312: back to 60, still playing
+        assert_eq!(pb.pos, 60.0);
+        assert!(pb.playing);
+        // Without a loop it stops at the end.
+        let mut pb = playback(100);
+        pb.play_for(10.0);
+        assert_eq!(pb.pos, 99.0);
+        assert!(!pb.playing);
+    }
 }

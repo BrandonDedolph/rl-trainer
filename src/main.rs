@@ -3,6 +3,11 @@
 //! Run from the repo root (needs ./collision_meshes and ./config/controls.toml):
 //!   cargo run --release [-- [--fullscreen] [--replay data/recordings/<file>.rlrec [--ghost <file>.rlrec]]]
 //!
+//! For filming a replay without the keyboard, with `--replay`:
+//! `--camera player|free|side|top`, `--hide-panels` (as H), `--replay-speed
+//! <0.1-1>`, `--replay-start <tick>` and `--replay-end <tick>` (play from
+//! the start tick to the end tick on a loop).
+//!
 //! `--ghost` plays a second recording beside the replayed one, aligned at
 //! the kickoff's go, with a comparison panel (e.g. the user's speedflip
 //! against the coached one: `speedflip_user --rlrec-out` writes both).
@@ -78,12 +83,25 @@ fn main() {
     let mut startup_replay = None;
     let mut startup_ghost = None;
     let mut fullscreen = cfg.display.fullscreen;
+    let mut view = replay::StartupView::default();
+    let num = |flag: &str, v: Option<String>| -> f64 {
+        v.and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("{flag} <number>"))
+    };
     while let Some(a) = args.next() {
         match a.as_str() {
+            "--camera" => {
+                view.cam = Some(replay::ReplayCam::parse(&args.next().expect("--camera <name>")).unwrap_or_else(|e| panic!("{e}")));
+            }
+            "--hide-panels" => view.hide_panels = true,
+            "--replay-speed" => view.speed = Some(num(&a, args.next()) as f32),
+            "--replay-start" => view.start = Some(num(&a, args.next())),
+            "--replay-end" => view.end = Some(num(&a, args.next())),
             "--replay" => startup_replay = Some(args.next().expect("--replay <file>").into()),
             "--ghost" => startup_ghost = Some(std::path::PathBuf::from(args.next().expect("--ghost <file>"))),
             "--fullscreen" => fullscreen = true,
-            other => panic!("unknown argument {other:?} (usage: rl-trainer [--fullscreen] [--replay <file> [--ghost <file>]])"),
+            other => panic!(
+                "unknown argument {other:?} (usage: rl-trainer [--fullscreen] [--replay <file> [--ghost <file>] [--camera player|free|side|top] [--hide-panels] [--replay-speed <x>] [--replay-start <tick>] [--replay-end <tick>]])"
+            ),
         }
     }
 
@@ -117,7 +135,8 @@ fn main() {
         app.insert_resource(StartupReplay(path)).add_systems(Startup, open_startup_replay);
     }
     assert!(startup_ghost.is_none() || app.world().contains_resource::<StartupReplay>(), "--ghost needs --replay");
-    app.insert_resource(replay::PendingGhost(startup_ghost));
+    assert!(!view.is_set() || app.world().contains_resource::<StartupReplay>(), "the replay view flags need --replay");
+    app.insert_resource(replay::PendingGhost(startup_ghost)).insert_resource(view);
     app.run();
 }
 
