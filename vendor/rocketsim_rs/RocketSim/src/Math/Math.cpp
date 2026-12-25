@@ -34,6 +34,26 @@ float LinearPieceCurve::GetOutput(float input, float defaultOutput) const {
 	return output;
 }
 
+// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #63)
+void Math::QuantizeBodyState(btRigidBody& body) {
+	// Cut toward zero to a whole number of steps, then a tenth of a step out
+	// (so that cutting it again gives the same number). Less than a step is 0.
+	auto cut = [](float val, double stepsPerUnit) -> float {
+		double steps = floor(fabs((double)val) * stepsPerUnit);
+		return steps > 0 ? (float)copysign((steps + 0.1) / stepsPerUnit, (double)val) : 0;
+	};
+
+	btVector3 pos = body.getWorldTransform().getOrigin(), vel = body.getLinearVelocity(), angVel = body.getAngularVelocity();
+	for (int i = 0; i < 3; i++) {
+		pos[i] = (float)(round((double)pos[i] * BT_TO_UU * 100) / 100 / BT_TO_UU); // 0.01 uu
+		vel[i] = cut(vel[i], 100.0 * BT_TO_UU); // 0.01 uu/s
+		angVel[i] = cut(angVel[i], 10000.0); // 0.0001 rad/s
+	}
+	body.getWorldTransform().setOrigin(pos);
+	body.setLinearVelocity(vel);
+	body.setAngularVelocity(angVel);
+}
+
 btVector3 Math::RoundVec(btVector3 vec, float precision) {
 	vec.x() = roundf(vec.x() / precision) * precision;
 	vec.y() = roundf(vec.y() / precision) * precision;

@@ -108,7 +108,6 @@ struct Live {
     header: Header,
     frames: Vec<Frame>,
     pads: Vec<Vec<Pad>>,
-    snap: bool,
 }
 
 impl Live {
@@ -116,7 +115,7 @@ impl Live {
         let mut arena = Arena::default_standard();
         let id = arena.pin_mut().add_car(Team::Blue, &header.car.config());
         arena.pin_mut().set_goal_scored_callback(|arena, _, _| arena.reset_to_random_kickoff(None), 0);
-        Self { arena, id, header: header.clone(), frames: Vec::new(), pads: Vec::new(), snap: true }
+        Self { arena, id, header: header.clone(), frames: Vec::new(), pads: Vec::new() }
     }
 
     fn car(&mut self) -> rocketsim_rs::sim::CarState {
@@ -138,9 +137,7 @@ impl Live {
     }
 
     fn settle(&mut self) {
-        if self.snap {
-            resim::snap(self.arena.pin_mut(), self.id);
-        }
+        resim::snap(self.arena.pin_mut(), self.id);
         self.arena.pin_mut().reset_tick_count();
     }
 
@@ -234,9 +231,10 @@ impl Live {
 /// then a goal reset (random kickoff, as in the app) with the car in the
 /// air; each attempt drives into the ball, jumps and lands.
 ///
-/// From a frame in the middle of an attempt, re-simulation matches to float
-/// rounding only (`resim::resimulate`): within 1e-3 uu/s over 10 ticks;
-/// without `wheels_have_world_contact` it was the sticky force, 2.7 uu/s.
+/// From a frame in the middle of an attempt, re-simulation matches to a few
+/// of the game's own velocity steps (0.01 uu/s, PATCHES #63: float rounding
+/// can tip a value over a step) over 10 ticks; without
+/// `wheels_have_world_contact` it was the sticky force, 2.7 uu/s.
 #[test]
 fn resimulation_is_exact_after_resets() {
     if !meshes() {
@@ -263,7 +261,7 @@ fn resimulation_is_exact_after_resets() {
         assert_eq!(first_divergence(&rec.frames, &resimulate(&rec)), None, "after a kickoff reset (x {x})");
         let step = if round == 0 { 5 } else { 40 };
         let (worst, air, touch) = live.mid_errors(step, 10, None);
-        assert!(worst < 1e-3, "from mid-recording after a kickoff reset: {worst} uu/s");
+        assert!(worst < 0.05, "from mid-recording after a kickoff reset: {worst} uu/s");
         assert!(air >= 1 && touch >= 1, "air {air}, touch {touch}");
 
         // A goal reset while airborne: the ball put in front of the goal,
@@ -288,38 +286,29 @@ fn resimulation_is_exact_after_resets() {
         let rec = live.from(0);
         assert_eq!(first_divergence(&rec.frames, &resimulate(&rec)), None, "after a goal reset (x {x})");
         let (worst, air, touch) = live.mid_errors(step, 10, None);
-        assert!(worst < 1e-3, "from mid-recording after a goal reset: {worst} uu/s");
+        assert!(worst < 0.05, "from mid-recording after a goal reset: {worst} uu/s");
         assert!(air >= 1 && touch >= 1, "air {air}, touch {touch}");
     }
 }
 
-/// The check can fail. Without `resim::snap` after a diagonal kickoff (its
-/// spawn doesn't survive the uu/metre round trip), the attempt diverges.
-/// And `wheels_have_world_contact` is load-bearing: a car on its wheels put
-/// back as if they had touched only the ball or a car gets no sticky force
-/// on its first tick.
+/// The check can fail: `wheels_have_world_contact` is load-bearing. A car on
+/// its wheels put back as if they had touched only the ball or a car gets no
+/// sticky force on its first tick. (Leaving out `resim::snap` used to make an
+/// attempt diverge too; the per-tick rounding of PATCHES #63 absorbs that.)
 #[test]
-fn resimulation_needs_the_snap_and_the_world_contact_flag() {
+fn resimulation_needs_the_world_contact_flag() {
     if !meshes() {
         return;
     }
     let (_, header) = setup();
-    let record = |snap: bool| {
-        let mut live = Live::new(&header);
-        live.snap = snap;
-        live.reset_to(-2048.0);
-        live.begin();
-        live.drive(120);
-        live
-    };
-    let raw = record(false);
-    let rec = raw.from(0);
-    assert!(first_divergence(&rec.frames, &resimulate(&rec)).is_some(), "no divergence without the snap");
-    let live = record(true);
+    let mut live = Live::new(&header);
+    live.reset_to(-2048.0);
+    live.begin();
+    live.drive(120);
     let rec = live.from(0);
     assert_eq!(first_divergence(&rec.frames, &resimulate(&rec)), None);
 
     let (with, _, _) = live.mid_errors(3, 1, None);
     let (without, _, _) = live.mid_errors(3, 1, Some(false));
-    assert!(with < 1e-3 && without > 2.0, "with the flag {with} uu/s, without {without}");
+    assert!(with < 0.05 && without > 2.0, "with the flag {with} uu/s, without {without}");
 }

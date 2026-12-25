@@ -816,6 +816,33 @@ fn wheels_push_the_ball() {
     }
 }
 
+/// #63: the game's per-tick rounding. A ball in free flight has the recorded
+/// velocity to the last digit: damp, gravity, cut to 0.01, add 0.001.
+#[test]
+fn state_is_rounded_every_tick() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let mut b = arena.pin_mut().get_ball();
+    b.pos = Vec3::new(0.0, 0.0, 1000.0);
+    b.vel = Vec3::new(944.741, -1626.651, 304.641);
+    arena.pin_mut().set_ball(b);
+    let mut v = [944.741f64, -1626.651, 304.641];
+    for _ in 0..60 {
+        arena.pin_mut().step(1);
+        for (i, x) in v.iter_mut().enumerate() {
+            let y = *x * 0.97f64.powf(1.0 / 120.0) - if i == 2 { 650.0 / 120.0 } else { 0.0 };
+            *x = y.signum() * ((y.abs() * 100.0).floor() / 100.0 + 0.001);
+        }
+        let now = arena.pin_mut().get_ball();
+        let err = dist(now.vel, v.map(|x| x as f32));
+        assert!(err < 0.02, "{:?}, want {v:?}", now.vel);
+        let cents = now.pos.x * 100.0;
+        assert!((cents - cents.round()).abs() < 0.02, "x {} isn't on 0.01 uu", now.pos.x);
+    }
+}
+
 /// #62: a wheel ray doesn't see a surface closer than 17.0796 uu to the
 /// hardpoint, ball or world, front or back (`raymin_*`, runs 20261224-193203,
 /// -193254 and -193330: none at 17.078, all at 17.080).

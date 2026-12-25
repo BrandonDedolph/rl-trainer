@@ -432,7 +432,8 @@ still differs ([open-questions.md](open-questions.md#surfaces)).
 | Radius | 91.25 uu | 🧪 `BALL_COLLISION_RADIUS_SOCCAR` |
 | Resting height | 93.15 uu | 🧪 `BALL_REST_Z`; the kickoff spot |
 | Contact threshold with the car | 1.905 uu (the ball counts as touching within 1.905 uu of the box) | ✅ `ballhit_rest_on_car`, `ballhit_dribble_carry`: touches on every tick starting ≤ 1.9045 uu, none from 1.9047 (#31) |
-| Drag | 3 % per second (Bullet linear damping 0.03) | 🧪 `BALL_DRAG`; ✅ ball-only tests match one step to 0.01 uu/s |
+| Drag | × 0.97 per second (Bullet linear damping 0.03), then the per-tick rounding below | ✅ predicts recorded ball velocities to the last digit on 99.6% of 54,973 flight ticks; [PATCHES #63](../../vendor/PATCHES.md#63-every-bodys-state-is-rounded-each-tick) |
+| Rounding, every tick (cars too) | position to 0.01 uu; velocity cut toward zero to 0.01 uu/s, plus 0.001; spin cut to 0.0001 rad/s, plus 0.00001. Costs a flying ball about 0.5 uu/s per second on each axis | ✅ position, velocity; 🧪 spin (from its digits); #63 |
 | Bounce (restitution) | 0.6 | ✅ `ball_drop_lateral` tick 765: lands at −5.75, leaves at +3.44 = 0.6 × 5.75 |
 | Slow bounces | still bounce; no minimum speed | ✅ [PATCHES #33](../../vendor/PATCHES.md#33-no-restitution-velocity-threshold) |
 | A ball at rest | is not frozen: it gets gravity like any other | ✅ [PATCHES #32](../../vendor/PATCHES.md#32-a-ball-at-rest-isnt-frozen) |

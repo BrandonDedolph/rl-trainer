@@ -139,6 +139,10 @@ void Ball::_FinishPhysicsTick(const MutatorConfig& mutatorConfig) {
 		_rigidBody.m_angularVelocity = angVel;
 	}
 
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #63): the game rounds every
+	// body's state each tick
+	Math::QuantizeBodyState(_rigidBody);
+
 	_internalState.tickCountSinceUpdate++;
 }
 

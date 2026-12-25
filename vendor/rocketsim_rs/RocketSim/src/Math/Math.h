@@ -1,5 +1,6 @@
 #pragma once
 #include "../BaseInc.h"
+#include "../../libsrc/bullet3-3.24/BulletDynamics/Dynamics/btRigidBody.h"
 
 RS_NS_START
 
@@ -11,6 +12,10 @@ struct LinearPieceCurve {
 
 namespace Math {
 	btVector3 RoundVec(btVector3 vec, float precision);
+
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #63): Rocket League's
+	// per-tick rounding of a rigid body's state (position, velocity, spin)
+	void QuantizeBodyState(btRigidBody& body);
 
 	// NOTE: min is inclusive, max is exclusive
 	// Seed will be used if not -1

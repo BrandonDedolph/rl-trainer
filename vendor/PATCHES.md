@@ -1822,6 +1822,41 @@ that isn't the wheels'.
 `tests/rocketsim_patches.rs`: `wheel_ray_minimum_distance`,
 `wheel_deep_in_the_ball_is_not_in_contact`.
 
+## #63 Every body's state is rounded each tick
+
+**Files:** `Math.{h,cpp}` (`QuantizeBodyState`), `Ball.cpp` and `Car.cpp`
+(end of `_FinishPhysicsTick`).
+
+**Change:** after a tick's velocity limits, positions are rounded to 0.01 uu,
+velocities cut toward zero to 0.01 uu/s with 0.001 added back, and spins cut to
+0.0001 rad/s with 0.00001 added back. Less than one step is 0. Was: full float
+precision.
+
+**Why:** the ball in replays lost speed faster than RocketSim's (1.6 uu/s in
+194 ticks). Cutting takes about 0.47 uu/s per second off each axis whatever the
+speed, which one-step errors (0.01) hide. In the recordings (2026-12-10 on):
+
+| state | rule | exact |
+|---|---|---|
+| ball velocity in flight, 54,973 ticks | damp, gravity, cut + 0.001 | 99.6% xy, 99.7% z (no rounding: 47%, 25%) |
+| car velocity in flight without input, 23,846 | gravity, cut + 0.001 | 99.8% |
+| ball / car position | round | 99.4% / 99.8% |
+
+Every recorded velocity ends in 1 thousandth and every spin in 1e-5, and the
+smallest nonzero ones are 0.011 and 0.00011. For spin only the digits were
+checked, not the rule tick by tick 🧪.
+
+**Before → after:** all 1209 recordings, open loop (errors at the end, medians):
+car position 0.9 → 0.1 uu, velocity 1.3 → 0.2 uu/s; ball position 1.9 → 0.95
+uu, velocity 3.8 → 3.2 uu/s. One step: none worse. Open loop, 554 recordings
+end with a better car position and 200 with a worse one. The two largest ball
+changes looked at (`rp_bot_9479`, a graze; `fifty2_pin_2000`, a pinned 50/50)
+have the same one-step errors as before; the rest weren't looked at one by one.
+
+`tests/rocketsim_patches.rs`: `state_is_rounded_every_tick`. In
+`tests/recording.rs`, re-simulating from mid-recording is now exact to a few
+rounding steps, not to 1e-3 uu/s.
+
 ## Dodge timing (#44–)
 
 Fitted on the 2026-12-10 recordings (runs 20261210-172247 speedflips,
