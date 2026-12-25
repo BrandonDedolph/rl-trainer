@@ -15,6 +15,11 @@ as in `docs/mechanics/README.md`. Tool: `src/bin/replay_physcmp.rs`; import:
   "double reset", "ok") cars and ball run on different ticks; the offset
   typically wanders 4-6 ticks and up to 13, so a car is tens of uu from its
   true place relative to the ball. Those are for technique, not touches.
+- ✅ In those files each actor's own motion still gives the ticks between its
+  samples. Clips (`replay_import`) time the car and the ball separately that
+  way; using the ball's ticks for both made the car shake (median speed change
+  per tick 51 uu/s, now 6.4, as in an in-step file). The offset between the two
+  is only set from the frame times' average, so it's approximate.
 - ✅ `Car_TA:DodgesRefreshedCounter` counts flip resets. `AirActivateCount`
   going to 0 misses resets where the flip was unused.
 - Pitch, yaw and roll are not in the file. Button and steer values lag the

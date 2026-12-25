@@ -118,6 +118,21 @@ fn ticks_between(a: &State, b: &State) -> Option<u32> {
     ((n - n.round()).abs() < 0.12 && (0.5..40.0).contains(&n)).then(|| n.round() as u32)
 }
 
+/// As [`ticks_between`], but the nearest whole number for boosting, turning
+/// and light touches too: for playing a clip smoothly, not for physics.
+fn about_ticks_between(a: &State, b: &State) -> Option<u32> {
+    let (mut moved, mut speed2, mut dv2) = (0.0, 0.0, 0.0);
+    for i in 0..3 {
+        let v = 0.5 * (a.vel[i] + b.vel[i]);
+        moved += (b.pos[i] - a.pos[i]) * v;
+        speed2 += v * v;
+        dv2 += (b.vel[i] - a.vel[i]).powi(2);
+    }
+    let n = 120.0 * moved / speed2;
+    // Where in the gap the speed changed moves `n` by up to n/2 * dv / speed.
+    (speed2 > 300.0 * 300.0 && dv2 < 0.35 * 0.35 * speed2 && (0.5..40.0).contains(&n)).then(|| n.round() as u32)
+}
+
 fn rows(q: [f32; 4]) -> [V3; 3] {
     let [x, y, z, w] = q;
     [
@@ -319,6 +334,35 @@ impl Replay {
         Some(out)
     }
 
+    /// The tick each of `keys`' samples of one actor was taken on. Files that
+    /// aren't in step sample each actor on ticks of its own, several off the
+    /// network frame's time, but its motion tells the ticks between its
+    /// samples (`also`: another actor on the same ticks, for when it can't).
+    /// Each run of known gaps is placed on the frame times by its average.
+    fn clock(&self, m: &BTreeMap<usize, State>, keys: &[usize], also: Option<&BTreeMap<usize, State>>) -> Vec<i64> {
+        let time = |i: usize| f64::from(self.times[keys[i]] - self.times[keys[0]]) * 120.0;
+        let gap = |m: &BTreeMap<usize, State>, i: usize| {
+            let (a, b) = (&m[&keys[i]], &m[&keys[i + 1]]);
+            ticks_between(a, b).or_else(|| also.is_none().then(|| about_ticks_between(a, b))?)
+        };
+        let mut out: Vec<i64> = Vec::new();
+        let mut i = 0;
+        while i < keys.len() {
+            let mut run = vec![0i64];
+            while i + run.len() < keys.len()
+                && let Some(n) = gap(m, i + run.len() - 1).or_else(|| gap(also?, i + run.len() - 1))
+            {
+                run.push(run[run.len() - 1] + i64::from(n));
+            }
+            let off = run.iter().enumerate().map(|(k, &t)| time(i + k) - t as f64).sum::<f64>() / run.len() as f64;
+            // Later than the sample before it.
+            let first = (off.round() as i64).max(out.last().map_or(i64::MIN, |t| t + 1));
+            i += run.len();
+            out.extend(run.iter().map(|t| first + t));
+        }
+        out
+    }
+
     /// `player`'s car and the ball from replay frame `from` to `to`.
     pub fn clip(&self, player: &str, from: usize, to: usize) -> Result<Clip, String> {
         let track = self.players.get(player).ok_or_else(|| format!("no player {player:?}"))?;
@@ -330,29 +374,34 @@ impl Replay {
         let mut header = Header::new(Kind::Clip, CarInfo::new("octane", CarConfig::octane()), InputSettings::default());
         header.start = Start::Mid;
         header.car.team = track.team;
+        let in_step = self.in_step(track);
+        let ball_at = self.clock(&self.ball, &keys, in_step.then_some(&track.states));
+        let car_at = if in_step { ball_at.clone() } else { self.clock(&track.states, &keys, None) };
+        // The stretch both cover, from tick 0.
+        let start = car_at[0].max(ball_at[0]);
+        let end = car_at[keys.len() - 1].min(ball_at[keys.len() - 1]);
         let mut frames = Vec::new();
-        let mut starts = Vec::new();
-        for w in keys.windows(2) {
-            let (i, j) = (w[0], w[1]);
-            let (c0, c1, b0, b1) = (&track.states[&i], &track.states[&j], &self.ball[&i], &self.ball[&j]);
-            let n = ticks_between(b0, b1)
-                .or_else(|| ticks_between(c0, c1))
-                .unwrap_or_else(|| ((self.times[j] - self.times[i]) * 120.0).round().max(1.0) as u32);
-            starts.push((i, frames.len() as u32));
-            let last = j == keys[keys.len() - 1];
-            for t in 0..n + u32::from(last) {
-                let (s, dt) = (t as f32 / n as f32, n as f32 / 120.0);
-                frames.push(frame(frames.len() as u32, &between(c0, c1, s, dt), &between(b0, b1, s, dt), &track.held[&i]));
-            }
+        for t in start..=end {
+            // The samples around `t`, and the state there.
+            let at = |clock: &[i64], m: &BTreeMap<usize, State>| {
+                let i = clock.partition_point(|&x| x <= t).clamp(1, keys.len() - 1) - 1;
+                let n = (clock[i + 1] - clock[i]) as f32;
+                (i, between(&m[&keys[i]], &m[&keys[i + 1]], (t - clock[i]) as f32 / n, n / 120.0))
+            };
+            let ((i, car), (_, ball)) = (at(&car_at, &track.states), at(&ball_at, &self.ball));
+            frames.push(frame(frames.len() as u32, &car, &ball, &track.held[&keys[i]]));
+        }
+        if frames.len() < 2 {
+            return Err(format!("the car and the ball don't overlap in frames {from}..{to}"));
         }
         let refreshed = track
             .refreshed
             .iter()
             .filter(|k| (from..=to).contains(k))
-            .filter_map(|k| starts.iter().rev().find(|(i, _)| i <= k).map(|(_, t)| *t))
+            .filter_map(|k| keys.iter().rposition(|i| i <= k).map(|i| (car_at[i] - start).clamp(0, end - start) as u32))
             .collect();
         let recording = Recording { header: Header { end: End::Open, ..header }, frames };
-        Ok(Clip { recording, in_step: self.in_step(track), refreshed })
+        Ok(Clip { recording, in_step, refreshed })
     }
 }
 
@@ -405,6 +454,28 @@ mod tests {
             quat: [0.0, 0.0, 0.0, 1.0],
             vel: [600.0, 0.0, 900.0 - 650.0 * t],
             ang_vel: [0.0; 3],
+        }
+    }
+
+    #[test]
+    fn actors_off_step_still_move_evenly() {
+        // A car and a ball at constant speed, sampled on ticks of their own.
+        let at = |t: f32, v: f32| State { pos: [0.0, v * t / 120.0, 500.0], vel: [0.0, v, 0.0], quat: [0.0, 0.0, 0.0, 1.0], ang_vel: [0.0; 3] };
+        let mut r = Replay { times: Vec::new(), ball: BTreeMap::new(), players: BTreeMap::new(), goals: Vec::new() };
+        let mut track = Track::default();
+        for k in 0..60usize {
+            let t = k as f32 * 5.0;
+            r.times.push(t / 120.0);
+            track.states.insert(k, at(t + [0.0, 2.0, -1.0, 1.0][k % 4], 1200.0));
+            track.held.insert(k, Held::default());
+            r.ball.insert(k, at(t + [1.0, -2.0, 0.0][k % 3], 1500.0));
+        }
+        r.players.insert("p".into(), track);
+        let clip = r.clip("p", 0, 59).unwrap();
+        assert!(!clip.in_step);
+        for w in clip.recording.frames.windows(2) {
+            let (c, b) = (w[1].car.pos[1] - w[0].car.pos[1], w[1].ball.pos[1] - w[0].ball.pos[1]);
+            assert!((c - 10.0).abs() < 0.05 && (b - 12.5).abs() < 0.05, "car {c}, ball {b}");
         }
     }
 
