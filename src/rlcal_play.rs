@@ -147,7 +147,7 @@ pub fn hitbox_gap(cfg: &CarConfig, car0: &CarState, ball0: &BallState, radius: f
 pub const HITBOX_GAP_MAX: f32 = 1.95;
 
 /// The controls RocketSim gets, and the input before the dodge substitution.
-fn controls(seg: &ScriptSeg, s: Settings, car: &CarState, ball: &BallState, prev_jump: bool) -> (CarControls, TickInput) {
+pub fn controls(seg: &ScriptSeg, s: Settings, car: &CarState, ball: &BallState, prev_jump: bool) -> (CarControls, TickInput) {
     let sens = |x: f32, k: f32| (quantize(x) * k).clamp(-1.0, 1.0);
     let mut steer = seg.steer;
     let target = if seg.aim_ball { Some(arr(ball.pos)) } else { seg.aim };
@@ -212,6 +212,14 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// The arena as it is at go (before the go tick) and the car's id, to step
+    /// a test by hand.
+    pub fn start(&self, t: &ScriptTest) -> (UniquePtr<Arena>, u32) {
+        let mut arena = self.arena.clone(false);
+        go(&mut arena, self, t, &Perturb::default());
+        (arena, self.car)
+    }
+
     /// An arena to reuse with [`play_in`] (building one is the slow part of
     /// a run).
     pub fn workspace(&self) -> UniquePtr<Arena> {
@@ -303,24 +311,11 @@ fn restore(arena: &mut UniquePtr<Arena>, p: &Prepared) {
     }
 }
 
-fn run_source(
-    arena: &mut UniquePtr<Arena>,
-    p: &Prepared,
-    t: &ScriptTest,
-    d: &Perturb,
-    mut policy: Option<Policy>,
-) -> (Run, Vec<ScriptSeg>) {
-    let (car, car2, s) = (p.car, p.car2, p.settings);
-    let c2_controls = CarControls {
-        throttle: quantize(t.car2_input.throttle),
-        steer: quantize(t.car2_input.steer),
-        boost: t.car2_input.boost,
-        handbrake: t.car2_input.handbrake,
-        ..Default::default()
-    };
+/// Go: a test's start positions, velocities and flags.
+fn go(arena: &mut UniquePtr<Arena>, p: &Prepared, t: &ScriptTest, d: &Perturb) {
+    let (car, car2) = (p.car, p.car2);
     let start_boost = t.boost.unwrap_or(100.0);
     let add = |a: [f32; 3], b: [f32; 3]| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-
     // Go: velocities and flags, then the go tick with no input.
     let car_b = ScriptBody { pos: add(t.car.pos, d.car_pos), vel: add(t.car.vel, d.car_vel), ..t.car };
     let ball_b = ScriptBody { pos: add(t.ball.pos, d.ball_pos), vel: add(t.ball.vel, d.ball_vel), ..t.ball };
@@ -350,6 +345,25 @@ fn run_source(
         }
         arena.pin_mut().set_car(car, st).unwrap();
     }
+}
+
+fn run_source(
+    arena: &mut UniquePtr<Arena>,
+    p: &Prepared,
+    t: &ScriptTest,
+    d: &Perturb,
+    mut policy: Option<Policy>,
+) -> (Run, Vec<ScriptSeg>) {
+    let (car, car2, s) = (p.car, p.car2, p.settings);
+    let c2_controls = CarControls {
+        throttle: quantize(t.car2_input.throttle),
+        steer: quantize(t.car2_input.steer),
+        boost: t.car2_input.boost,
+        handbrake: t.car2_input.handbrake,
+        ..Default::default()
+    };
+
+    go(arena, p, t, d);
 
     let idle = ScriptSeg::default();
     let ball_radius = arena.get_ball_radius();

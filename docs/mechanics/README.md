@@ -81,6 +81,8 @@ changed them; the pages above are the current picture.
 
 - [findings/dodge-timing.md](findings/dodge-timing.md): flip cancel lag,
   flip window, presses after a wall jump (#44–#46).
+- [findings/replay-sticks.md](findings/replay-sticks.md): a double
+  reset goal rebuilt from a replay and scored in the game
 - [findings/replay-physics.md](findings/replay-physics.md): RocketSim
   against real `.replay` files: flight, driving, powerslide, ball touches.
 - [findings/boost-pads.md](findings/boost-pads.md): pickup cylinder, drawn
