@@ -144,6 +144,38 @@ fn air_boost_ignores_air_throttle() {
     assert!((dvx - 3175.0 / 3.0 / 120.0).abs() < 0.05, "{dvx}");
 }
 
+/// #64: the full throttle that boosting forces in the air follows last tick's
+/// boost. Along the nose, from rp_double_reset (run 20261224-200250): 8.175 on
+/// the first boosting tick with throttle -0.1575, 8.815 on the next ones, and
+/// 0.554 on the tick after boost ends with throttle 0.9685.
+#[test]
+fn air_boost_throttle_lags_a_tick() {
+    if !meshes() {
+        return;
+    }
+    let mut arena = Arena::default_standard();
+    let id = airborne(&mut arena);
+    let mut v = arena.pin_mut().get_car(id).vel.x;
+    let mut dv = |throttle: f32, boost: bool| {
+        arena.pin_mut().set_car_controls(id, CarControls { throttle, boost, ..Default::default() }).unwrap();
+        arena.pin_mut().step(1);
+        let now = arena.pin_mut().get_car(id).vel.x;
+        now - std::mem::replace(&mut v, now)
+    };
+    let mut check = |throttle, boost, want: f32| {
+        let got = dv(throttle, boost);
+        assert!((got - want).abs() < 0.03, "throttle {throttle} boost {boost}: {got}, want {want}");
+    };
+    check(-0.1575, false, -0.0875);
+    check(-0.1575, true, 8.175);
+    // BOOST_MIN_TIME keeps it boosting for 12 ticks.
+    for _ in 1..12 {
+        check(-0.1575, true, 8.815);
+    }
+    check(0.9685, false, 0.554);
+    check(0.9685, false, 0.538);
+}
+
 /// #6 and #8: a ground jump from rest gains 291.67 + 4.02 uu/s on the press
 /// tick, then 4.02 per tick while the wheels still touch (full jump accel,
 /// gravity and the 0.5 g sticky force; no suspension push), as recorded in

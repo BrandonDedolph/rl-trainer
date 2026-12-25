@@ -782,16 +782,19 @@ void Car::_UpdateAirTorque(float tickTime, const MutatorConfig& mutatorConfig, b
 		_rigidBody.applyTorque(_rigidBody.m_invInertiaTensorWorld.inverse() * (torque - damping) * CAR_TORQUE_SCALE);
 	}
 
-	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #4): BOOST_ACCEL_AIR (3175/3)
-	// already includes the air throttle (200/3); Rocket League doesn't add the
-	// throttle again while boosting. Same boosting decision as _UpdateBoost,
-	// which runs later this tick.
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #4, #64): BOOST_ACCEL_AIR
+	// (3175/3) is the ground rate (2975/3) plus a full air throttle (200/3).
+	// Rocket League sets that throttle from last tick's boost: on the first
+	// boosting tick it is still the stick's, and it stays full for one tick
+	// after. _UpdateBoost (later this tick) adds BOOST_ACCEL_AIR, so take out
+	// the throttle it includes. isBoosting is still last tick's here.
 	bool boostingThisTick = _internalState.boost > 0 &&
 		(controls.boost || (_internalState.isBoosting && _internalState.boostingTime < BOOST_MIN_TIME));
+	float airThrottle = (_internalState.isBoosting ? 1 : controls.throttle) - (boostingThisTick ? 1 : 0);
 	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #54): no air throttle if a
 	// wheel touched last tick (#42's gate; was: fewer than 3 wheels).
-	if (controls.throttle != 0 && !boostingThisTick && !_boostGroundGate)
-		_rigidBody.applyCentralForce(GetForwardDir() * controls.throttle * THROTTLE_AIR_ACCEL * UU_TO_BT * CAR_MASS_BT);
+	if (airThrottle != 0 && !_boostGroundGate)
+		_rigidBody.applyCentralForce(GetForwardDir() * airThrottle * THROTTLE_AIR_ACCEL * UU_TO_BT * CAR_MASS_BT);
 }
 
 void Car::_UpdateDoubleJumpOrFlip(float tickTime, const MutatorConfig& mutatorConfig, bool jumpPressed, float forwardSpeed_UU) {

@@ -1857,6 +1857,32 @@ have the same one-step errors as before; the rest weren't looked at one by one.
 `tests/recording.rs`, re-simulating from mid-recording is now exact to a few
 rounding steps, not to 1e-3 uu/s.
 
+## #64 In the air, boost's full throttle comes one tick late
+
+**Files:** `RocketSim/src/Sim/Car/Car.cpp` (`_UpdateAirTorque`). Refines #4.
+
+**Change:** BOOST_ACCEL_AIR (3175/3) is the ground rate (2975/3) plus a full
+air throttle (200/3). That throttle is now set by last tick's boost: on the
+first boosting tick it is still the stick's, and it stays full for one tick
+after boost ends.
+
+**Why:** `rp_double_reset` (run 20261224-200250) boosts in short taps with the
+throttle partly held. Acceleration along the nose, uu/s per tick:
+
+| tick | stick throttle | game | before | after |
+|---|---|---|---|---|
+| first boosting tick | -0.1575 | 8.175 | 8.82 | 8.18 |
+| first boosting tick | 0.8583 | 8.739 | 8.82 | 8.74 |
+| boosting | any | 8.81 | 8.82 | 8.82 |
+| first tick after | 0.9685 | 0.554 | 0.538 | 0.556 |
+
+**Before → after:** 17 of 1210 recordings change; no segment's one-step error
+gets worse. Summed over segments: `rp_double_reset` 12.81 → 5.97 uu/s (most of
+the rest is its first segment), `aerial_air_roll` 0.16 → 0.02,
+`aerial_pitch_yaw` 0.15 → 0.02, `aerial_boost` 0.06 → 0.03.
+
+`tests/rocketsim_patches.rs`: `air_boost_throttle_lags_a_tick`.
+
 ## Dodge timing (#44–)
 
 Fitted on the 2026-12-10 recordings (runs 20261210-172247 speedflips,
