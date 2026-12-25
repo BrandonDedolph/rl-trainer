@@ -81,6 +81,8 @@ changed them; the pages above are the current picture.
 
 - [findings/dodge-timing.md](findings/dodge-timing.md): flip cancel lag,
   flip window, presses after a wall jump (#44–#46).
+- [findings/replay-physics.md](findings/replay-physics.md): RocketSim
+  against real `.replay` files: flight, driving, powerslide, ball touches.
 - [findings/boost-pads.md](findings/boost-pads.md): pickup cylinder, drawn
   position, respawn (#47).
 - [findings/wheel-ball-contact.md](findings/wheel-ball-contact.md): the push,

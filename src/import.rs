@@ -21,11 +21,11 @@ use crate::record::{Ball, Car, CarInfo, Controls, End, Frame, Header, Input, Inp
 
 /// A physics state from the file. Units: uu, uu/s, rad/s.
 #[derive(Debug, Clone, Copy)]
-struct State {
-    pos: V3,
-    quat: [f32; 4],
-    vel: V3,
-    ang_vel: V3,
+pub struct State {
+    pub pos: V3,
+    pub quat: [f32; 4],
+    pub vel: V3,
+    pub ang_vel: V3,
 }
 
 impl From<&RigidBody> for State {
@@ -40,15 +40,19 @@ impl From<&RigidBody> for State {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-struct Held {
-    throttle: f32,
-    steer: f32,
-    handbrake: bool,
-    boost: f32,
-    boosting: bool,
-    jumping: bool,
-    dodging: bool,
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Held {
+    pub throttle: f32,
+    pub steer: f32,
+    pub handbrake: bool,
+    /// 0-100.
+    pub boost: f32,
+    pub boosting: bool,
+    pub jumping: bool,
+    pub dodging: bool,
+    /// The dodge's torque over the game's (260, 224) for a full roll and
+    /// pitch: a unit vector (RocketSim's `flip_rel_torque`).
+    pub dodge_torque: V3,
 }
 
 #[derive(Default)]
@@ -64,6 +68,27 @@ pub struct Replay {
     times: Vec<f32>,
     ball: BTreeMap<usize, State>,
     players: BTreeMap<String, Track>,
+}
+
+/// One car and the ball from one replay frame to the next.
+#[derive(Debug, Clone, Copy)]
+pub struct Step {
+    pub frame: usize,
+    pub ticks: u32,
+    pub car: [State; 2],
+    pub ball: [State; 2],
+    pub held: [Held; 2],
+    /// Frames since this car last jumped or dodged.
+    pub since_jump: usize,
+    /// Ticks into the dodge, if dodging (to within a sample).
+    pub dodge_ticks: Option<u32>,
+    /// How far the powerslide is in (RocketSim's `handbrake_val`), followed
+    /// from the button: in at 5/s, out at 2/s.
+    pub slide: f32,
+    /// The game gave the flip back in this step or the two after it.
+    pub reset: bool,
+    /// Distance to the nearest other car (uu).
+    pub nearest_car: f32,
 }
 
 pub struct Clip {
@@ -188,6 +213,11 @@ impl Replay {
                             held.entry(*c).or_default().boost = f32::from(b.boost_amount) * 100.0 / 255.0;
                         }
                     }
+                    ("TAGame.CarComponent_Dodge_TA:DodgeTorque", Attribute::Location(t)) => {
+                        if let Some(c) = comp_car.get(&a) {
+                            held.entry(*c).or_default().dodge_torque = [t.x / 2.6, t.y / 2.24, 0.0];
+                        }
+                    }
                     ("TAGame.CarComponent_TA:ReplicatedActive", Attribute::Byte(b)) => {
                         if let Some(c) = comp_car.get(&a) {
                             let h = held.entry(*c).or_default();
@@ -232,6 +262,45 @@ impl Replay {
         all > 0 && same * 10 > all * 9
     }
 
+    /// Every pair of consecutive frames of `player`'s car and the ball; `None`
+    /// for an unknown player or a file that isn't in step.
+    pub fn steps(&self, player: &str) -> Option<Vec<Step>> {
+        let track = self.players.get(player).filter(|t| self.in_step(t))?;
+        let mut last_jump = 0;
+        let mut dodge_start: Option<f32> = None;
+        let (mut slide, mut last_time) = (0.0f32, 0.0);
+        let mut sliding = false;
+        let mut out = Vec::new();
+        for (&k, c0) in &track.states {
+            let h0 = track.held[&k];
+            if h0.jumping || h0.dodging {
+                last_jump = k;
+            }
+            let dt = self.times[k] - last_time;
+            slide = (slide + if sliding { 5.0 } else { -2.0 } * dt).clamp(0.0, 1.0);
+            (sliding, last_time) = (h0.handbrake, self.times[k]);
+            dodge_start = if h0.dodging { dodge_start.or(Some(self.times[k])) } else { None };
+            let dodge_ticks = dodge_start.map(|t| ((self.times[k] - t) * 120.0).round() as u32);
+            let reset = track.refreshed.iter().any(|&r| (k..k + 3).contains(&r));
+            let (Some(c1), Some(b0), Some(b1)) = (track.states.get(&(k + 1)), self.ball.get(&k), self.ball.get(&(k + 1)))
+            else {
+                continue;
+            };
+            // Any actor tells the ticks: they share the clock.
+            let others = || self.players.values().filter(|t| !std::ptr::eq(*t, track));
+            let Some(ticks) = ticks_between(b0, b1).or_else(|| ticks_between(c0, c1)).or_else(|| {
+                others().find_map(|t| ticks_between(t.states.get(&k)?, t.states.get(&(k + 1))?))
+            }) else {
+                continue;
+            };
+            let gap = |t: &Track| t.states.get(&k).map(|o| (0..3).map(|i| (o.pos[i] - c0.pos[i]).powi(2)).sum::<f32>().sqrt());
+            let nearest_car = others().filter_map(gap).fold(f32::MAX, f32::min);
+            let held = [h0, track.held[&(k + 1)]];
+            out.push(Step { frame: k, ticks, car: [*c0, *c1], ball: [*b0, *b1], held, since_jump: k - last_jump, dodge_ticks, slide, reset, nearest_car });
+        }
+        Some(out)
+    }
+
     /// `player`'s car and the ball from replay frame `from` to `to`.
     pub fn clip(&self, player: &str, from: usize, to: usize) -> Result<Clip, String> {
         let track = self.players.get(player).ok_or_else(|| format!("no player {player:?}"))?;
@@ -269,6 +338,16 @@ impl Replay {
     }
 }
 
+impl State {
+    pub fn car(&self, h: &Held) -> Car {
+        frame(0, self, self, h).car
+    }
+
+    pub fn ball(&self) -> Ball {
+        frame(0, self, self, &Held::default()).ball
+    }
+}
+
 fn frame(tick: u32, c: &State, b: &State, h: &Held) -> Frame {
     let controls = Controls {
         throttle: h.throttle,
@@ -290,6 +369,7 @@ fn frame(tick: u32, c: &State, b: &State, h: &Held) -> Frame {
         is_jumping: h.jumping,
         is_flipping: h.dodging,
         has_flipped: h.dodging,
+        flip_rel_torque: h.dodge_torque,
         last_controls: controls,
         ..Car::default()
     };
