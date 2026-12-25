@@ -1,0 +1,341 @@
+//! Rocket League `.replay` files as recordings (brief §13): one player's car
+//! and the ball, filled in to 120 ticks/s, for the replay view and as a
+//! reference path.
+//!
+//! A replay holds car and ball states about 30 times a second. Its frame
+//! times are not exact, so the ticks between two states come from the motion
+//! itself: distance moved over mean velocity is a whole number of ticks.
+//! In some files every actor shares one clock; in others each car is sampled
+//! on different ticks from the ball ([`Clip::in_step`]), and then the
+//! car's place relative to the ball is off by several ticks.
+//!
+//! The states between samples are interpolated, and pitch, yaw and roll
+//! inputs aren't in the file: re-simulating an import does not reproduce it.
+
+use std::collections::{BTreeMap, HashMap};
+
+use boxcars::{Attribute, ParserBuilder, RigidBody};
+use rocketsim_rs::sim::CarConfig;
+
+use crate::record::{Ball, Car, CarInfo, Controls, End, Frame, Header, Input, InputSettings, Kind, RawPad, Recording, Start, V3};
+
+/// A physics state from the file. Units: uu, uu/s, rad/s.
+#[derive(Debug, Clone, Copy)]
+struct State {
+    pos: V3,
+    quat: [f32; 4],
+    vel: V3,
+    ang_vel: V3,
+}
+
+impl From<&RigidBody> for State {
+    fn from(b: &RigidBody) -> Self {
+        let v = |v: Option<boxcars::Vector3f>, s: f32| v.map_or([0.0; 3], |v| [v.x * s, v.y * s, v.z * s]);
+        Self {
+            pos: [b.location.x, b.location.y, b.location.z],
+            quat: [b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w],
+            vel: v(b.linear_velocity, 1.0),
+            ang_vel: v(b.angular_velocity, 0.01),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Held {
+    throttle: f32,
+    steer: f32,
+    handbrake: bool,
+    boost: f32,
+    boosting: bool,
+    jumping: bool,
+    dodging: bool,
+}
+
+#[derive(Default)]
+struct Track {
+    team: u8,
+    states: BTreeMap<usize, State>,
+    held: BTreeMap<usize, Held>,
+    /// Frames where the game gave the player their flip back.
+    refreshed: Vec<usize>,
+}
+
+pub struct Replay {
+    times: Vec<f32>,
+    ball: BTreeMap<usize, State>,
+    players: BTreeMap<String, Track>,
+}
+
+pub struct Clip {
+    pub recording: Recording,
+    /// Whether the car and the ball were sampled on the same ticks.
+    pub in_step: bool,
+    /// Recording ticks where the game gave the flip back.
+    pub refreshed: Vec<u32>,
+}
+
+/// Ticks between two states, or `None` if the motion can't tell (slow, or a
+/// hit in between).
+fn ticks_between(a: &State, b: &State) -> Option<u32> {
+    let (mut moved, mut speed2, mut dv2) = (0.0, 0.0, 0.0);
+    for i in 0..3 {
+        let v = 0.5 * (a.vel[i] + b.vel[i]);
+        moved += (b.pos[i] - a.pos[i]) * v;
+        speed2 += v * v;
+        dv2 += (b.vel[i] - a.vel[i]).powi(2);
+    }
+    if speed2 < 300.0 * 300.0 || dv2 > 150.0 * 150.0 {
+        return None;
+    }
+    let n = 120.0 * moved / speed2;
+    ((n - n.round()).abs() < 0.12 && (0.5..40.0).contains(&n)).then(|| n.round() as u32)
+}
+
+fn rows(q: [f32; 4]) -> [V3; 3] {
+    let [x, y, z, w] = q;
+    [
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w)],
+        [2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w)],
+        [2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y)],
+    ]
+}
+
+/// `s` of the way from `a` to `b`, `dt` seconds apart: a cubic through both
+/// positions and velocities.
+fn between(a: &State, b: &State, s: f32, dt: f32) -> State {
+    let mix = |x: V3, y: V3| std::array::from_fn(|i| x[i] + s * (y[i] - x[i]));
+    let (s2, s3) = (s * s, s * s * s);
+    let pos = std::array::from_fn(|i| {
+        (2.0 * s3 - 3.0 * s2 + 1.0) * a.pos[i]
+            + (s3 - 2.0 * s2 + s) * dt * a.vel[i]
+            + (3.0 * s2 - 2.0 * s3) * b.pos[i]
+            + (s3 - s2) * dt * b.vel[i]
+    });
+    let dot: f32 = (0..4).map(|i| a.quat[i] * b.quat[i]).sum();
+    let q: [f32; 4] = std::array::from_fn(|i| a.quat[i] + s * (b.quat[i] * dot.signum() - a.quat[i]));
+    let len = q.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+    State { pos, quat: q.map(|x| x / len), vel: mix(a.vel, b.vel), ang_vel: mix(a.ang_vel, b.ang_vel) }
+}
+
+impl Replay {
+    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let r = ParserBuilder::new(bytes).must_parse_network_data().parse().map_err(|e| format!("parsing replay: {e}"))?;
+        let net = r.network_frames.as_ref().ok_or("the replay has no network data")?;
+        let (mut class, mut names, mut teams) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let (mut car_pri, mut comp_car) = (HashMap::new(), HashMap::new());
+        let (mut held, mut refreshes): (HashMap<i32, Held>, HashMap<i32, i32>) = Default::default();
+        let mut out = Self { times: Vec::new(), ball: BTreeMap::new(), players: BTreeMap::new() };
+        for (k, f) in net.frames.iter().enumerate() {
+            out.times.push(f.time);
+            for a in &f.deleted_actors {
+                class.remove(&a.0);
+                car_pri.remove(&a.0);
+                comp_car.remove(&a.0);
+                held.remove(&a.0);
+                refreshes.remove(&a.0);
+            }
+            for a in &f.new_actors {
+                class.insert(a.actor_id.0, r.objects[a.object_id.0 as usize].as_str());
+            }
+            for u in &f.updated_actors {
+                let a = u.actor_id.0;
+                let attr = r.objects[u.object_id.0 as usize].as_str();
+                let cls = class.get(&a).copied().unwrap_or("");
+                let player = |car: i32| car_pri.get(&car).and_then(|p| names.get(p)).cloned();
+                match (attr, &u.attribute) {
+                    ("Engine.PlayerReplicationInfo:PlayerName", Attribute::String(s)) => {
+                        names.insert(a, s.clone());
+                    }
+                    ("Engine.PlayerReplicationInfo:Team", Attribute::ActiveActor(t)) => {
+                        teams.insert(a, u8::from(class.get(&t.actor.0).is_some_and(|c| c.ends_with('1'))));
+                    }
+                    ("Engine.Pawn:PlayerReplicationInfo", Attribute::ActiveActor(p)) => {
+                        car_pri.insert(a, p.actor.0);
+                    }
+                    ("TAGame.CarComponent_TA:Vehicle", Attribute::ActiveActor(c)) => {
+                        comp_car.insert(a, c.actor.0);
+                    }
+                    ("TAGame.RBActor_TA:ReplicatedRBState", Attribute::RigidBody(b)) => {
+                        if cls.contains("Ball") {
+                            out.ball.insert(k, b.into());
+                        } else if let Some(p) = player(a) {
+                            let team = car_pri.get(&a).and_then(|p| teams.get(p)).copied().unwrap_or(0);
+                            let t = out.players.entry(p).or_default();
+                            t.team = team;
+                            t.states.insert(k, b.into());
+                            t.held.insert(k, held.get(&a).copied().unwrap_or_default());
+                        }
+                    }
+                    ("TAGame.Car_TA:DodgesRefreshedCounter", Attribute::Int(n)) => {
+                        let old = refreshes.insert(a, *n).unwrap_or(0);
+                        if let Some(p) = player(a) {
+                            for _ in old..*n {
+                                out.players.entry(p.clone()).or_default().refreshed.push(k);
+                            }
+                        }
+                    }
+                    ("TAGame.Vehicle_TA:ReplicatedThrottle", Attribute::Byte(b)) => {
+                        held.entry(a).or_default().throttle = (f32::from(*b) - 128.0).clamp(-127.0, 127.0) / 127.0;
+                    }
+                    ("TAGame.Vehicle_TA:ReplicatedSteer", Attribute::Byte(b)) => {
+                        held.entry(a).or_default().steer = (f32::from(*b) - 128.0).clamp(-127.0, 127.0) / 127.0;
+                    }
+                    ("TAGame.Vehicle_TA:bReplicatedHandbrake", Attribute::Boolean(b)) => {
+                        held.entry(a).or_default().handbrake = *b;
+                    }
+                    ("TAGame.CarComponent_Boost_TA:ReplicatedBoost", Attribute::ReplicatedBoost(b)) => {
+                        if let Some(c) = comp_car.get(&a) {
+                            held.entry(*c).or_default().boost = f32::from(b.boost_amount) * 100.0 / 255.0;
+                        }
+                    }
+                    ("TAGame.CarComponent_TA:ReplicatedActive", Attribute::Byte(b)) => {
+                        if let Some(c) = comp_car.get(&a) {
+                            let h = held.entry(*c).or_default();
+                            let on = b % 2 == 1;
+                            if cls.contains("Boost") {
+                                h.boosting = on;
+                            } else if cls.contains("Dodge") {
+                                h.dodging = on;
+                            } else if cls.contains("Jump") {
+                                h.jumping = on;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn frames(&self) -> usize {
+        self.times.len()
+    }
+
+    /// Player names, and the frames where each got their flip back.
+    pub fn players(&self) -> impl Iterator<Item = (&str, &[usize])> {
+        self.players.iter().map(|(n, t)| (n.as_str(), t.refreshed.as_slice()))
+    }
+
+    /// Whether `track` was sampled on the ball's ticks.
+    fn in_step(&self, track: &Track) -> bool {
+        let (mut same, mut all) = (0, 0);
+        for (k, a) in &track.states {
+            let next = |m: &BTreeMap<usize, State>| m.get(&(k + 1)).copied();
+            if let (Some(a1), Some(b), Some(b1)) = (next(&track.states), self.ball.get(k), next(&self.ball))
+                && let (Some(n), Some(m)) = (ticks_between(a, &a1), ticks_between(b, &b1))
+            {
+                all += 1;
+                same += usize::from(n == m);
+            }
+        }
+        all > 0 && same * 10 > all * 9
+    }
+
+    /// `player`'s car and the ball from replay frame `from` to `to`.
+    pub fn clip(&self, player: &str, from: usize, to: usize) -> Result<Clip, String> {
+        let track = self.players.get(player).ok_or_else(|| format!("no player {player:?}"))?;
+        let keys: Vec<usize> =
+            track.states.range(from..=to).map(|(k, _)| *k).filter(|k| self.ball.contains_key(k)).collect();
+        if keys.len() < 2 {
+            return Err(format!("no car and ball states in frames {from}..{to}"));
+        }
+        let mut header = Header::new(Kind::Clip, CarInfo::new("octane", CarConfig::octane()), InputSettings::default());
+        header.start = Start::Mid;
+        header.car.team = track.team;
+        let mut frames = Vec::new();
+        let mut starts = Vec::new();
+        for w in keys.windows(2) {
+            let (i, j) = (w[0], w[1]);
+            let (c0, c1, b0, b1) = (&track.states[&i], &track.states[&j], &self.ball[&i], &self.ball[&j]);
+            let n = ticks_between(b0, b1)
+                .or_else(|| ticks_between(c0, c1))
+                .unwrap_or_else(|| ((self.times[j] - self.times[i]) * 120.0).round().max(1.0) as u32);
+            starts.push((i, frames.len() as u32));
+            let last = j == keys[keys.len() - 1];
+            for t in 0..n + u32::from(last) {
+                let (s, dt) = (t as f32 / n as f32, n as f32 / 120.0);
+                frames.push(frame(frames.len() as u32, &between(c0, c1, s, dt), &between(b0, b1, s, dt), &track.held[&i]));
+            }
+        }
+        let refreshed = track
+            .refreshed
+            .iter()
+            .filter(|k| (from..=to).contains(k))
+            .filter_map(|k| starts.iter().rev().find(|(i, _)| i <= k).map(|(_, t)| *t))
+            .collect();
+        let recording = Recording { header: Header { end: End::Open, ..header }, frames };
+        Ok(Clip { recording, in_step: self.in_step(track), refreshed })
+    }
+}
+
+fn frame(tick: u32, c: &State, b: &State, h: &Held) -> Frame {
+    let controls = Controls {
+        throttle: h.throttle,
+        steer: h.steer,
+        boost: h.boosting,
+        jump: h.jumping || h.dodging,
+        handbrake: h.handbrake,
+        ..Controls::default()
+    };
+    let car = Car {
+        pos: c.pos,
+        rot: rows(c.quat),
+        vel: c.vel,
+        ang_vel: c.ang_vel,
+        // Close enough for display: the file has no wheel contacts.
+        is_on_ground: c.pos[2] < 20.0,
+        boost: h.boost,
+        is_boosting: h.boosting,
+        is_jumping: h.jumping,
+        is_flipping: h.dodging,
+        has_flipped: h.dodging,
+        last_controls: controls,
+        ..Car::default()
+    };
+    let ball = Ball { pos: b.pos, rot: rows(b.quat), vel: b.vel, ang_vel: b.ang_vel, ..Ball::default() };
+    Frame { tick, arena_tick: tick.into(), controls, input: Input { controls, dodge: [0.0; 3] }, raw: RawPad::default(), car, ball }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn falling(t: f32) -> State {
+        State {
+            pos: [600.0 * t, 0.0, 1000.0 + 900.0 * t - 325.0 * t * t],
+            quat: [0.0, 0.0, 0.0, 1.0],
+            vel: [600.0, 0.0, 900.0 - 650.0 * t],
+            ang_vel: [0.0; 3],
+        }
+    }
+
+    #[test]
+    fn ticks_come_from_the_motion() {
+        for n in 1..=9 {
+            assert_eq!(ticks_between(&falling(0.1), &falling(0.1 + n as f32 / 120.0)), Some(n));
+        }
+        let mut hit = falling(0.2);
+        hit.vel[0] += 1000.0;
+        assert_eq!(ticks_between(&falling(0.1), &hit), None);
+    }
+
+    #[test]
+    fn interpolation_follows_a_free_fall() {
+        let (a, b) = (falling(0.0), falling(5.0 / 120.0));
+        for t in 0..=5 {
+            let s = between(&a, &b, t as f32 / 5.0, 5.0 / 120.0);
+            let want = falling(t as f32 / 120.0);
+            for i in 0..3 {
+                assert!((s.pos[i] - want.pos[i]).abs() < 1e-2 && (s.vel[i] - want.vel[i]).abs() < 1e-2);
+            }
+        }
+    }
+
+    #[test]
+    fn a_quarter_yaw_points_the_car_along_y() {
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        let [f, r, u] = rows([0.0, 0.0, h, h]);
+        assert!((f[1] - 1.0).abs() < 1e-6 && (r[0] + 1.0).abs() < 1e-6 && (u[2] - 1.0).abs() < 1e-6);
+    }
+}

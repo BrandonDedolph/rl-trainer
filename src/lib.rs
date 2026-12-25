@@ -3,6 +3,7 @@
 pub mod camera_model;
 pub mod chassis_spring;
 pub mod config;
+pub mod import;
 pub mod input;
 pub mod kickoff;
 pub mod labs;
