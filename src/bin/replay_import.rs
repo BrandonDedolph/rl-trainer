@@ -1,6 +1,6 @@
 //! Turn part of a Rocket League `.replay` into a recording for the replay view.
 //!
-//! - `replay_import <file.replay>`: players and the frames of their flip resets;
+//! - `replay_import <file.replay>`: players, the frames of their flip resets, and goals;
 //! - `replay_import <file.replay> <player> <from> <to> <out.rlrec>`: one clip.
 //!
 //! Then: `cargo run --release -- --replay <out.rlrec>`.
@@ -17,6 +17,9 @@ fn main() -> Result<(), String> {
         println!("{} frames", replay.frames());
         for (name, resets) in replay.players() {
             println!("{name}: {} flip resets at frames {resets:?}", resets.len());
+        }
+        for (frame, who) in replay.goals() {
+            println!("goal at frame {frame}: {who}");
         }
         return Ok(());
     };

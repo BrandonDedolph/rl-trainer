@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use boxcars::{Attribute, ParserBuilder, RigidBody};
+use boxcars::{Attribute, HeaderProp, ParserBuilder, RigidBody};
 use rocketsim_rs::sim::CarConfig;
 
 use crate::record::{Ball, Car, CarInfo, Controls, End, Frame, Header, Input, InputSettings, Kind, RawPad, Recording, Start, V3};
@@ -68,6 +68,8 @@ pub struct Replay {
     times: Vec<f32>,
     ball: BTreeMap<usize, State>,
     players: BTreeMap<String, Track>,
+    /// Goals: the frame and the scorer, from the file's header.
+    goals: Vec<(usize, String)>,
 }
 
 /// One car and the ball from one replay frame to the next.
@@ -142,6 +144,18 @@ fn between(a: &State, b: &State, s: f32, dt: f32) -> State {
     State { pos, quat: q.map(|x| x / len), vel: mix(a.vel, b.vel), ang_vel: mix(a.ang_vel, b.ang_vel) }
 }
 
+/// The header's goals: frame and scorer.
+fn goals(props: &[(String, HeaderProp)]) -> Vec<(usize, String)> {
+    let get = |p: &[(String, HeaderProp)], k: &str| p.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    let Some(HeaderProp::Array(list)) = get(props, "Goals") else { return Vec::new() };
+    list.iter()
+        .filter_map(|g| match (get(g, "frame"), get(g, "PlayerName")) {
+            (Some(HeaderProp::Int(f)), Some(HeaderProp::Str(who))) => Some((usize::try_from(f).ok()?, who)),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Replay {
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let r = ParserBuilder::new(bytes).must_parse_network_data().parse().map_err(|e| format!("parsing replay: {e}"))?;
@@ -149,7 +163,7 @@ impl Replay {
         let (mut class, mut names, mut teams) = (HashMap::new(), HashMap::new(), HashMap::new());
         let (mut car_pri, mut comp_car) = (HashMap::new(), HashMap::new());
         let (mut held, mut refreshes): (HashMap<i32, Held>, HashMap<i32, i32>) = Default::default();
-        let mut out = Self { times: Vec::new(), ball: BTreeMap::new(), players: BTreeMap::new() };
+        let mut out = Self { times: Vec::new(), ball: BTreeMap::new(), players: BTreeMap::new(), goals: goals(&r.properties) };
         for (k, f) in net.frames.iter().enumerate() {
             out.times.push(f.time);
             for a in &f.deleted_actors {
@@ -236,6 +250,10 @@ impl Replay {
             }
         }
         Ok(out)
+    }
+
+    pub fn goals(&self) -> &[(usize, String)] {
+        &self.goals
     }
 
     pub fn frames(&self) -> usize {

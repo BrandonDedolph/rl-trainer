@@ -88,6 +88,8 @@ pub struct StartupView {
     pub start: Option<f64>,
     /// `--replay-end <tick>`: on reaching it, play again from the start tick.
     pub end: Option<f64>,
+    /// `--angle <behind>,<up>,<room>`: the side + ball camera's view.
+    pub angle: Option<Angle>,
 }
 
 impl StartupView {
@@ -105,6 +107,9 @@ impl StartupView {
         }
         if let Some(t) = self.start {
             pb.seek(t);
+        }
+        if let Some(a) = self.angle {
+            pb.angle = a;
         }
         pb.loop_range = self.end.map(|e| (self.start.unwrap_or(0.0), e));
     }
@@ -191,6 +196,33 @@ impl ReplayCam {
     }
 }
 
+/// Where the side + ball camera looks from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Angle {
+    /// How far it swings behind square to the path (radians; past pi/2 it
+    /// comes round to the other side).
+    pub behind: f32,
+    /// How high it sits, as a share of its distance.
+    pub up: f32,
+    /// Room around the car and the ball (uu).
+    pub room: f32,
+}
+
+impl Default for Angle {
+    fn default() -> Self {
+        Self { behind: SIDE_BALL_BEHIND, up: 0.18, room: SIDE_BALL_MARGIN }
+    }
+}
+
+impl Angle {
+    /// `<degrees behind>,<up>,<room>`.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().map_err(|e| format!("--angle {s}: {e}"))).collect::<Result<_, _>>()?;
+        let [behind, up, room] = v[..] else { return Err(format!("--angle {s}: want <degrees behind>,<up>,<room>")) };
+        Ok(Self { behind: behind.to_radians(), up, room })
+    }
+}
+
 /// The free orbit camera.
 #[derive(Clone, Copy)]
 pub struct Orbit {
@@ -215,6 +247,8 @@ pub struct Playback {
     pub cam: ReplayCam,
     /// The side camera looks from the left of the path (else the right).
     pub side_left: bool,
+    /// The side + ball camera's view.
+    pub angle: Angle,
     pub orbit: Orbit,
     pub ghost: Option<Ghost>,
     /// H: hide the windows (for recording a clip); the timeline stays.
@@ -244,6 +278,7 @@ impl Playback {
             speed: 1.0,
             cam: ReplayCam::Player,
             side_left: true,
+            angle: Angle::default(),
             ghost: None,
             hide_panels: false,
             loop_range: None,
@@ -394,6 +429,7 @@ fn open_replay(
         // Keep the viewer's camera and speed choices across recordings.
         pb.cam = old.cam;
         pb.side_left = old.side_left;
+        pb.angle = old.angle;
         pb.hide_panels = old.hide_panels;
         pb.speed = old.speed;
         pb.orbit = old.orbit;
@@ -575,7 +611,7 @@ fn compare_cam(
     let vfov = COMPARE_FOV_DEG.to_radians();
     let hfov = 2.0 * ((vfov / 2.0).tan() * aspect).atan();
     // Half the extent to fit, along the path and across it.
-    let margin = if pb.cam == ReplayCam::SideBall { SIDE_BALL_MARGIN } else { COMPARE_MARGIN };
+    let margin = if pb.cam == ReplayCam::SideBall { pb.angle.room } else { COMPARE_MARGIN };
     let d = b - a;
     let along = d.dot(path).abs() / 2.0 + margin;
     let side = Vec3::Y.cross(path).normalize_or(Vec3::X);
@@ -583,13 +619,18 @@ fn compare_cam(
     let (eye, up) = match pb.cam {
         ReplayCam::Side | ReplayCam::SideBall => {
             // Fit the path's extent across the screen and some height up it.
-            let dist = (along / (hfov / 2.0).tan()).max(margin / (vfov / 2.0).tan());
+            // Side + ball: the car can be far below the ball too.
+            let high = if pb.cam == ReplayCam::SideBall { (d.y.abs() / 2.0 + 0.6 * margin).max(margin) } else { margin };
+            let dist = (along / (hfov / 2.0).tan()).max(high / (vfov / 2.0).tan());
             let s = if pb.side_left { side } else { -side };
             // Side + ball: from behind the side a little, so the goal mouth
             // the ball heads for is in view.
-            let back = if pb.cam == ReplayCam::SideBall { SIDE_BALL_BEHIND } else { 0.0 };
+            let back = if pb.cam == ReplayCam::SideBall { pb.angle.behind } else { 0.0 };
+            let up = if pb.cam == ReplayCam::SideBall { pb.angle.up } else { 0.18 };
             let dir = (s * back.cos() - path * back.sin()).normalize_or(s);
-            (mid + dir * dist + Vec3::Y * dist * 0.18, Vec3::Y)
+            let mut eye = mid + dir * dist + Vec3::Y * dist * up;
+            eye.y = eye.y.max(30.0);
+            (eye, Vec3::Y)
         }
         _ => {
             // Travel up the screen: the path's extent fits the height.
@@ -638,6 +679,13 @@ mod tests {
     }
 
     #[test]
+    fn angle_flag() {
+        let a = Angle::parse("90,0.5,200").unwrap();
+        assert!((a.behind - std::f32::consts::FRAC_PI_2).abs() < 1e-6 && (a.up, a.room) == (0.5, 200.0));
+        assert!(Angle::parse("90,0.5").is_err() && Angle::parse("a,b,c").is_err());
+    }
+
+    #[test]
     fn camera_names() {
         assert_eq!(ReplayCam::parse("top"), Ok(ReplayCam::Top));
         assert_eq!(ReplayCam::parse("side"), Ok(ReplayCam::Side));
@@ -665,7 +713,7 @@ mod tests {
     fn startup_view_sets_camera_panels_speed_and_start() {
         let mut pb = playback(400);
         assert!(!StartupView::default().is_set());
-        let v = StartupView { cam: Some(ReplayCam::Top), hide_panels: true, speed: Some(0.5), start: Some(60.0), end: None };
+        let v = StartupView { cam: Some(ReplayCam::Top), hide_panels: true, speed: Some(0.5), start: Some(60.0), ..default() };
         assert!(v.is_set());
         v.apply(&mut pb);
         assert_eq!((pb.cam, pb.hide_panels, pb.speed, pb.pos), (ReplayCam::Top, true, 0.5, 60.0));

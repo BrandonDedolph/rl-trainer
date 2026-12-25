@@ -45,7 +45,7 @@ impl Plugin for SpeedoPlugin {
             return;
         }
         // After the panels (the replay timeline), so it sits above them.
-        app.add_systems(EguiPrimaryContextPass, speedo.after(super::replay_timeline::replay_ui));
+        app.add_systems(EguiPrimaryContextPass, speedo.after(super::replay_timeline::replay_ui).run_if(not(resource_exists::<crate::shots::Export>)));
     }
 }
 

@@ -6,7 +6,9 @@
 //! For filming a replay without the keyboard, with `--replay`:
 //! `--camera player|free|side|top|sideball`, `--hide-panels` (as H), `--replay-speed
 //! <0.1-1>`, `--replay-start <tick>` and `--replay-end <tick>` (play from
-//! the start tick to the end tick on a loop).
+//! the start tick to the end tick on a loop). `--angle <degrees behind>,<up>,
+//! <room>` moves the sideball camera, `--ball-cam` starts with ball cam on, and `--export <dir>` saves every tick as
+//! a PNG without the UI, then quits (`shots`).
 //!
 //! `--ghost` plays a second recording beside the replayed one, aligned at
 //! the kickoff's go, with a comparison panel (e.g. the user's speedflip
@@ -84,6 +86,8 @@ fn main() {
     let mut startup_ghost = None;
     let mut fullscreen = cfg.display.fullscreen;
     let mut view = replay::StartupView::default();
+    let mut export = None;
+    let mut ball_cam = false;
     let num = |flag: &str, v: Option<String>| -> f64 {
         v.and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("{flag} <number>"))
     };
@@ -92,6 +96,11 @@ fn main() {
             "--camera" => {
                 view.cam = Some(replay::ReplayCam::parse(&args.next().expect("--camera <name>")).unwrap_or_else(|e| panic!("{e}")));
             }
+            "--angle" => {
+                view.angle = Some(replay::Angle::parse(&args.next().expect("--angle <degrees behind>,<up>,<room>")).unwrap_or_else(|e| panic!("{e}")));
+            }
+            "--ball-cam" => ball_cam = true,
+            "--export" => export = Some(std::path::PathBuf::from(args.next().expect("--export <dir>"))),
             "--hide-panels" => view.hide_panels = true,
             "--replay-speed" => view.speed = Some(num(&a, args.next()) as f32),
             "--replay-start" => view.start = Some(num(&a, args.next())),
@@ -100,7 +109,7 @@ fn main() {
             "--ghost" => startup_ghost = Some(std::path::PathBuf::from(args.next().expect("--ghost <file>"))),
             "--fullscreen" => fullscreen = true,
             other => panic!(
-                "unknown argument {other:?} (usage: rl-trainer [--fullscreen] [--replay <file> [--ghost <file>] [--camera player|free|side|top|sideball] [--hide-panels] [--replay-speed <x>] [--replay-start <tick>] [--replay-end <tick>]])"
+                "unknown argument {other:?} (usage: rl-trainer [--fullscreen] [--replay <file> [--ghost <file>] [--camera player|free|side|top|sideball] [--hide-panels] [--replay-speed <x>] [--replay-start <tick>] [--replay-end <tick>] [--ball-cam] [--angle <degrees behind>,<up>,<room>] [--export <dir>]])"
             ),
         }
     }
@@ -136,6 +145,14 @@ fn main() {
     }
     assert!(startup_ghost.is_none() || app.world().contains_resource::<StartupReplay>(), "--ghost needs --replay");
     assert!(!view.is_set() || app.world().contains_resource::<StartupReplay>(), "the replay view flags need --replay");
+    if ball_cam {
+        app.add_systems(PostStartup, |mut cams: Query<&mut render::camera::RlCamera>| cams.iter_mut().for_each(|mut c| c.ball_cam = true));
+    }
+    if let Some(dir) = export {
+        assert!(app.world().contains_resource::<StartupReplay>(), "--export needs --replay");
+        // The export stops at the end tick itself: no loop.
+        app.insert_resource(shots::Export { dir, end: view.end.take() }).add_plugins(shots::ExportPlugin);
+    }
     app.insert_resource(replay::PendingGhost(startup_ghost)).insert_resource(view);
     app.run();
 }

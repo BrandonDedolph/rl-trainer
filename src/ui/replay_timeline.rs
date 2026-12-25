@@ -25,7 +25,7 @@ impl Plugin for ReplayUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FileList>()
             .add_systems(OnEnter(AppMode::Replay), refresh_files)
-            .add_systems(EguiPrimaryContextPass, replay_ui.run_if(in_state(AppMode::Replay)));
+            .add_systems(EguiPrimaryContextPass, replay_ui.run_if(in_state(AppMode::Replay)).run_if(not(resource_exists::<crate::shots::Export>)));
     }
 }
 
