@@ -776,6 +776,7 @@ fn step_on_ball(car: &Row, ball: &BallRow, wheels: [bool; 4], c: CarControls) ->
     st.wheels_have_world_contact = false;
     st.wheels_on_ball = [false; 4];
     st.ball_hit_info.is_valid = false;
+    st.ball_hit_info.tick_count_when_extra_impulse_applied = u64::MAX;
     arena.pin_mut().set_car(id, st).unwrap();
     let tick = arena.get_tick_count();
     step_from_row(&mut arena, id, car, c);
@@ -813,6 +814,57 @@ fn wheels_push_the_ball() {
         assert!(h.is_valid && h.tick_count_when_hit == tick, "{h:?}");
         assert!(dist(h.extra_hit_vel, [0.0; 3]) == 0.0 && h.tick_count_when_extra_impulse_applied != tick, "{h:?}");
     }
+}
+
+/// #62: a wheel ray doesn't see a surface closer than 17.0796 uu to the
+/// hardpoint, ball or world, front or back (`raymin_*`, runs 20261224-193203,
+/// -193254 and -193330: none at 17.078, all at 17.080).
+#[test]
+fn wheel_ray_minimum_distance() {
+    if !meshes() {
+        return;
+    }
+    let up = [0.0, 0.0, 0.0, 1.0];
+    for (x, y, len) in [(51.25f32, 25.9f32, 51.255), (-33.75, 29.5, 52.055)] {
+        for (d, seen) in [(4.0f32, false), (17.06, false), (17.1, true)] {
+            let car: Row = ([0.0, 0.0, 1000.0], up, [0.0; 3], [0.0; 3]);
+            let ball: BallRow = ([x, y, 1000.0 + 20.755 - d - 91.25], [0.0; 3], [0.0; 3]);
+            let (c, ..) = step_on_ball(&car, &ball, [false; 4], CarControls::default());
+            // The pair's other wheel is 16-22 uu further from the ball.
+            let other = d + 91.25 - (91.25f32.powi(2) - (2.0 * y).powi(2)).sqrt();
+            let want = usize::from(seen) + usize::from((17.08..len).contains(&other));
+            let on = c.wheels_on_ball.iter().filter(|w| **w).count();
+            assert_eq!(on, want, "ball {d} uu from the wheel at x {x}: {:?}", c.wheels_on_ball);
+        }
+    }
+    for (d, want) in [(14.0, 0), (17.06, 0), (17.1, 4)] {
+        let mut arena = Arena::default_standard();
+        let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
+        step_from_row(&mut arena, id, &([0.0, 0.0, d - 20.755], up, [0.0; 3], [0.0; 3]), CarControls::default());
+        let on = arena.pin_mut().get_car(id).wheels_with_contact.iter().filter(|w| **w).count();
+        assert_eq!(on, want, "floor {d} uu from the hardpoints");
+    }
+}
+
+/// #62: a hard touch with a front wheel 13.3 uu from the ball (rp_pulsar_7029,
+/// run 20261224-191930, rows 3 -> 4). Counting that wheel put the ball 74 uu/s
+/// off.
+#[test]
+fn wheel_deep_in_the_ball_is_not_in_contact() {
+    if !meshes() {
+        return;
+    }
+    let car: Row = (
+        [-3286.89, -3373.57, 496.23],
+        [-0.1627374, 0.9766629, -0.1386927, -0.0202656],
+        [-359.931, 868.5309, 431.171],
+        [4.07111, -2.17911, -0.50751],
+    );
+    let ball: BallRow = ([-3321.29, -3405.38, 590.84], [-1889.971, -1743.381, -891.381], [-3.33601, 2.13391, -4.50741]);
+    let (c, b, _) = step_on_ball(&car, &ball, [true, true, false, false], CarControls::default());
+    assert_eq!(c.wheels_on_ball.iter().filter(|w| **w).count(), 1, "{:?}", c.wheels_on_ball);
+    let err = dist(b.vel, [-2021.5509, -1696.771, 797.371]);
+    assert!(err < 0.5, "ball vel {:?} ({err} uu/s off)", b.vel);
 }
 
 /// #51: upright car with the ball passing under its back wheels at 1000 uu/s

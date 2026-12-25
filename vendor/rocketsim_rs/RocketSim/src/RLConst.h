@@ -171,6 +171,8 @@ namespace RLConst {
 			// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #50): impulse (BT units)
 			// a wheel touching the ball gives the ball each tick
 			WHEEL_BALL_PUSH_IMPULSE = 1.f;
+		// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #62): measured on the Octane
+		constexpr float WHEEL_RAY_MIN_DIST = 17.0796f; // uu along the wheel ray from the hardpoint
 	}
 
 	namespace Heatseeker {

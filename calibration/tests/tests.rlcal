@@ -11031,3 +11031,624 @@ test rp_bot_5630
   seg 24t throttle 0.000 steer 0.244 pitch 0.000 yaw 0.000 roll 0.000
 end
 
+# Shortest wheel ray that counts as contact (docs/mechanics/findings/wheel-ball-contact.md).
+# The number is the distance x100 from the wheel's hardpoint to the surface along its ray at go.
+# _f_: the ball under the front right wheel, _b_: under the back right one, _w_: all four over the floor.
+
+test raymin_f_50
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 929.0050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_400
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 925.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_800
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 921.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1100
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 918.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1240
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 917.1050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1260
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 916.9050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1330
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 916.2050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1380
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 915.7050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1430
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 915.2050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1460
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 914.9050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1470
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 914.8050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1480
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 914.7050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1490
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 914.6050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1530
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 914.2050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1600
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 913.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1700
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1850
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 911.0050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_50
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 929.0050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_600
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 923.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1000
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 919.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1200
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 917.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1240
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 917.1050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1260
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 916.9050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1290
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 916.6050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1300
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 916.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1310
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 916.4050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1320
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 916.3050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1360
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 915.9050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1430
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 915.2050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1470
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 914.8050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1480
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 914.7050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1490
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 914.6050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1510
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 914.4050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1600
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 913.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1700
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.5050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1850
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 911.0050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_800
+  car 0.0000 0.0000 -12.7550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1200
+  car 0.0000 0.0000 -8.7550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1290
+  car 0.0000 0.0000 -7.8550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1320
+  car 0.0000 0.0000 -7.5550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1430
+  car 0.0000 0.0000 -6.4550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1470
+  car 0.0000 0.0000 -6.0550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1480
+  car 0.0000 0.0000 -5.9550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1530
+  car 0.0000 0.0000 -5.4550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1700
+  car 0.0000 0.0000 -3.7550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1690
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.6050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1690
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.6050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1690
+  car 0.0000 0.0000 -3.8550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1696
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.5450
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1696
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.5450
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1696
+  car 0.0000 0.0000 -3.7950 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1698
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.5250
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1698
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.5250
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1698
+  car 0.0000 0.0000 -3.7750 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1702
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.4850
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1702
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.4850
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1702
+  car 0.0000 0.0000 -3.7350 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1704
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.4650
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1704
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.4650
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1704
+  car 0.0000 0.0000 -3.7150 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1706
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.4450
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1706
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.4450
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1706
+  car 0.0000 0.0000 -3.6950 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1708
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.4250
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1708
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.4250
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1708
+  car 0.0000 0.0000 -3.6750 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1710
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.4050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1710
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.4050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1710
+  car 0.0000 0.0000 -3.6550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1714
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.3650
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1714
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.3650
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1714
+  car 0.0000 0.0000 -3.6150 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1720
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.3050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1720
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.3050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1720
+  car 0.0000 0.0000 -3.5550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+test raymin_f_1730
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball 51.2500 25.9000 912.2050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_b_1730
+  car 0.0000 0.0000 1000.0000 rot 0 0 0
+  ball -33.7500 29.5000 912.2050
+  settle 0.5
+  seg 2t
+end
+
+test raymin_w_1730
+  car 0.0000 0.0000 -3.4550 rot 0 0 0
+  ball 0.0000 2000.0000 93.1500
+  settle 0.5
+  seg 2t
+end
+
+# finer still, over the floor: the number is the distance x1000
+
+test raymin_wfine_17066
+  car 0 0 -3.6890 rot 0 0 0
+  ball 0 2000 93.15
+  settle 0.5
+  seg 2t
+end
+
+test raymin_wfine_17068
+  car 0 0 -3.6870 rot 0 0 0
+  ball 0 2000 93.15
+  settle 0.5
+  seg 2t
+end
+
+test raymin_wfine_17070
+  car 0 0 -3.6850 rot 0 0 0
+  ball 0 2000 93.15
+  settle 0.5
+  seg 2t
+end
+
+test raymin_wfine_17072
+  car 0 0 -3.6830 rot 0 0 0
+  ball 0 2000 93.15
+  settle 0.5
+  seg 2t
+end
+
+test raymin_wfine_17074
+  car 0 0 -3.6810 rot 0 0 0
+  ball 0 2000 93.15
+  settle 0.5
+  seg 2t
+end
+
+test raymin_wfine_17076
+  car 0 0 -3.6790 rot 0 0 0
+  ball 0 2000 93.15
+  settle 0.5
+  seg 2t
+end
+
+test raymin_wfine_17078
+  car 0 0 -3.6770 rot 0 0 0
+  ball 0 2000 93.15
+  settle 0.5
+  seg 2t
+end
+
+test raymin_wfine_17080
+  car 0 0 -3.6750 rot 0 0 0
+  ball 0 2000 93.15
+  settle 0.5
+  seg 2t
+end
+
+test raymin_wfine_17082
+  car 0 0 -3.6730 rot 0 0 0
+  ball 0 2000 93.15
+  settle 0.5
+  seg 2t
+end
+
+test raymin_wfine_17084
+  car 0 0 -3.6710 rot 0 0 0
+  ball 0 2000 93.15
+  settle 0.5
+  seg 2t
+end

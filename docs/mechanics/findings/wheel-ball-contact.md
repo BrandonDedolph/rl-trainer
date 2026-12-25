@@ -18,6 +18,11 @@ start of the tick, hits the ball. The ray is RocketSim's: Bullet rest length
 (config rest − 12 uu) plus the wheel radius (#7). With exact ray–sphere
 hits this gives the recorded wheel mask on every tick of all three runs.
 
+A hit within 17.08 uu of the hardpoint doesn't count, on the ball or the world
+(`raymin_*`, 2026-12-24; Octane; PATCHES #62). In a hard touch the ball can get
+that deep: the wheel then lets go for a tick, with no push and no suspension
+force.
+
 ## The push ✅
 
 - Every wheel on the ball gives the ball a fixed impulse each tick:

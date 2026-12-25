@@ -1791,6 +1791,37 @@ three ticks above).
   3-point subsets do. Unresolved.
 - `frame_bar_p30_*`: worse with the merge; not examined tick by tick.
 
+## #62 A wheel ray doesn't see a surface within 17.08 uu of the hardpoint
+
+**Files:** `btVehicleRL.cpp` (`rayCast`), `RLConst.h`
+(`BTVehicle::WHEEL_RAY_MIN_DIST` = 17.0796).
+
+**Change:** a wheel ray's hit closer to the hardpoint than 17.0796 uu is
+dropped and the rest of the ray cast from there. Was: any hit from the
+hardpoint on.
+
+**Why:** in `rp_pulsar_7029` (run 20261224-191930, row 4) a front wheel's ray
+met the ball at 13.3 uu and the game has no contact there; RocketSim's extra
+wheel put the ball 74 uu/s off in one step. `raymin_*` (runs 20261224-193203,
+-193254, -193330) place the ball or the floor at a set distance: nothing counts
+up to 17.078, everything from 17.080, the same for front and back wheels, and
+for ball and floor.
+
+17.0796 is half the Octane's 36.1591 uu hitbox height less 1 uu, so the ray
+probably starts 1 uu inside the bottom of the hitbox. That reading is a guess
+🧪: only the Octane was measured, and the constant is used for every car.
+
+**Before → after:** of 1209 recordings, 23 change, 21 of them `raymin_*`. One
+step, car / ball, uu/s rms: `rp_pulsar_7029` 4.08 → 0.63 / 15.5 → 0.01;
+`goalpost_wall_slide_past` (2026-12-10, no ball) 10.16 → 0.48.
+
+**Still open:** five `raymin_*` tests whose ball starts deep inside the car
+(`b_600`, `f_400`, `f_800`, `f_1100`, `f_1240`) keep a ball error of 8–14 uu/s
+that isn't the wheels'.
+
+`tests/rocketsim_patches.rs`: `wheel_ray_minimum_distance`,
+`wheel_deep_in_the_ball_is_not_in_contact`.
+
 ## Dodge timing (#44–)
 
 Fitted on the 2026-12-10 recordings (runs 20261210-172247 speedflips,

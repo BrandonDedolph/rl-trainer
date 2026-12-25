@@ -105,6 +105,10 @@ A wheel ray reaches its full length (rest + travel + radius); the jump's
 impulse damps the suspension on the takeoff tick so it doesn't push back
 ([PATCHES #6, #7](../../vendor/PATCHES.md#6-ground-jump-full-jump-acceleration-suspension-damped-by-the-jump)). ✅
 
+A surface closer to the wheel's hardpoint than 17.08 uu isn't seen at all, so a
+wheel pushed that deep has no contact for the tick (Octane;
+[PATCHES #62](../../vendor/PATCHES.md#62-a-wheel-ray-doesnt-see-a-surface-within-1708-uu-of-the-hardpoint)). ✅
+
 ### The visual bounce and the camera
 
 | | value | evidence |

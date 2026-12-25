@@ -147,6 +147,17 @@ float btVehicleRL::rayCast(btWheelInfoRL& wheel) {
 	btAssert(m_vehicleRaycaster);
 	btCollisionObject* object = (btCollisionObject*)m_vehicleRaycaster->castRay(source, target, m_chassisBody, rayResults);
 
+	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #62): Rocket League's wheel
+	// ray doesn't see a surface closer to the hardpoint than this. Such a hit is
+	// dropped, and the rest of the ray cast from there.
+	const float minRayDist = RLConst::BTVehicle::WHEEL_RAY_MIN_DIST * UU_TO_BT;
+	if (object && realRayLength * rayResults.m_distFraction < minRayDist) {
+		rayResults = btVehicleRaycaster::btVehicleRaycasterResult();
+		btVector3 start = source + (wheel.m_raycastInfo.m_wheelDirectionWS * minRayDist);
+		object = (btCollisionObject*)m_vehicleRaycaster->castRay(start, target, m_chassisBody, rayResults);
+		rayResults.m_distFraction = (minRayDist + (realRayLength - minRayDist) * rayResults.m_distFraction) / realRayLength;
+	}
+
 	// RLCAL PATCH (rl-trainer, see vendor/PATCHES.md #56): the exact ray-sphere
 	// hit on the ball. Bullet 3's ray test against a convex shape
 	// (btSubsimplexConvexCast) is approximate: its normal was off by up to a
@@ -162,7 +173,7 @@ float btVehicleRL::rayCast(btWheelInfoRL& wheel) {
 		float b = oc.dot(dir);
 		float disc = b * b - (oc.length2() - radius * radius);
 		float t = disc >= 0 ? -b - sqrtf(disc) : -1;
-		if (t >= 0 && t <= len) {
+		if (t >= minRayDist && t <= len) { // #62; was: t >= 0
 			rayResults.m_hitPointInWorld = source + dir * t;
 			rayResults.m_hitNormalInWorld = (rayResults.m_hitPointInWorld - object->getWorldTransform().getOrigin()) / radius;
 			rayResults.m_distFraction = t / len;

@@ -59,6 +59,7 @@ epic version").
 |---|---|---|
 | 20261224-191916 | `reset_4w_1000`, `shotpower_1000` | identical to 2026-12-10 |
 | 20261224-191930 | `rp_*` (58) | touches from replays; RocketSim within 1 uu/s in 55 |
+| 20261224-193203, -193254, -193330 | `raymin_*` (88) | shortest wheel ray that counts: 17.08 uu (PATCHES #62) |
 
 ## Next batch: 50/50 re-record with car2's hitbox and hits (`fifty_*` 7, `fifty2_*` 23, `carcar_*` 5)
 
