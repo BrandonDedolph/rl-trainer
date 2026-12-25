@@ -8,11 +8,11 @@
 //!   and roll, so they are solved to give the next angular velocity. Position,
 //!   velocity and rotation are then the check, and so is whether the sticks
 //!   needed are within the controller's range.
+//! - touch: a car's fresh hit on the ball, sticks from the frame before.
+//!
 //! `--rlcal OUT PREFIX` also writes the clean touches (all the wheel-side ones,
 //! the worst body ones and some good ones) as RLCal tests that start from the
 //! replay's state, to record them in the game with known inputs.
-//!
-//! - touch: a car's fresh hit on the ball, sticks from the frame before.
 
 use std::pin::Pin;
 
