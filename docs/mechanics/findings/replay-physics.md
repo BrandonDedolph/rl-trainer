@@ -64,11 +64,21 @@ ones, some good ones) recorded in the game from the replay's own state: run
   air damping for a tick or two and can meet the ball a tick late; that made
   pot 1 2642 and 8911 and Pulsar 4236 and 6083 look like physics errors.
 
+## The three that differed, explained ✅
+
+- `rp_pulsar_7029` (74 uu/s) was a RocketSim error: a wheel ray that meets the
+  ball within 17.08 uu of the hardpoint has no contact in the game. Fixed in
+  `vendor/PATCHES.md` #62; one step is now 0.01 uu/s off, and the replay's own
+  touch matches too.
+- `rp_bot_7359` (210) is the test's start. Car and ball overlap at go, so they
+  touch during the hold, and the extra hit impulse comes every other tick: a
+  hold one tick longer in `rlcal_sim` gives the game's result. From the
+  recorded states `physcmp` is within 0.02 uu/s.
+- `rp_pulsar_2809` (161) is a graze: with the ball 0.005 uu lower `rlcal_sim`
+  gives the game's second hit. `physcmp` is within 0.02 uu/s.
+
 ## Still open
 
-- Three touches where RocketSim and the game differ: `rp_bot_7359` (210 uu/s,
-  first tick, ball by the back wall's foot), `rp_pulsar_2809` (161, tick 5) and
-  `rp_pulsar_7029` (74, tick 3; underside).
 - `replay_physcmp` still misses pot 1 8889, which `rlcal_sim` gets right.
 - Two bad ball bounces at the foot of the side wall (Pulsar 9539, 9540), as in
   `vendor/PATCHES.md` #61 "still open".
