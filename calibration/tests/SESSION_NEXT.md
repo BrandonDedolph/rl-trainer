@@ -49,6 +49,17 @@ The bot car2's hitbox differs between runs, whatever its body says
 -173255 Octane (the default), -174846 `--car2=dominus`, -191751
 `--car2=hybrid`.
 
+## Recorded on 2026-12-24
+
+Findings: `docs/mechanics/findings/replay-physics.md`. Game build
+261215.33795.537503, which needs BakkesMod 231 (229 stops at "Unable to verify
+epic version").
+
+| Run id | What | Notes |
+|---|---|---|
+| 20261224-191916 | `reset_4w_1000`, `shotpower_1000` | identical to 2026-12-10 |
+| 20261224-191930 | `rp_*` (58) | touches from replays; RocketSim within 1 uu/s in 55 |
+
 ## Next batch: 50/50 re-record with car2's hitbox and hits (`fifty_*` 7, `fifty2_*` 23, `carcar_*` 5)
 
 The plugin now writes `# hitbox car=1|2` header lines (both cars'

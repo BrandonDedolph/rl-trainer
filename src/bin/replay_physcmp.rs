@@ -8,6 +8,10 @@
 //!   and roll, so they are solved to give the next angular velocity. Position,
 //!   velocity and rotation are then the check, and so is whether the sticks
 //!   needed are within the controller's range.
+//! `--rlcal OUT PREFIX` also writes the clean touches (all the wheel-side ones,
+//! the worst body ones and some good ones) as RLCal tests that start from the
+//! replay's state, to record them in the game with known inputs.
+//!
 //! - touch: a car's fresh hit on the ball, sticks from the frame before.
 
 use std::pin::Pin;
@@ -66,9 +70,6 @@ fn run_switch(mut arena: Pin<&mut Arena>, id: u32, s: &Step, h: &Held, stick: V3
         handbrake: h.handbrake,
     };
     car.last_controls = controls.into();
-    let state: CarState = (&car).into();
-    arena.as_mut().set_car(id, state).expect("car exists");
-    arena.as_mut().set_car_controls(id, controls).expect("car exists");
     let mut b = s.ball[0].ball();
     if !ball {
         b.pos = [0.0, 0.0, 1000.0];
@@ -77,6 +78,24 @@ fn run_switch(mut arena: Pin<&mut Arena>, id: u32, s: &Step, h: &Held, stick: V3
         }
         b.vel = [0.0; 3];
     }
+    if ball {
+        // Hold both still for a tick, so that wheels already on the ball (or
+        // the ground) count as last tick's contacts. Without it a car with a
+        // wheel on the ball gets air damping on the first ticks, turns less,
+        // and can meet the ball a tick late.
+        let still = rl_trainer::record::Car { vel: [0.0; 3], ang_vel: [0.0; 3], last_controls: Default::default(), ..car };
+        arena.as_mut().set_car(id, (&still).into()).expect("car exists");
+        arena.as_mut().set_car_controls(id, CarControls::default()).expect("car exists");
+        arena.as_mut().set_ball((&rl_trainer::record::Ball { vel: [0.0; 3], ang_vel: [0.0; 3], ..b }).into());
+        arena.as_mut().step(1);
+        let held = rl_trainer::record::Car::from(&arena.as_mut().get_car(id));
+        car.wheels_with_contact = held.wheels_with_contact;
+        car.wheels_have_world_contact = held.wheels_have_world_contact;
+        car.is_on_ground = held.is_on_ground;
+    }
+    let state: CarState = (&car).into();
+    arena.as_mut().set_car(id, state).expect("car exists");
+    arena.as_mut().set_car_controls(id, controls).expect("car exists");
     arena.as_mut().set_ball((&b).into());
     arena.as_mut().step(switch.0);
     arena.as_mut().set_car_controls(id, CarControls { steer: switch.1, ..controls }).expect("car exists");
@@ -128,6 +147,28 @@ fn fit_slide(mut arena: Pin<&mut Arena>, id: u32, s: &Step) -> (f32, Out) {
         }
     }
     (best.1, run(arena, id, s, &s.held[0], [0.0; 3], best.1, true, false))
+}
+
+/// The rotator (pitch, yaw, roll in degrees) of a car's axes.
+fn rotator(axes: [V3; 3]) -> V3 {
+    let [f, r, u] = axes;
+    [f[2].clamp(-1.0, 1.0).asin(), f[1].atan2(f[0]), (-r[2]).atan2(u[2])].map(f32::to_degrees)
+}
+
+fn rlcal_test(name: &str, note: &str, s: &Step, stick: V3, ground: bool) -> String {
+    let (c, b, h) = (&s.car[0], &s.ball[0], &s.held[0]);
+    let axes = c.car(h).rot;
+    let rot = rotator(axes);
+    let back = rl_trainer::rlcal::axes_from_rot_deg(rot);
+    assert!((0..3).all(|i| len(sub(axes[i], back[i])) < 2e-3), "rotator of {axes:?}: {back:?}");
+    let v = |v: V3| v.map(|x| format!("{x:.4}")).join(" ");
+    let mut t = format!("# {note}\ntest {name}\n  car {} rot {} vel {} angvel {}\n", v(c.pos), v(rot), v(c.vel), v(c.ang_vel));
+    if !ground {
+        t += "  carflags jumped doublejumped\n";
+    }
+    t += &format!("  ball {} vel {} angvel {}\n  settle 0.5\n", v(b.pos), v(b.vel), v(b.ang_vel));
+    t += &format!("  seg 24t throttle {:.3} steer {:.3} pitch {:.3} yaw {:.3} roll {:.3}{}{}\nend\n\n", h.throttle, h.steer, stick[0], stick[1], stick[2], if h.boosting { " boost" } else { "" }, if h.handbrake { " handbrake" } else { "" });
+    t
 }
 
 /// The constant sticks that give the step's angular velocity (Newton steps
@@ -191,7 +232,14 @@ fn main() -> Result<(), String> {
     rocketsim_rs::init(Some(&dir), true);
     let mut arena = Arena::default_standard();
     let id = arena.pin_mut().add_car(Team::Blue, CarConfig::octane());
-    for file in std::env::args().skip(1) {
+    let mut args = std::env::args().skip(1).peekable();
+    let mut rlcal = None;
+    if args.peek().is_some_and(|a| a == "--rlcal") {
+        args.next();
+        rlcal = Some((args.next().ok_or("--rlcal OUT PREFIX")?, args.next().ok_or("--rlcal OUT PREFIX")?));
+    }
+    for file in args {
+        let mut tests: Vec<(bool, f32, String)> = Vec::new();
         let replay = Replay::parse(&std::fs::read(&file).map_err(|e| format!("reading {file}: {e}"))?)?;
         let names: Vec<String> = replay.players().map(|(n, _)| n.to_owned()).collect();
         println!("{file}  (errors p50/p90/p99)");
@@ -280,6 +328,10 @@ fn main() -> Result<(), String> {
                     // this test would have to guess the tick of.
                     let clean = s.held.iter().all(|h| !h.jumping) && s.held[0].dodging == s.held[1].dodging && (s.dodge_ticks.is_some() || s.since_jump > 2);
                     let under = l[2] < -60.0 && l[0].abs() < 110.0 && l[1].abs() < 110.0;
+                    if clean && s.dodge_ticks.is_none() && let Some((_, prefix)) = &rlcal {
+                        let note = format!("{} ticks later the replay's ball vel is {:?}; RocketSim was {:.1} off", s.ticks, s.ball[1].vel, e[1]);
+                        tests.push((under, e[1], rlcal_test(&format!("{prefix}_{}", s.frame), &note, s, x, flat)));
+                    }
                     if !clean {
                         unclear += 1;
                     } else if under {
@@ -297,6 +349,13 @@ fn main() -> Result<(), String> {
                         .push((s.frame, e));
                 }
             }
+        }
+        if let Some((out, _)) = &rlcal {
+            tests.sort_by(|a, b| (b.0, b.1).partial_cmp(&(a.0, a.1)).expect("finite errors"));
+            let wheels = tests.iter().filter(|t| t.0).count();
+            let picked = tests.iter().take(wheels + 12).chain(tests.iter().rev().step_by(6).take(5));
+            let text: String = picked.map(|t| t.2.as_str()).collect();
+            std::fs::write(out, text).map_err(|e| format!("writing {out}: {e}"))?;
         }
         let cols = ["pos uu", "vel uu/s", "spin rad/s", "nose deg"];
         coast.print("drive: coast", cols);
