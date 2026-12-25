@@ -10,15 +10,17 @@ A native Linux desktop app, written in Rust, for practicing Rocket League mechan
 
 *Centre kickoff from above at half speed: the solid blue Octane is the author's own speedflip (pad inputs from the median-time attempt), the see-through one is the coached flip as a ghost. The ghost reaches the ball 91 ms sooner (2462 ms against 2553 ms).*
 
-![An air dribble from flat ground into a flip reset, then a dodge into the ball and a goal, at 0.75x](docs/screenshots/airdribble-reset-goal.gif)
+![Two flip resets in one air dribble, then a flip into the ball and a goal, with slow motion at each reset](docs/screenshots/double-reset-goal.gif)
 
-*Air dribble from flat ground to a flip reset, a dodge into the ball and a goal, at 0.75x. The ball touches only the car from the pop to the net. This is RocketSim with our patched physics and hasn't been checked in the real game yet.*
+*Two flip resets in one air dribble, then a goal. The stick inputs were rebuilt from a replay of an online game and played in the simulator. The same inputs also got both resets and the goal in the real game, in 2 of 3 tries ([how](docs/mechanics/findings/replay-sticks.md)).*
 
-![Replay of a supersonic speedflip with the real Octane, in front of the see-through blue goal](docs/screenshots/speedflip-blue.jpg)
+![An air dribble into a flip reset, carried into the top corner](docs/screenshots/wall-reset-goal.gif)
 
-![The same session along the orange side wall: per-tick state and inputs at the top left, jump/dodge/cancel markers for every speedflip, and the scrubbable timeline along the bottom](docs/screenshots/speedflip-orange.jpg)
+*The author's own flip reset goal, imported from a Rocket League replay file.*
 
-*Replays of the author's own free-play speedflips, recorded in the trainer. The top-left panel shows each tick's car state and the inputs RocketSim received, then a marker for every jump, dodge (with its angle) and cancel. The timeline along the bottom can be scrubbed. Walls, goals and ceiling are see-through.*
+![A flick from a ground dribble, followed up in the air for the goal](docs/screenshots/pulsar-flick-aerial.gif)
+
+*Pulsar flicks the ball, then follows it up and finishes it in the air, imported from the replay of a 1v3 LAN game. In imported replays the motion is the replay's, not the simulator's.*
 
 ## Status
 
@@ -61,6 +63,8 @@ Game data comes from your own Rocket League install. It stays on your machine, i
 cargo run --release                                    # live play
 cargo run --release -- --fullscreen                    # borderless fullscreen
 cargo run --release -- --replay data/recordings/<file>.rlrec
+cargo run --release --bin replay_import -- <file>.replay   # list goals and flip resets; cut one into an .rlrec
+cargo run --release -- --replay <file>.rlrec --camera sideball --export <dir>   # every tick as a PNG, for clips
 ```
 
 All settings are in `config/controls.toml` and are read at startup:
